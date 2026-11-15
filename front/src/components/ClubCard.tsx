@@ -1,85 +1,92 @@
 import { Link } from "react-router";
-import { Pencil, Trash2 } from "lucide-react";
-import { GoOrganization } from "react-icons/go";
+import { Building2, MapPin, Pencil, Trash2 } from "lucide-react";
 import { getDomainStyle } from "../config/DomainStyle";
 import type { Club } from "../interfaces/Club";
+import Card from "./ui/Card";
+import Badge from "./ui/Badge";
+import Button from "./ui/Button";
+import { buttonClasses } from "./ui/button.styles";
 
 interface ClubCardProps {
   club: Club;
   onDelete: (clubId: number) => void;
 }
 
+/**
+ * Carte d'association (espace organisateur) — Design System Bénévolink.
+ * Surface et survol issus des cartes Notifications, actions issues de Feedback.
+ */
 const ClubCard = ({ club, onDelete }: ClubCardProps) => {
+  const cover = club.medias?.[0];
+  const domains = club.domains.length > 0 ? club.domains : ["Autre"];
+  const clubUrl = `/club/${club.id}`;
+
   return (
-    <div className="  bg-white  rounded-lg shadow-md overflow-hidden hover:shadow-xl transition-shadow duration-300  hover:scale-103">
-      {/* Image cliquable */}
-      <Link to={`/Club/${club.id}`} className="block">
-        <div className="h-48 bg-gray-200 overflow-hidden">
-          <img
-            src={club.medias[0].url}
-            alt={club.medias[0].title || club.name}
-            className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
-          />
+    <Card as="article" flush elevated interactive className="group flex flex-col h-full">
+      {/* Visuel : lien décoratif (le titre porte le lien accessible) */}
+      <Link to={clubUrl} tabIndex={-1} aria-hidden="true" className="block">
+        <div className="h-44 sm:h-48 bg-brand-50 overflow-hidden">
+          {cover ? (
+            <img
+              src={cover.url}
+              alt=""
+              loading="lazy"
+              className="ds-motion w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-brand-600">
+              <Building2 className="w-12 h-12" />
+            </div>
+          )}
         </div>
       </Link>
 
-      {/* Contenu */}
-      <div className="p-2">
-        {/* Nom cliquable */}
-        <Link to={`/Club/${club.id}`} className="block group">
-          <h3 className="text-xl text-center font-bold text-black mb-2 group-hover:text-green-600 transition line-clamp-2">
+      <div className="flex flex-col gap-3 p-4 flex-1">
+        <h3 className="text-lg font-bold text-ink leading-snug line-clamp-2">
+          <Link
+            to={clubUrl}
+            className="rounded-md hover:text-brand-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
             {club.name}
-          </h3>
-        </Link>
+          </Link>
+        </h3>
 
-        {/* Adresse - Cachée sur mobile */}
-        <p className="hidden md:flex text-sm text-gray-600 mb-2 items-start gap-1">
-          <span className="mt-0.5">
-            <GoOrganization />
-          </span>
+        <p className="flex items-start gap-1.5 text-sm text-ink-muted">
+          <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-brand-600" aria-hidden="true" />
           <span className="line-clamp-2">
             {club.address.num} {club.address.street}, {club.address.city}
           </span>
         </p>
 
-        {/* Domaines - Cachés sur mobile , affiche "Autre" si aucun domaine */}
-        <div className="hidden md:flex flex-wrap gap-2 mb-2">
-          {club.domains.length > 0 ? (
-            club.domains.map((domain) => (
-              <span
-                key={domain}
-                className={`text-xs font-semibold px-2 py-1 rounded ${getDomainStyle(domain)}`}
-              >
-                {domain}
-              </span>
-            ))
-          ) : (
-            <span className={`text-xs font-semibold px-2 py-1 rounded ${getDomainStyle("Autre")}`}>
-              Autre
-            </span>
-          )}
-        </div>
-
-        {/* Boutons d'action */}
-        <div className="flex gap-2 mt-1 ">
-
-          <button
-            onClick={() => onDelete(club.id)}
-            className="flex-1 flex items-center justify-center gap-2 shadow-lg bg-red-500 text-white px-4 py-2 rounded-md hover:bg-red-600 transition text-sm font-medium"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span className="sm:inline">Supprimer</span>
-          </button>
-          <Link
-            to={`/Club/${club.id}/edit`}
-            className="flex-1 flex items-center justify-center gap-2 shadow-lg bg-white text-black px-4 py-2 rounded-md hover:bg-black hover:text-white transition text-sm font-medium"
-          >
-            <Pencil className="w-4 h-4" />
-            <span className="sm:inline">Modifier</span>
-          </Link>
-        </div>
+        <ul className="flex flex-wrap gap-1.5" aria-label="Domaines">
+          {domains.map((domain) => (
+            <li key={domain}>
+              <Badge colorClassName={getDomainStyle(domain)}>{domain}</Badge>
+            </li>
+          ))}
+        </ul>
       </div>
-    </div>
+
+      <div className="flex gap-2 px-4 pb-4 mt-auto">
+        <Link
+          to={`${clubUrl}/edit`}
+          aria-label={`Modifier l'association ${club.name}`}
+          className={buttonClasses({ variant: "secondary", fullWidth: true })}
+        >
+          <Pencil className="w-4 h-4" aria-hidden="true" />
+          Modifier
+        </Link>
+        <Button
+          variant="danger-soft"
+          fullWidth
+          icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+          aria-label={`Supprimer l'association ${club.name}`}
+          onClick={() => onDelete(club.id)}
+        >
+          Supprimer
+        </Button>
+      </div>
+    </Card>
   );
 };
 

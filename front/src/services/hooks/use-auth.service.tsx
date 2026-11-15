@@ -65,10 +65,12 @@ export function useLogout() {
 
   return useMutation({
     mutationFn: () => AuthApi.logout(),
-    onSuccess: () => {
+    // onSettled : la session locale est vidée même si l'API échoue (jeton expiré,
+    // réseau coupé) — sinon l'utilisateur resterait « connecté » côté interface.
+    onSettled: () => {
       clearAuth();
       queryClient.clear();
-      navigate("/");
+      navigate("/", { replace: true });
     },
   });
 }

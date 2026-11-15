@@ -27,6 +27,8 @@ import { AddressController } from 'src/address/address.controller';
 import { AddressService } from 'src/address/address.service';
 import { FeedbackOrganizationController } from 'src/feedback_organization/feedback_organization.controller';
 import { FeedbackOrganizationService } from 'src/feedback_organization/feedback_organization.service';
+import { ClubController } from 'src/club/club.controller';
+import { ClubService } from 'src/club/club.service';
 
 const SECRET = 'test-secret-p0-3';
 
@@ -36,6 +38,10 @@ describe('Autorisations HTTP (P0-3)', () => {
   const userService = {
     countByEmail: jest.fn().mockResolvedValue(0),
     create: jest.fn().mockResolvedValue({ id: 1 }),
+    findAll: jest.fn().mockResolvedValue([]),
+  };
+  const clubService = {
+    findAll: jest.fn().mockResolvedValue([]),
   };
   const eventService = {
     create: jest.fn().mockResolvedValue({ id: 1 }),
@@ -76,6 +82,7 @@ describe('Autorisations HTTP (P0-3)', () => {
         EventController,
         AddressController,
         FeedbackOrganizationController,
+        ClubController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
@@ -90,6 +97,7 @@ describe('Autorisations HTTP (P0-3)', () => {
         { provide: EventService, useValue: eventService },
         { provide: AddressService, useValue: addressService },
         { provide: FeedbackOrganizationService, useValue: feedbackService },
+        { provide: ClubService, useValue: clubService },
       ],
     }).compile();
 
@@ -398,5 +406,48 @@ describe('Autorisations HTTP (P0-3)', () => {
         expect.objectContaining({ userId: 1 }),
       );
     });
+  });
+
+  // Listes d'administration (tableau de bord admin) : elles exposent des e-mails,
+  // elles doivent rester strictement réservées au rôle admin.
+  describe('Administration — listes réservées aux admins', () => {
+    const routes = [
+      { path: '/club', service: () => clubService.findAll },
+      { path: '/user', service: () => userService.findAll },
+    ];
+
+    it.each(routes)(
+      'GET $path refusé sans authentification',
+      async ({ path, service }) => {
+        await request(app.getHttpServer()).get(path).expect(401);
+        expect(service()).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(routes)(
+      'GET $path refusé à un bénévole et à un organisateur',
+      async ({ path, service }) => {
+        await request(app.getHttpServer())
+          .get(path)
+          .set(auth(2, user_role.volunteer))
+          .expect(403);
+        await request(app.getHttpServer())
+          .get(path)
+          .set(auth(3, user_role.organisator))
+          .expect(403);
+        expect(service()).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(routes)(
+      'GET $path autorisé pour un admin',
+      async ({ path, service }) => {
+        await request(app.getHttpServer())
+          .get(path)
+          .set(auth(1, user_role.admin))
+          .expect(200);
+        expect(service()).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });

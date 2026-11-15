@@ -26,8 +26,12 @@ import PrivateRoute from "./services/utils/PrivatesRoute";
 import NotificationsPage from "./pages/NotificationPage";
 import FeedbackPage from "./pages/feedbackOrganisator/FeedbackPage";
 import ConditionsPage from "./pages/ConditionsPage";
-import AppLayout from "./AppLayout";
-import AdminPage from "./pages/admin/AdminPage";
+import AppLayout from "./layouts/AppLayout";
+import AdminLayout from "./layouts/AdminLayout";
+import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
+import AdminClubsPage from "./pages/admin/AdminClubsPage";
+import UsersPage from "./pages/admin/components/users/UsersPage";
+import DomainsPage from "./pages/admin/components/domains/DomainsPage";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -36,9 +40,16 @@ const App = () => {
       <QueryClientProvider client={queryClient}>
 
           <Routes>
-             <Route element={<PrivateRoute allowedRoles={["admin"]} />}>
-                <Route path="/admin" element={<AdminPage />} />
+            {/* Administration : layout dédié (menu latéral + déconnexion) */}
+            <Route element={<PrivateRoute allowedRoles={["admin"]} />}>
+              <Route path="/admin" element={<AdminLayout />}>
+                <Route index element={<AdminDashboardPage />} />
+                <Route path="users" element={<UsersPage />} />
+                <Route path="associations" element={<AdminClubsPage />} />
+                <Route path="domains" element={<DomainsPage />} />
               </Route>
+            </Route>
+
             <Route element={<AppLayout />}>
               <Route path="/" element={<HomePage />} />
               <Route path="/login" element={<Login />} />

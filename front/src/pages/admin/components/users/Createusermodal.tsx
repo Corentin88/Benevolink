@@ -4,7 +4,10 @@
 
 import { useForm } from "react-hook-form";
 import { isAxiosError } from "axios";
-import { X } from "lucide-react";
+import { useId } from "react";
+import Modal from "../../../../components/ui/Modal";
+import { ModalBody, ModalFooter, ModalHeader } from "../../../../components/ui/ModalSections";
+import Button from "../../../../components/ui/Button";
 import { ProfileApi } from "../../../../services/api/Profile.api";
 import ProfilForm from "../../../../components/Profilform";
 
@@ -50,20 +53,20 @@ const ROLE_OPTIONS: {
   {
     value: "volunteer",
     label: "Bénévole",
-    style: "border-gray-200 text-gray-600 hover:border-green-400",
-    activeStyle: "bg-green-100 border-green-400 text-green-700",
+    style: "border-line-strong text-ink-muted hover:border-brand-400",
+    activeStyle: "bg-brand-100 border-brand-400 text-brand-700",
   },
   {
     value: "organisator",
     label: "Organisateur",
-    style: "border-gray-200 text-gray-600 hover:border-blue-400",
-    activeStyle: "bg-blue-100 border-blue-400 text-blue-700",
+    style: "border-line-strong text-ink-muted hover:border-sky-400",
+    activeStyle: "bg-sky-50 border-sky-400 text-sky-800",
   },
   {
     value: "admin",
     label: "Admin",
-    style: "border-gray-200 text-gray-600 hover:border-red-400",
-    activeStyle: "bg-red-100 border-red-400 text-red-700",
+    style: "border-line-strong text-ink-muted hover:border-violet-400",
+    activeStyle: "bg-violet-50 border-violet-400 text-violet-800",
   },
 ];
 
@@ -98,42 +101,26 @@ export default function CreateUserModal({ onClose, onSuccess }: CreateUserModalP
     }
   };
 
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) onClose();
-  };
+  const titleId = useId();
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-      onClick={handleBackdropClick}
-    >
-      {/*
-        max-w-2xl  → plus large que l'ancienne version pour accueillir ProfilForm
-        max-h-[90vh] + overflow-y-auto → scroll si le contenu est trop grand
-      */}
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-
-        {/* ── EN-TÊTE ── */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
-          <h2 className="text-lg font-semibold text-gray-900">Créer un compte</h2>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700 transition">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Modal isOpen onClose={onClose} labelledBy={titleId} size="xl" flush dismissible={!isSubmitting}>
+        <ModalHeader titleId={titleId} title="Créer un compte" onClose={onClose} />
 
         {/* ── CORPS SCROLLABLE ── */}
-        <div className="overflow-y-auto flex-1 p-6 space-y-6">
+        <ModalBody className="space-y-6">
 
           {/* 1️⃣ RÔLE — boutons visuels */}
           <div>
-            <label className="text-sm font-semibold text-gray-700 block mb-2">
-              Rôle <span className="text-red-500">*</span>
-            </label>
-            <div className="flex gap-2">
+            <p id="create-user-role" className="text-sm font-semibold text-ink block mb-2">
+              Rôle <span className="text-red-600" aria-hidden="true">*</span>
+            </p>
+            <div className="flex gap-2" role="group" aria-labelledby="create-user-role">
               {ROLE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
+                  aria-pressed={selectedRole === option.value}
                   onClick={() => setValue("role", option.value)}
                   className={`
                     flex-1 py-2 rounded-lg text-sm font-medium border transition
@@ -161,7 +148,7 @@ export default function CreateUserModal({ onClose, onSuccess }: CreateUserModalP
               <input
                 type="email"
                 placeholder="jean.dupont@email.com"
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 {...register("mail", {
                   required: "Email requis",
                   pattern: {
@@ -183,7 +170,7 @@ export default function CreateUserModal({ onClose, onSuccess }: CreateUserModalP
               <input
                 type="password"
                 placeholder="Minimum 8 caractères"
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                className="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 {...register("password", {
                   required: "Mot de passe requis",
                   minLength: { value: 8, message: "Minimum 8 caractères" },
@@ -209,28 +196,17 @@ export default function CreateUserModal({ onClose, onSuccess }: CreateUserModalP
             showAddress={true}       // on affiche l'adresse
           />
 
-        </div>
+        </ModalBody>
 
         {/* ── PIED DE PAGE ── */}
-        <div className="flex gap-3 px-6 py-4 border-t border-gray-100 shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
-          >
+        <ModalFooter>
+          <Button variant="secondary" fullWidth onClick={onClose} disabled={isSubmitting}>
             Annuler
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit(onSubmit)}
-            disabled={isSubmitting}
-            className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition disabled:opacity-50"
-          >
+          </Button>
+          <Button fullWidth onClick={handleSubmit(onSubmit)} loading={isSubmitting}>
             {isSubmitting ? "Création…" : "Créer le compte"}
-          </button>
-        </div>
-
-      </div>
-    </div>
+          </Button>
+        </ModalFooter>
+    </Modal>
   );
 }

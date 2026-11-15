@@ -6,7 +6,7 @@ import {
 import { ClubApi } from "../api/Club.api";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { CreateClubForm } from "../../interfaces/CreateClubForm";
-import type { Club } from "../../interfaces/Club";
+import type { AdminClubSummary, Club } from "../../interfaces/Club";
 
 export function useCreateClub(): UseMutationResult<
   Club,
@@ -79,5 +79,15 @@ export function useDeleteClub(): UseMutationResult<void, Error, number> {
     onError: (error) => {
       console.error(error);
     },
+  });
+}
+
+// Liste d'administration de toutes les associations (admin uniquement)
+export function useAdminClubs(): UseQueryResult<AdminClubSummary[], Error> {
+  return useQuery({
+    queryKey: ["club", "admin"],
+    queryFn: () => ClubApi.getAllForAdmin(),
+    retry: false,
+    staleTime: 60 * 1000,
   });
 }
