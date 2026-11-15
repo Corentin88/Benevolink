@@ -1,10 +1,11 @@
 import { api } from "../utils/axios-client";
 import type { CreateClubForm } from "../../interfaces/CreateClubForm";
-import type { Club } from "../../interfaces/Club";
+import type { AdminClubSummary, Club } from "../../interfaces/Club";
 
 export class ClubApi {
-  static async getAll(): Promise<Club[]> {
-    const { data } = await api.get("club/all");
+  /** Toutes les associations — route réservée aux administrateurs */
+  static async getAllForAdmin(): Promise<AdminClubSummary[]> {
+    const { data } = await api.get("club");
     return data;
   }
   static async getById(id: number): Promise<Club> {
