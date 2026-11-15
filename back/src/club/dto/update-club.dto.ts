@@ -1,5 +1,14 @@
-import { IsString, IsBoolean, IsNotEmpty, IsArray, ArrayNotEmpty, IsOptional, IsUrl } from "class-validator";
-import { UpdateAddressDto } from 'src/address/dto/update-address.dto';
+import { IsString, IsBoolean, IsNotEmpty, IsArray, ArrayNotEmpty, IsOptional, IsUrl, IsInt, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
+import { PartialType } from "@nestjs/mapped-types";
+import { CreateClubAddressDto } from "src/address/dto/create-club-address.dto";
+
+/** Adresse modifiable d'une association : l'id renvoyé par le frontend est accepté mais ignoré. */
+export class UpdateClubAddressDto extends PartialType(CreateClubAddressDto) {
+    @IsOptional()
+    @IsInt()
+    id?: number;
+}
 
 export class UpdateClubDto {
     @IsString()
@@ -23,9 +32,11 @@ export class UpdateClubDto {
     @IsString({ each: true })
     domains: string[];
 
-    @IsNotEmpty()
+    // Validation imbriquée : sans elle, l'objet brut était transmis à Prisma (address.update)
     @IsOptional()
-    address: UpdateAddressDto;
+    @ValidateNested()
+    @Type(() => UpdateClubAddressDto)
+    address: UpdateClubAddressDto;
 
     @IsNotEmpty()
     @IsOptional()

@@ -32,6 +32,7 @@ export class CreateTaskDto {
 
     @IsArray()
     @IsOptional()
+    @IsString({ each: true })
     skill_category:string[]
 
     @IsOptional()

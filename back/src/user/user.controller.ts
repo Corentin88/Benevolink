@@ -1,18 +1,18 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, ConflictException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ConflictException, ParseIntPipe } from '@nestjs/common';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto, UpdateUserRoleDto } from './dto/update-user.dto';
-import { Public } from 'src/utils/decorators/public-decorators';
+import { AdminUpdateCredentialsDto, UpdateUserRoleDto } from './dto/update-user.dto';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { user_role } from 'prisma/generated/prisma/client';
 
+// Toutes les routes sont réservées aux admins (AuthGuard + RolesGuard).
+// Aucune réponse ne contient le hash du mot de passe ni le refresh token (SAFE_USER_OMIT).
 @Roles(user_role.admin)
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) { }
 
   // Création de compte depuis le back-office (tous rôles, y compris admin).
-  // Protégée par @Roles(admin) au niveau du contrôleur : jeton admin vérifié par AuthGuard + RolesGuard.
   @Post()
   async create(@Body() createUserDto: CreateUserDto) {
     if (await this.userService.countByEmail(createUserDto.mail)) throw new ConflictException('Email already exists');
@@ -26,36 +26,34 @@ export class UserController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.userService.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.userService.findOnePublic(id);
   }
 
+  // Mise à jour générique limitée à l'e-mail et au mot de passe :
+  // le rôle ne change que via PATCH /user/:id/role.
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.userService.update(+id, updateUserDto);
-  }
-  @Roles(user_role.admin)
-  @Patch(':id/role')
-  updateRole(@Param('id') id: string, @Body() dto: UpdateUserRoleDto) {
-    return this.userService.updateRole(+id, dto.role);
-  }
-  @Roles(user_role.admin)
-  @Patch("admin/:id/credentials")
-  updateCredentials(
-    @Param("id") id: string,
-    @Body() body: { mail?: string; password?: string }
-  ) {
-    return this.userService.update(+id, body);
-  }
-  @Roles(user_role.admin)
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.userService.remove(+id);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: AdminUpdateCredentialsDto) {
+    return this.userService.updateCredentials(id, dto);
   }
 
-  @Roles(user_role.admin)
+  @Patch(':id/role')
+  updateRole(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserRoleDto) {
+    return this.userService.updateRole(id, dto.role);
+  }
+
+  @Patch("admin/:id/credentials")
+  updateCredentials(@Param("id", ParseIntPipe) id: number, @Body() dto: AdminUpdateCredentialsDto) {
+    return this.userService.updateCredentials(id, dto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.userService.remove(id);
+  }
+
   @Get(':id/details')
-  findOneWithDetails(@Param('id') id: string) {
-    return this.userService.findOneWithDetails(+id);
+  findOneWithDetails(@Param('id', ParseIntPipe) id: number) {
+    return this.userService.findOneWithDetails(id);
   }
 }

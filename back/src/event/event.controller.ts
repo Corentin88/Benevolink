@@ -46,8 +46,11 @@ export class EventController {
     return this.eventService.update(id, updateEventDto, req.user);
   }
 
+  // Suppression/annulation non implémentée : la route est néanmoins réservée au gestionnaire
+  // de l'association (ou à un admin) avant de répondre 501.
+  @Roles(user_role.admin, user_role.organisator)
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.eventService.remove(+id);
+  remove(@Req() req, @Param('id', ParseIntPipe) id: number) {
+    return this.eventService.remove(id, req.user);
   }
 }

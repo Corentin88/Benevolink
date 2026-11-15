@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { PrismaService } from 'prisma/prisma.service';
@@ -71,9 +71,11 @@ export class EventService {
 
 
     const DEFAULT_EVENT_IMAGE_URL = "https://weezevent.com/wp-content/uploads/2018/06/organiser-evenement-professionnel-original-weezevent.jpg"
+    // Seuls title et url sont écrits : un organization_id/event_id transmis ne doit pas
+    // rattacher le média à une autre association
     const mediaUrls: CreateMediaAssociationDto[] =
       Images && Images.length > 0
-        ? Images
+        ? Images.map(({ title, url }) => ({ title, url }))
         : [{ title: "image par défaut", url: DEFAULT_EVENT_IMAGE_URL }];
 
     const coords = await this.geocodingService.geocodeAddress({
@@ -119,7 +121,6 @@ export class EventService {
         },
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -177,7 +178,6 @@ export class EventService {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -315,8 +315,7 @@ async findAllForMap() {
         include: {
           task: {
             include: {
-              task_assign: true,
-              _count: {
+                _count: {
                 select: {
                   task_assign: true
                 }
@@ -401,7 +400,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -480,7 +478,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -553,7 +550,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -602,7 +598,7 @@ async findAllForMap() {
       let totalRate = 0;
 
       for (const task of event.task) {
-        const signed = task.task_assign.length;
+        const signed = task._count.task_assign;
         const needed = task.number_of_volunteer;
 
         const rate = needed === 0 ? 1 : signed / needed;
@@ -655,7 +651,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -864,7 +859,6 @@ async findAllForMap() {
         address: true,
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -902,7 +896,8 @@ async findAllForMap() {
     return eventUpdate;
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} event`;
+  async remove(id: number, user: AuthUser): Promise<never> {
+    await this.resourceAccess.assertCanManageEvent(id, user)
+    throw new NotImplementedException("La suppression d'un événement n'est pas encore disponible")
   }
 }

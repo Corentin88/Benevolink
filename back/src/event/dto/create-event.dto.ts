@@ -47,8 +47,12 @@ export class CreateEventDto {
     @Type(() => CreateMediaAssociationDto)
     Images: CreateMediaAssociationDto[];
 
+    // Validation imbriquée obligatoire : sans elle, les objets bruts étaient transmis tels quels
+    // à Prisma (écritures imbriquées arbitraires, ex. task_assign).
     @IsOptional()
     @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => CreateTaskDto)
     Tasks: CreateTaskDto[];
 
     @IsBoolean()

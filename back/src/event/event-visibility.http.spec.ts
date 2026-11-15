@@ -11,6 +11,7 @@ import request from 'supertest';
 import { user_role } from 'prisma/generated/prisma/enums';
 import { PrismaService } from 'prisma/prisma.service';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
+import { SessionService } from 'src/auth/session.service';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
 import { EventController } from './event.controller';
@@ -76,6 +77,8 @@ describe('Visibilité des brouillons (HTTP)', () => {
       controllers: [EventController, TaskController],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
+        // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
+        { provide: SessionService, useValue: { isActive: jest.fn().mockResolvedValue(true) } },
         { provide: APP_GUARD, useClass: RolesGuard },
         EventService,
         ResourceAccessService,

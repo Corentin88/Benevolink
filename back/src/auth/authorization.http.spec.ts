@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { user_role } from 'prisma/generated/prisma/enums';
 import { AuthGuard } from './guards/auth.guard';
+import { SessionService } from './session.service';
 import { RolesGuard } from './guards/roles.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -52,6 +53,8 @@ describe('Autorisations HTTP (P0-3)', () => {
       controllers: [AuthController, UserController, EventController, AddressController, FeedbackOrganizationController],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
+        // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
+        { provide: SessionService, useValue: { isActive: jest.fn().mockResolvedValue(true) } },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: AuthService, useValue: {} },
         { provide: UserService, useValue: userService },
