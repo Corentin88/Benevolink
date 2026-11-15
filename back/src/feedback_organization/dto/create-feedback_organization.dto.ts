@@ -1,20 +1,21 @@
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString } from "class-validator";
+import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, MaxLength } from "class-validator";
 
 export class CreateFeedbackOrganizationDto {
 
     @IsString()
     @IsOptional()
-    description: string;
+    @MaxLength(2000)
+    description?: string;
 
     @IsBoolean()
     @IsNotEmpty()
     recommendation: boolean;
 
     @IsInt()
-    @IsNotEmpty()
+    @IsPositive()
     user_id: number;
 
     @IsInt()
-    @IsNotEmpty()
+    @IsPositive()
     task_id: number;
 }

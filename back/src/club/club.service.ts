@@ -220,6 +220,8 @@ export class ClubService {
 
     const DEFAULT_CLUB_IMAGE_URL = "https://www.bing.com/th/id/OIP.hhG7Yv-MdGWW_ZPqs18FlAHaCl?w=417&h=211&c=8&rs=1&qlt=90&o=6&dpr=1.2&pid=3.1&rm=2";
     const clubDomains = domains && domains.length > 0 ? domains : ['Autre'];
+    // On ne modifie que l'adresse rattachée au club : l'id éventuellement transmis est ignoré
+    const { id: _ignoredAddressId, ...addressData } = (address ?? {}) as Partial<typeof address>;
 
     return this.prismaService.organization.update({
       where: { id },
@@ -229,7 +231,7 @@ export class ClubService {
           deleteMany: {},//suppression des domaines existants
           create: clubDomains.map((domain) => ({ domain_name: domain })),//association des domaines(domain_organization)
         },
-        address: { update: address },//mise à jour de l'address
+        ...(address ? { address: { update: addressData } } : {}),//mise à jour de l'address
         ...(media && media.length > 0 ? {
           media_association: {
             deleteMany: {},

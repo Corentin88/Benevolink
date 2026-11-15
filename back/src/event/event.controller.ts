@@ -12,8 +12,8 @@ export class EventController {
 
   @Roles(user_role.admin, user_role.organisator)
   @Post()
-  async create(@Body() createEventDto: CreateEventDto) {
-    return this.eventService.create(createEventDto);
+  async create(@Req() req, @Body() createEventDto: CreateEventDto) {
+    return this.eventService.create(createEventDto, req.user);
   }
 
   @Public({ allowRoles: ['guest', user_role.admin, user_role.organisator, user_role.volunteer] })
@@ -35,14 +35,15 @@ export class EventController {
 
   @Public({ allowRoles: ['guest', user_role.admin, user_role.organisator, user_role.volunteer] })
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.eventService.findOne(+id);
+  findOne(@Req() req, @Param('id', ParseIntPipe) id: number) {
+    // Brouillons visibles uniquement par un admin ou le gestionnaire de l'association
+    return this.eventService.findOne(id, req.user);
   }
 
+  @Roles(user_role.admin, user_role.organisator)
   @Patch(':id')
-  update(@Req() req ,@Param('id') id: string, @Body() updateEventDto: UpdateEventDto) {
-    const userId = req.user?.userId ?? 0;
-    return this.eventService.update(+id, updateEventDto, userId);
+  update(@Req() req, @Param('id', ParseIntPipe) id: number, @Body() updateEventDto: UpdateEventDto) {
+    return this.eventService.update(id, updateEventDto, req.user);
   }
 
   @Delete(':id')

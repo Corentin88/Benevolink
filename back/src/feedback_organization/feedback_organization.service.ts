@@ -1,13 +1,14 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { CreateFeedbackOrganizationDto } from './dto/create-feedback_organization.dto';
 import { feedback_organization } from 'prisma/generated/prisma/client';
 import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
+import { AuthUser, ResourceAccessService } from 'src/auth/access/resource-access.service';
 
 @Injectable()
 export class FeedbackOrganizationService {
 
-  constructor(private prismaService: PrismaService) { }
+  constructor(private prismaService: PrismaService, private resourceAccess: ResourceAccessService) { }
 
   async create(createDto: CreateFeedbackOrganizationDto): Promise<feedback_organization> {
     return this.prismaService.feedback_organization.create({
@@ -20,10 +21,45 @@ export class FeedbackOrganizationService {
     });
   }
 
-  async createMany(createDtos: CreateFeedbackOrganizationDto[]): Promise<feedback_organization[]> {
-    //Promise.all permet de traiter plusieurs promesses en parallèle
-    return Promise.all(
-      createDtos.map((dto) => this.create(dto))
+  async createMany(eventId: number, createDtos: CreateFeedbackOrganizationDto[], user: AuthUser): Promise<feedback_organization[]> {
+    // S6 : l'utilisateur doit gérer l'association de l'événement
+    await this.resourceAccess.assertCanManageEvent(eventId, user);
+
+    if (createDtos.length === 0) return [];
+
+    // Pas deux évaluations du même bénévole pour la même tâche dans un même envoi
+    const pairKey = (taskId: number, userId: number) => `${taskId}:${userId}`;
+    const requestedPairs = new Set(createDtos.map((dto) => pairKey(dto.task_id, dto.user_id)));
+    if (requestedPairs.size !== createDtos.length) {
+      throw new BadRequestException('Évaluations en double pour un même bénévole et une même tâche');
+    }
+
+    // Chaque évaluation doit viser un bénévole réellement assigné à une tâche de CET événement
+    const assignments = await this.prismaService.task_assign.findMany({
+      where: {
+        task_id: { in: [...new Set(createDtos.map((dto) => dto.task_id))] },
+        task: { event_id: eventId },
+      },
+      select: { task_id: true, user_id: true },
+    });
+    const allowedPairs = new Set(assignments.map((a) => pairKey(a.task_id, a.user_id)));
+    const invalid = createDtos.filter((dto) => !allowedPairs.has(pairKey(dto.task_id, dto.user_id)));
+    if (invalid.length > 0) {
+      throw new ForbiddenException("Évaluation impossible : bénévole non assigné à une tâche de cet événement");
+    }
+
+    // Création atomique : tout ou rien
+    return this.prismaService.$transaction(
+      createDtos.map((dto) =>
+        this.prismaService.feedback_organization.create({
+          data: {
+            recommendation: dto.recommendation,
+            description: dto.description ?? null,
+            user_id: dto.user_id,
+            task_id: dto.task_id,
+          },
+        }),
+      ),
     );
   }
 
@@ -114,7 +150,10 @@ export class FeedbackOrganizationService {
   }
 
   // Récupère les données de la page de feedback pour un événement
-  async getFeedbackPageData(eventId: number, organizatorId: number) {
+  async getFeedbackPageData(eventId: number, user: AuthUser) {
+    // Contrôle centralisé : 404 si l'événement n'existe pas, 403 si l'association n'est pas gérée par l'utilisateur
+    await this.resourceAccess.assertCanManageEvent(eventId, user);
+
 
     const event = await this.prismaService.event.findUnique({
       where: { id: eventId },
@@ -148,16 +187,7 @@ export class FeedbackOrganizationService {
       },
     });
 
-    if (!event) throw new NotFoundException('Événement introuvable');
-
-    // Vérification que l'organisateur a accès à cet événement
-    const organization = await this.prismaService.organization.findFirst({
-      where: {
-        id: event.organization_id ?? undefined,
-        user_id: organizatorId,
-      },
-    });
-    if (!organization) throw new ForbiddenException("Accès interdit");
+    if (!event) throw new ForbiddenException('Accès interdit');
 
     // Récupération des données des bénévoles pour chaque tâche
     const tasksWithFeedback = await Promise.all(

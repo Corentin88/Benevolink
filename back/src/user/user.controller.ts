@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ConflictException } from '@nestjs/common';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto, UpdateUserRoleDto } from './dto/update-user.dto';
@@ -11,6 +11,13 @@ import { user_role } from 'prisma/generated/prisma/client';
 export class UserController {
   constructor(private readonly userService: UserService) { }
 
+  // Création de compte depuis le back-office (tous rôles, y compris admin).
+  // Protégée par @Roles(admin) au niveau du contrôleur : jeton admin vérifié par AuthGuard + RolesGuard.
+  @Post()
+  async create(@Body() createUserDto: CreateUserDto) {
+    if (await this.userService.countByEmail(createUserDto.mail)) throw new ConflictException('Email already exists');
+    return this.userService.create(createUserDto);
+  }
 
 
   @Get()

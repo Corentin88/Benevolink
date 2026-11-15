@@ -32,8 +32,8 @@ export class AuthGuard implements CanActivate {
         }
         try {
             const payload = await this.jwtService.verifyAsync(token, {
-                secret: process.env.SECRET_KEY
-
+                secret: process.env.SECRET_KEY,
+                algorithms: ['HS256'], // algorithme utilisé à la signature (AuthService._createUserTokens)
             });
             request['user'] = payload;
         } catch {

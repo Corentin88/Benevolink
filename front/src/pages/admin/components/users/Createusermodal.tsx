@@ -9,7 +9,7 @@ import ProfilForm from "../../../../components/Profilform";
 
 // ──────────────────────────────────────────────
 // TYPE : structure complète du formulaire
-// C'est exactement ce que le back-end attend sur POST /auth/signup
+// C'est exactement ce que le back-end attend sur POST /user (route réservée aux admins)
 // ──────────────────────────────────────────────
 interface CreateUserFormValues {
   mail: string;

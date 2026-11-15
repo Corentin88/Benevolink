@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query, Req } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query, Req, ParseIntPipe, NotFoundException } from '@nestjs/common';
+import { ResourceAccessService } from 'src/auth/access/resource-access.service';
 import { TaskService } from './task.service';
 import { CreateTaskDto } from './dto/create-task.dto';
 import { UpdateTaskDto } from './dto/update-task.dto';
@@ -8,7 +9,7 @@ import { Public } from 'src/utils/decorators/public-decorators';
 
 @Controller()
 export class TaskController {
-  constructor(private readonly taskService: TaskService) { }
+  constructor(private readonly taskService: TaskService, private readonly resourceAccess: ResourceAccessService) { }
 
   // @Post()
   // create(@Body() createTaskDto: CreateTaskDto) {
@@ -34,14 +35,19 @@ export class TaskController {
     return this.taskService.findAll();
   }
 
+  // Les tâches d'un brouillon ne sont visibles que par un admin ou le gestionnaire de l'association
   @Get('task/:id')
-  findOne(@Param('id') id: string) {
-    return this.taskService.findOne(+id);
+  async findOne(@Req() req, @Param('id', ParseIntPipe) id: number) {
+    const task = await this.taskService.findOne(id);
+    if (!task) throw new NotFoundException('Task not found');
+    await this.resourceAccess.assertCanViewEvent(task.event_id, req.user);
+    return task;
   }
 
   @Get("/Task/event/:eventId")
-  findAllTaskOneEvent(@Param('eventId') eventId: string){
-    return this.taskService.findAllTaskOneEvent(+eventId);
+  async findAllTaskOneEvent(@Req() req, @Param('eventId', ParseIntPipe) eventId: number){
+    await this.resourceAccess.assertCanViewEvent(eventId, req.user);
+    return this.taskService.findAllTaskOneEvent(eventId);
   }
 
   // @Patch(':id')

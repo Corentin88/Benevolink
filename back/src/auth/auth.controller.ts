@@ -8,6 +8,7 @@ import { CreateUserDto } from 'src/user/dto/create-user.dto';
 import { Public } from 'src/utils/decorators/public-decorators';
 import type { Request, Response } from 'express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { assertSelfAssignableRole } from './signup-role.policy';
 
 type AuthResponse = {
   accessToken: string;
@@ -26,6 +27,8 @@ export class AuthController {
   @Post('signup')
   @SkipThrottle()
   async signup(@Body() body: CreateUserDto): Promise<Omit<user, 'password'>> {
+    // S2 : jamais de rôle admin via l'inscription publique (voir POST /user pour le back-office)
+    assertSelfAssignableRole(body.role)
     const count = await this.userService.countByEmail(body.mail)
     if(count) throw new ConflictException('Email already exists')
     return this.userService.create(body)
