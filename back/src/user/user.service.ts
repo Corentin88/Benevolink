@@ -11,6 +11,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
 import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
+import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 
 /** Champs internes jamais renvoyés par l'API. */
 export const SAFE_USER_OMIT = { password: true, refreshToken: true } as const;
@@ -23,12 +24,17 @@ export class UserService {
     private addressService: AddressService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
+    private readonly accountSecurity: AccountSecurityService,
   ) {}
 
   async countByEmail(mail: string): Promise<number> {
     return this.prismaService.user.count({ where: { mail } });
   }
 
+  /**
+   * Création de compte (inscription publique ou back-office). Le compte n'est pas vérifié :
+   * un e-mail de vérification est envoyé sans bloquer la réponse.
+   */
   async create(body: CreateUserDto): Promise<SafeUser> {
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
     const { password, profil, ...rest } = body;
@@ -63,6 +69,7 @@ export class UserService {
       });
     }
 
+    void this.accountSecurity.issueEmailVerification(userCreated.id);
     return userCreated;
   }
 
@@ -116,18 +123,27 @@ export class UserService {
   /**
    * Modification de l'e-mail et/ou du mot de passe par un admin.
    * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
+   * Une nouvelle adresse n'est plus vérifiée : les anciens liens de vérification deviennent
+   * caducs et un e-mail de vérification est envoyé à la nouvelle adresse.
    */
   async updateCredentials(
     id: number,
     dto: AdminUpdateCredentialsDto,
   ): Promise<SafeUser> {
     const current = await this.findOne(id);
-    const data: { mail?: string; password?: string; refreshToken?: null } = {};
+    const data: {
+      mail?: string;
+      password?: string;
+      refreshToken?: null;
+      email_verified_at?: null;
+    } = {};
 
-    if (dto.mail !== undefined && dto.mail !== current.mail) {
-      if (await this.countByEmail(dto.mail))
+    const mailChanged = dto.mail !== undefined && dto.mail !== current.mail;
+    if (mailChanged) {
+      if (await this.countByEmail(dto.mail!))
         throw new ConflictException('Email already exists');
       data.mail = dto.mail;
+      data.email_verified_at = null;
     }
 
     if (dto.password) {
@@ -135,11 +151,24 @@ export class UserService {
       data.refreshToken = null;
     }
 
-    return this.prismaService.user.update({
-      where: { id },
-      data,
-      omit: SAFE_USER_OMIT,
+    if (!mailChanged) {
+      return this.prismaService.user.update({
+        where: { id },
+        data,
+        omit: SAFE_USER_OMIT,
+      });
+    }
+    const updated = await this.prismaService.$transaction(async (tx) => {
+      const result = await tx.user.update({
+        where: { id },
+        data,
+        omit: SAFE_USER_OMIT,
+      });
+      await this.accountSecurity.invalidateEmailVerificationTokens(tx, id);
+      return result;
     });
+    void this.accountSecurity.issueEmailVerification(id);
+    return updated;
   }
 
   async remove(id: number): Promise<void> {

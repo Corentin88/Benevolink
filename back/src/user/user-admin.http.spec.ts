@@ -18,6 +18,7 @@ import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
 import { UserController } from './user.controller';
 import { SAFE_USER_OMIT, UserService } from './user.service';
+import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 
 const SECRET = 'test-secret-user-admin';
 const ADMIN_ID = 1;
@@ -44,6 +45,13 @@ describe('Administration des utilisateurs (HTTP)', () => {
       delete: jest.fn(),
     },
     profil: { create: jest.fn(), deleteMany: jest.fn() },
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+  };
+  const accountSecurity = {
+    issueEmailVerification: jest.fn().mockResolvedValue(undefined),
+    invalidateEmailVerificationTokens: jest
+      .fn()
+      .mockResolvedValue({ count: 0 }),
   };
   const authService = {
     hash: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
@@ -64,12 +72,15 @@ describe('Administration des utilisateurs (HTTP)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         UserService,
         { provide: PrismaService, useValue: prisma },
         { provide: AuthService, useValue: authService },
         { provide: AddressService, useValue: {} },
+        { provide: AccountSecurityService, useValue: accountSecurity },
       ],
     }).compile();
 
@@ -226,17 +237,36 @@ describe('Administration des utilisateurs (HTTP)', () => {
       });
     });
 
-    it('changement de mail seul : sessions conservées', async () => {
+    it.each([`/user/${TARGET_ID}`, `/user/admin/${TARGET_ID}/credentials`])(
+      'changement de mail (%s) : sessions conservées, adresse à revérifier',
+      async (route) => {
+        await request(app.getHttpServer())
+          .patch(route)
+          .set(admin())
+          .send({ mail: 'nouveau@example.org' })
+          .expect(200);
+        expect(prisma.user.update).toHaveBeenCalledWith({
+          where: { id: TARGET_ID },
+          data: { mail: 'nouveau@example.org', email_verified_at: null },
+          omit: SAFE_USER_OMIT,
+        });
+        // Anciens liens caducs, puis e-mail de vérification à la nouvelle adresse
+        expect(
+          accountSecurity.invalidateEmailVerificationTokens,
+        ).toHaveBeenCalledWith(prisma, TARGET_ID);
+        expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(
+          TARGET_ID,
+        );
+      },
+    );
+
+    it('mot de passe seul : aucune revérification de l’adresse', async () => {
       await request(app.getHttpServer())
         .patch(`/user/${TARGET_ID}`)
         .set(admin())
-        .send({ mail: 'nouveau@example.org' })
+        .send({ password: 'nouveau-mdp' })
         .expect(200);
-      expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: TARGET_ID },
-        data: { mail: 'nouveau@example.org' },
-        omit: SAFE_USER_OMIT,
-      });
+      expect(accountSecurity.issueEmailVerification).not.toHaveBeenCalled();
     });
 
     it('mail déjà utilisé par un autre compte → 409', async () => {
@@ -300,6 +330,8 @@ describe('Administration des utilisateurs (HTTP)', () => {
       expect(prisma.user.create.mock.calls[0][0].data.password).toBe(
         'hashed(motdepasse)',
       );
+      // Compte créé non vérifié : e-mail de vérification envoyé
+      expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(50);
     });
 
     it('GET /user ne sélectionne ni mot de passe ni refresh token', async () => {

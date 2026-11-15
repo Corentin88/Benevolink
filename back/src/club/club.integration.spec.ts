@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ClubService } from './club.service';
+import { ClubNotificationService } from './club-notification.service';
+import { MailService } from 'src/mail/mail.service';
 import { UserService } from '../user/user.service'; // ← import de la CLASSE
 import { PrismaService } from 'prisma/prisma.service';
 import { AddressService } from '../address/address.service';
@@ -61,6 +63,12 @@ describe('ClubService (intégration)', () => {
           provide: UserService, // ← la classe, pas 'UserService'
           useValue: mockUserService, // ← le faux objet
         },
+        // E-mails simulés : aucun envoi (jalon 2b)
+        ClubNotificationService,
+        {
+          provide: MailService,
+          useValue: { send: jest.fn(), appLink: jest.fn() },
+        },
         {
           provide: GeocodingService,
           useValue: mockGeocodingService,
@@ -78,6 +86,8 @@ describe('ClubService (intégration)', () => {
         mail: 'test.integration.club@test.fr',
         password: 'hashedpassword123',
         role: user_role.organisator,
+        // Adresse vérifiée : requise pour créer une association (jalon 2b)
+        email_verified_at: new Date(),
       },
     });
     testUserId = testUser.id;

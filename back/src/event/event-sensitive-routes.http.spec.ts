@@ -136,7 +136,9 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         EventService,
         ResourceAccessService,

@@ -25,3 +25,14 @@ export function getApiErrorStatus(error: unknown): number | undefined {
 export function getApiErrorData<T>(error: unknown): T | undefined {
   return isAxiosError(error) ? (error.response?.data as T | undefined) : undefined;
 }
+
+/** Code métier d'une erreur d'API (`response.data.code`, ex. EMAIL_NOT_VERIFIED). */
+export function getApiErrorCode(error: unknown): string | undefined {
+  const code = getApiErrorData<{ code?: unknown }>(error)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** 403 renvoyé par l'API quand l'action exige une adresse e-mail vérifiée. */
+export function isEmailNotVerifiedError(error: unknown): boolean {
+  return getApiErrorStatus(error) === 403 && getApiErrorCode(error) === "EMAIL_NOT_VERIFIED";
+}

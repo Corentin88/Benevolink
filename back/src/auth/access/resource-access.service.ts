@@ -11,7 +11,12 @@ import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 export interface AuthUser {
   userId: number;
   role: user_role;
+  /** Adresse e-mail confirmée (fournie par l'AuthGuard, relue en base à chaque requête). */
+  emailVerified?: boolean;
 }
+
+export const EMAIL_NOT_VERIFIED_MESSAGE =
+  'Vérifiez votre adresse e-mail pour effectuer cette action.';
 
 /**
  * Données minimales d'une association nécessaires au contrôle des droits.
@@ -61,6 +66,34 @@ export class ResourceAccessService {
         select: { user_id: true },
       },
     } as const;
+  }
+
+  /**
+   * 403 EMAIL_NOT_VERIFIED si l'adresse e-mail de l'utilisateur n'est pas confirmée.
+   * Utilise `emailVerified` fourni par l'AuthGuard ; s'il est absent, l'état est relu en base.
+   */
+  async assertEmailVerified(
+    user: Pick<AuthUser, 'userId' | 'emailVerified'> | undefined,
+  ): Promise<void> {
+    if (!user?.userId) throw new ForbiddenException('Authentification requise');
+    if (user.emailVerified === true) return;
+    const verified =
+      user.emailVerified === false
+        ? false
+        : !!(
+            await this.prismaService.user.findUnique({
+              where: { id: user.userId },
+              select: { email_verified_at: true },
+            })
+          )?.email_verified_at;
+    if (!verified) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: EMAIL_NOT_VERIFIED_MESSAGE,
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
   }
 
   isAdmin(user: AuthUser | undefined): boolean {

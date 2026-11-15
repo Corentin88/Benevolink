@@ -1,0 +1,214 @@
+import { renderLayout, type RenderedMail } from './layout';
+
+export { escapeHtml, renderLayout } from './layout';
+export type { MailTemplateType, RenderedMail } from './layout';
+
+export type PersonName = {
+  first_name?: string | null;
+  last_name?: string | null;
+} | null;
+
+const greeting = (firstName?: string | null) =>
+  firstName ? `Bonjour ${firstName},` : 'Bonjour,';
+
+const personName = (person: PersonName, fallback: string) =>
+  [person?.first_name, person?.last_name].filter(Boolean).join(' ') || fallback;
+
+export function emailVerificationMail(params: {
+  firstName?: string | null;
+  url: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'email_verification',
+    subject: 'Confirmez votre adresse e-mail',
+    title: 'Confirmez votre adresse e-mail',
+    paragraphs: [
+      greeting(params.firstName),
+      'Pour sécuriser votre compte Bénévolink et accéder à toutes les fonctionnalités (création d’association, gestion d’équipe), confirmez votre adresse e-mail.',
+    ],
+    action: { label: 'Confirmer mon adresse', url: params.url },
+    notes: [
+      'Ce lien est valable 24 heures et ne peut être utilisé qu’une seule fois.',
+      'Si vous n’avez pas créé de compte sur Bénévolink, ignorez cet e-mail.',
+    ],
+  });
+}
+
+export function passwordResetMail(params: {
+  firstName?: string | null;
+  url: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'password_reset',
+    subject: 'Réinitialisation de votre mot de passe',
+    title: 'Réinitialisez votre mot de passe',
+    paragraphs: [
+      greeting(params.firstName),
+      'Une demande de réinitialisation du mot de passe de votre compte Bénévolink a été effectuée.',
+    ],
+    action: { label: 'Choisir un nouveau mot de passe', url: params.url },
+    notes: [
+      'Ce lien est valable 30 minutes et ne peut être utilisé qu’une seule fois. Toutes vos sessions seront ensuite déconnectées.',
+      'Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe reste inchangé.',
+    ],
+  });
+}
+
+export function managerInvitationMail(params: {
+  organizationName: string;
+  inviter: PersonName;
+  hasAccount: boolean;
+  invitationsUrl: string;
+  signupUrl: string;
+}): RenderedMail {
+  const inviter = personName(params.inviter, 'Le propriétaire');
+  return renderLayout({
+    type: 'manager_invitation',
+    subject: `Invitation à gérer « ${params.organizationName} »`,
+    title: 'Vous êtes invité(e) à rejoindre une association',
+    paragraphs: [
+      'Bonjour,',
+      [
+        `${inviter} vous invite à devenir gestionnaire de l’association `,
+        { strong: params.organizationName },
+        ' sur Bénévolink.',
+      ],
+      params.hasAccount
+        ? 'Connectez-vous avec cette adresse e-mail pour accepter ou refuser l’invitation.'
+        : 'Vous n’avez pas encore de compte : créez-en un avec cette adresse e-mail, confirmez-la, puis retrouvez l’invitation dans votre espace (rubrique Invitations).',
+    ],
+    action: params.hasAccount
+      ? { label: 'Voir mes invitations', url: params.invitationsUrl }
+      : { label: 'Créer mon compte', url: params.signupUrl },
+    notes: [
+      'L’invitation expire au bout de 7 jours. Si vous ne connaissez pas cette association, ignorez cet e-mail.',
+    ],
+  });
+}
+
+export function invitationAnsweredMail(params: {
+  accepted: boolean;
+  organizationName: string;
+  member: PersonName;
+  mail: string;
+}): RenderedMail {
+  const who = personName(params.member, params.mail);
+  return renderLayout({
+    type: params.accepted ? 'invitation_accepted' : 'invitation_declined',
+    subject: params.accepted
+      ? `Invitation acceptée — ${params.organizationName}`
+      : `Invitation refusée — ${params.organizationName}`,
+    title: params.accepted ? 'Invitation acceptée' : 'Invitation refusée',
+    paragraphs: [
+      'Bonjour,',
+      params.accepted
+        ? [
+            { strong: who },
+            ' a accepté votre invitation et devient gestionnaire de ',
+            { strong: params.organizationName },
+            '.',
+          ]
+        : [
+            { strong: who },
+            ' a refusé votre invitation à gérer ',
+            { strong: params.organizationName },
+            '.',
+          ],
+    ],
+  });
+}
+
+export function transferRequestedMail(params: {
+  organizationName: string;
+  from: PersonName;
+  invitationsUrl: string;
+}): RenderedMail {
+  const from = personName(params.from, 'Le propriétaire');
+  return renderLayout({
+    type: 'transfer_requested',
+    subject: `Transfert de propriété — ${params.organizationName}`,
+    title: 'Demande de transfert de propriété',
+    paragraphs: [
+      'Bonjour,',
+      [
+        `${from} souhaite vous transférer la propriété de l’association `,
+        { strong: params.organizationName },
+        '.',
+      ],
+      'Si vous acceptez, vous en deviendrez propriétaire et l’actuel propriétaire restera gestionnaire.',
+    ],
+    action: { label: 'Répondre à la demande', url: params.invitationsUrl },
+  });
+}
+
+export function transferAnsweredMail(params: {
+  accepted: boolean;
+  organizationName: string;
+  to: PersonName;
+}): RenderedMail {
+  const to = personName(params.to, 'Le destinataire');
+  return renderLayout({
+    type: params.accepted ? 'transfer_accepted' : 'transfer_declined',
+    subject: params.accepted
+      ? `Transfert accepté — ${params.organizationName}`
+      : `Transfert refusé — ${params.organizationName}`,
+    title: params.accepted
+      ? 'Transfert de propriété accepté'
+      : 'Transfert de propriété refusé',
+    paragraphs: [
+      'Bonjour,',
+      params.accepted
+        ? [
+            { strong: to },
+            ' a accepté de devenir propriétaire de ',
+            { strong: params.organizationName },
+            '. Vous restez gestionnaire de l’association.',
+          ]
+        : [
+            { strong: to },
+            ' a refusé le transfert de propriété de ',
+            { strong: params.organizationName },
+            '. Vous en restez propriétaire.',
+          ],
+    ],
+  });
+}
+
+export function organizationSuspendedMail(params: {
+  organizationName: string;
+  reason: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'organization_suspended',
+    subject: `Association suspendue — ${params.organizationName}`,
+    title: 'Votre association a été suspendue',
+    paragraphs: [
+      'Bonjour,',
+      [
+        'L’administration de Bénévolink a suspendu l’association ',
+        { strong: params.organizationName },
+        '. Elle n’est plus visible du public et ne peut plus être modifiée.',
+      ],
+      ['Motif : ', { strong: params.reason }],
+      'Pour toute question, contactez l’administration de la plateforme.',
+    ],
+  });
+}
+
+export function organizationUnsuspendedMail(params: {
+  organizationName: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'organization_unsuspended',
+    subject: `Suspension levée — ${params.organizationName}`,
+    title: 'La suspension de votre association est levée',
+    paragraphs: [
+      'Bonjour,',
+      [
+        'L’association ',
+        { strong: params.organizationName },
+        ' est de nouveau active et visible sur Bénévolink.',
+      ],
+    ],
+  });
+}

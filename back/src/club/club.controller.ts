@@ -55,7 +55,11 @@ export class ClubController {
     @Body() createClubDto: CreateClubDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.create(createClubDto, req.user.userId);
+    return this.clubService.create(
+      createClubDto,
+      req.user.userId,
+      req.user.emailVerified,
+    );
   }
 
   /** Administration : toutes les associations, filtres optionnels status / verification. */

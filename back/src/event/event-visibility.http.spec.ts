@@ -116,7 +116,9 @@ describe('Visibilité des brouillons (HTTP)', () => {
         // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         { provide: APP_GUARD, useClass: RolesGuard },
         EventService,

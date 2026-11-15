@@ -6,6 +6,9 @@ import ProfilForm from "../components/Profilform";
 import type { SignupData } from "../interfaces/User";
 import { useSignup } from "../services/hooks/use-auth.service";
 
+// Délai avant la redirection vers /login : laisse le temps de lire la confirmation
+const REDIRECT_DELAY_MS = 6000;
+
 const SignUp = () => {
   const navigate = useNavigate();
   const signup = useSignup();
@@ -14,6 +17,8 @@ const SignUp = () => {
 
   const [step, setStep] = useState<1 | 2>(1); //on commence à l'étape 1 et on ne peut avoir que 2 étapes
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // Adresse saisie, rappelée dans la confirmation (e-mail de vérification envoyé par l'API)
+  const [signedUpMail, setSignedUpMail] = useState("");
 
   const {
     register, //fonction pour enregistrer les champs du formulaire
@@ -46,18 +51,19 @@ const SignUp = () => {
     try {
 
       await signup.mutateAsync(user);
+      setSignedUpMail(user.mail);
 
       if (role === "organisator") {
         setIsModalOpen(true);
         setTimeout(() => {
           navigate(`/login`);
-        }, 3000);
+        }, REDIRECT_DELAY_MS);
       }
       else {
         setIsModalOpen(true);
         setTimeout(() => {
           navigate("/login");
-        }, 3000);
+        }, REDIRECT_DELAY_MS);
       }
 
     } catch {
@@ -154,8 +160,13 @@ const SignUp = () => {
             <h3 className="font-bold text-lg text-white text-center">
               Inscription réussie
             </h3>
-            <p className="py-4 text-white text-center">
+            <p className="pt-4 text-white text-center">
               {modalText}
+            </p>
+            <p role="status" className="py-4 text-white text-center text-sm">
+              Un e-mail de vérification a été envoyé à{" "}
+              <span className="font-semibold break-all">{signedUpMail}</span>. Cliquez sur le lien qu'il contient
+              pour confirmer votre adresse : c'est nécessaire pour créer une association ou accepter une invitation.
             </p>
           </div>
         </dialog>

@@ -15,11 +15,18 @@ import { SessionService } from './session.service';
 import { AuthController, LOGIN_LIMIT, SIGNUP_LIMIT } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UserService } from 'src/user/user.service';
+import { AccountSecurityService } from './account-security/account-security.service';
 
 const SECRET = 'test-secret-throttle';
 
 describe('Limitation de fréquence /auth (HTTP)', () => {
   let app: INestApplication<App>;
+  const accountSecurity = {
+    resendEmailVerification: jest.fn(),
+    verifyEmail: jest.fn(),
+    requestPasswordReset: jest.fn(),
+    resetPassword: jest.fn(),
+  };
   const userService = {
     findByEmailOrThrow: jest.fn().mockResolvedValue(null),
     countByEmail: jest.fn().mockResolvedValue(0),
@@ -51,10 +58,16 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
         { provide: APP_GUARD, useClass: ThrottlerGuard },
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         { provide: AuthService, useValue: {} },
         { provide: UserService, useValue: userService },
+        {
+          provide: AccountSecurityService,
+          useValue: accountSecurity,
+        },
       ],
     }).compile();
 

@@ -7,6 +7,7 @@ import Button from "../components/ui/Button";
 import Alert from "../components/ui/Alert";
 import UiEmptyState from "../components/ui/EmptyState";
 import LoadingState from "../components/ui/LoadingState";
+import EmailNotVerifiedAlert from "../components/EmailNotVerifiedAlert";
 import {
   useAcceptInvitation,
   useAcceptTransfer,
@@ -15,7 +16,8 @@ import {
   useMyInvitations,
   useMyTransfers,
 } from "../services/hooks/use-club.service";
-import { getApiErrorMessage } from "../services/utils/api-error";
+import { getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
+import { useAuthStore } from "../store/auth.store";
 import type { MembershipAccepted } from "../interfaces/Club";
 
 const formatDate = (iso: string) =>
@@ -42,10 +44,15 @@ const InvitationsPage = () => {
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  // 403 EMAIL_NOT_VERIFIED à l'acceptation d'une invitation : explication + renvoi de l'e-mail
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const emailNotVerified = useAuthStore((state) => state.user?.emailVerified === false);
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
 
   const run = (action: PendingAction, organizationName: string) => {
     setError("");
     setSuccess("");
+    setVerificationRequired(false);
     setPending(action);
     const request: Promise<MembershipAccepted | void> =
       action.kind === "invitation"
@@ -69,7 +76,14 @@ const InvitationsPage = () => {
             : `Transfert de propriété de « ${organizationName} » refusé.`,
         );
       })
-      .catch((err: unknown) => setError(getApiErrorMessage(err, "L'action a échoué. Réessayez.")))
+      .catch((err: unknown) => {
+        if (isEmailNotVerifiedError(err)) {
+          setVerificationRequired(true);
+          setEmailVerified(false); // session éventuellement périmée : affiche aussi le bandeau
+          return;
+        }
+        setError(getApiErrorMessage(err, "L'action a échoué. Réessayez."));
+      })
       .finally(() => setPending(null));
   };
 
@@ -92,6 +106,9 @@ const InvitationsPage = () => {
 
       <div className="max-w-3xl mx-auto px-4 py-6 sm:px-6 space-y-6">
         {error && <Alert>{error}</Alert>}
+        {(verificationRequired || (emailNotVerified && invitationList.length > 0)) && (
+          <EmailNotVerifiedAlert action="accepter une invitation" />
+        )}
         {success && <Alert tone="success">{success}</Alert>}
         {(invitations.isError || transfers.isError) && (
           <Alert>Impossible de charger vos invitations. Rechargez la page ou réessayez plus tard.</Alert>

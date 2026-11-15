@@ -5,6 +5,7 @@ import { UserModule } from 'src/user/user.module';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService, ConfigModule } from '@nestjs/config';
 import { SessionService } from './session.service';
+import { AccountSecurityModule } from './account-security/account-security.module';
 
 @Module({
   /** Si tu utilises un service dans un constructor,
@@ -14,6 +15,7 @@ import { SessionService } from './session.service';
    */
   imports: [
     forwardRef(() => UserModule),
+    AccountSecurityModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

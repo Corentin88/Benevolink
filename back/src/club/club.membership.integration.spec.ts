@@ -16,6 +16,8 @@ import { ClubService } from './club.service';
 import { AddressService } from '../address/address.service';
 import { DomainService } from '../domain/domain.service';
 import { UserService } from '../user/user.service';
+import { ClubNotificationService } from './club-notification.service';
+import { MailService } from 'src/mail/mail.service';
 import {
   AuthUser,
   ResourceAccessService,
@@ -89,6 +91,15 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
         { provide: AddressService, useValue: {} },
         { provide: DomainService, useValue: {} },
         { provide: UserService, useValue: {} },
+        // E-mails simulés : aucun envoi (jalon 2b)
+        ClubNotificationService,
+        {
+          provide: MailService,
+          useValue: {
+            send: jest.fn().mockResolvedValue(true),
+            appLink: (path: string) => `http://app.test${path}`,
+          },
+        },
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
@@ -111,6 +122,8 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
             name === 'invitee' ? mailOf('Invitee').toUpperCase() : mailOf(name),
           password: 'x',
           role,
+          // Adresses vérifiées : l'acceptation d'invitation l'exige (jalon 2b)
+          email_verified_at: new Date(),
           profil: { create: { first_name: name, last_name: 'Test' } },
         },
       });

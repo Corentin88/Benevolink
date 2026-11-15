@@ -34,6 +34,9 @@ import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import AdminClubsPage from "./pages/admin/AdminClubsPage";
 import UsersPage from "./pages/admin/components/users/UsersPage";
 import DomainsPage from "./pages/admin/components/domains/DomainsPage";
+import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
+import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -61,8 +64,9 @@ const App = () => {
               <Route path="/geo-localisation" element={<GeoCodingLocation />} />
               <Route path="/event/:id" element={<EvenementPage />} />
               <Route path="/conditions" element={<ConditionsPage />} />
-              <Route path="/404" element={<NotFoundPage />} />
-              <Route path="*" element={<NotFoundPage />} />
+              <Route path="/verifier-email" element={<VerifyEmailPage />} />
+              <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
+              <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
 
               <Route
                 element={
@@ -102,6 +106,12 @@ const App = () => {
                 </Route>
               </Route>
 
+            </Route>
+
+            {/* 404 : même layout, sans bandeau de vérification d'e-mail (rendu de la page inchangé) */}
+            <Route element={<AppLayout hideEmailBanner />}>
+              <Route path="/404" element={<NotFoundPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
       </QueryClientProvider>

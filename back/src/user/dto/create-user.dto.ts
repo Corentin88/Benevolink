@@ -8,17 +8,20 @@ import {
 import { user_role } from 'prisma/generated/prisma/client';
 import { CreateProfilDto } from 'src/profil/dto/create-profil.dto';
 
+/** Règles de mot de passe communes (inscription, réinitialisation, back-office). */
+export const PASSWORD_RULES = {
+  minLength: 8,
+  minLowercase: 0,
+  minUppercase: 0,
+  minNumbers: 0,
+  minSymbols: 0,
+};
+
 export class CreateUserDto {
   @IsEmail()
   mail: string;
 
-  @IsStrongPassword({
-    minLength: 8,
-    minLowercase: 0,
-    minUppercase: 0,
-    minNumbers: 0,
-    minSymbols: 0,
-  })
+  @IsStrongPassword(PASSWORD_RULES)
   password: string;
 
   @IsEnum(user_role)

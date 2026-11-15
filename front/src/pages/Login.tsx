@@ -114,6 +114,14 @@ const Login = () => {
               Mot de passe trop court (min 8 caractères)
             </span>
           )}
+          <p className="text-right mt-2">
+            <Link
+              to="/mot-de-passe-oublie"
+              className="text-sm text-green-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 rounded"
+            >
+              Mot de passe oublié ?
+            </Link>
+          </p>
         </div>
         <div className="flex flex-col items-center ">
           <button

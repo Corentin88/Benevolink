@@ -10,8 +10,10 @@ import PageHeader from "../components/Header";
 import Button from "../components/ui/Button";
 import Alert from "../components/ui/Alert";
 import LoadingState from "../components/ui/LoadingState";
+import EmailNotVerifiedAlert from "../components/EmailNotVerifiedAlert";
 import { useCreateClub, useUpdateClub, useClubId } from "../services/hooks/use-club.service";
-import { getApiErrorMessage } from "../services/utils/api-error";
+import { getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
+import { useAuthStore } from "../store/auth.store";
 
 const LIST_PATH = "/mes-associations";
 
@@ -33,6 +35,10 @@ const CreateClubPage = () => {
   const createClub = useCreateClub();
   const updateClub = useUpdateClub();
   const [submitError, setSubmitError] = useState("");
+  // 403 EMAIL_NOT_VERIFIED reçu à la création : explication + renvoi de l'e-mail au lieu d'une erreur générique
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const emailNotVerified = useAuthStore((state) => state.user?.emailVerified === false);
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
 
   const {
     register,
@@ -62,6 +68,7 @@ const CreateClubPage = () => {
 
   const onSubmit = async (data: CreateClubForm) => {
     setSubmitError("");
+    setVerificationRequired(false);
     // mediaUrl (champ du formulaire) → media (tableau attendu par l'API)
     const { mediaUrl, ...rest } = data;
     const payload: CreateClubForm = {
@@ -76,6 +83,11 @@ const CreateClubPage = () => {
       }
       navigate(LIST_PATH);
     } catch (error) {
+      if (!isEdit && isEmailNotVerifiedError(error)) {
+        setVerificationRequired(true);
+        setEmailVerified(false); // session éventuellement périmée : affiche aussi le bandeau
+        return;
+      }
       setSubmitError(
         getApiErrorMessage(
           error,
@@ -117,6 +129,11 @@ const CreateClubPage = () => {
             <Alert>{blocker}</Alert>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-8">
+              {/* Création seulement : la modification d'une association existante n'est pas concernée */}
+              {!isEdit && emailNotVerified && !verificationRequired && (
+                <EmailNotVerifiedAlert action="créer une association" />
+              )}
+
               <div className="flex flex-col lg:flex-row gap-8">
                 {/* Informations générales */}
                 <section
@@ -181,6 +198,7 @@ const CreateClubPage = () => {
               <AddressForm register={register} errors={errors} requireAddress={Address_Rules.clubOrEvent} />
 
               {submitError && <Alert>{submitError}</Alert>}
+              {verificationRequired && <EmailNotVerifiedAlert action="créer une association" />}
 
               <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">
                 <Button variant="secondary" size="lg" onClick={() => navigate(LIST_PATH)} disabled={isSubmitting}>

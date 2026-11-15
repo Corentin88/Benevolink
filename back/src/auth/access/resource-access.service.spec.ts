@@ -17,6 +17,7 @@ describe('ResourceAccessService', () => {
   let prisma: {
     organization: { findUnique: jest.Mock };
     event: { findUnique: jest.Mock };
+    user: { findUnique: jest.Mock };
   };
   let service: ResourceAccessService;
 
@@ -24,6 +25,7 @@ describe('ResourceAccessService', () => {
     prisma = {
       organization: { findUnique: jest.fn() },
       event: { findUnique: jest.fn() },
+      user: { findUnique: jest.fn() },
     };
     service = new ResourceAccessService(prisma as any);
   });
@@ -291,6 +293,40 @@ describe('ResourceAccessService', () => {
       expect(service.canViewEvent(event, OWNER)).toBe(true);
       expect(service.canViewEvent(event, MANAGER)).toBe(true);
       expect(service.canViewEvent(event, ADMIN)).toBe(true);
+    });
+  });
+
+  describe('assertEmailVerified (jalon 2b)', () => {
+    it('utilise l’état fourni par l’AuthGuard sans requête', async () => {
+      await expect(
+        service.assertEmailVerified({ ...VOLUNTEER, emailVerified: true }),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.assertEmailVerified({ ...VOLUNTEER, emailVerified: false }),
+      ).rejects.toMatchObject({
+        response: { code: 'EMAIL_NOT_VERIFIED' },
+        status: 403,
+      });
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('relit la base si l’état est absent', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ email_verified_at: null });
+      await expect(service.assertEmailVerified(VOLUNTEER)).rejects.toThrow(
+        ForbiddenException,
+      );
+      prisma.user.findUnique.mockResolvedValueOnce({
+        email_verified_at: new Date(),
+      });
+      await expect(
+        service.assertEmailVerified(VOLUNTEER),
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuse un utilisateur non authentifié', async () => {
+      await expect(service.assertEmailVerified(undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 });

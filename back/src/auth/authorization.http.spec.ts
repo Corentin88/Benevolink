@@ -20,6 +20,7 @@ import { RolesGuard } from './guards/roles.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UserService } from 'src/user/user.service';
+import { AccountSecurityService } from './account-security/account-security.service';
 import { UserController } from 'src/user/user.controller';
 import { EventController } from 'src/event/event.controller';
 import { EventService } from 'src/event/event.service';
@@ -89,11 +90,14 @@ describe('Autorisations HTTP (P0-3)', () => {
         // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: AuthService, useValue: {} },
         { provide: UserService, useValue: userService },
+        { provide: AccountSecurityService, useValue: {} },
         { provide: EventService, useValue: eventService },
         { provide: AddressService, useValue: addressService },
         { provide: FeedbackOrganizationService, useValue: feedbackService },

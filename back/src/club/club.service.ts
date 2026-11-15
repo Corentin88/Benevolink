@@ -35,6 +35,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { AdminClubQueryDto } from './dto/membership.dto';
+import { ClubNotificationService } from './club-notification.service';
 
 /** Durée de validité d'une invitation de gestionnaire. */
 export const INVITATION_TTL_DAYS = 7;
@@ -100,13 +101,21 @@ export class ClubService {
     private domainService: DomainService,
     private userService: UserService,
     private resourceAccess: ResourceAccessService,
+    private notifications: ClubNotificationService,
   ) {}
 
   // ───────────────────────────── Création / lecture ─────────────────────────────
 
-  /** Le créateur devient propriétaire ; l'association est active et non vérifiée. */
-  async create(createClubDto: CreateClubDto, userId: number) {
-    // TODO(2b) : exiger un e-mail vérifié avant de créer une association.
+  /**
+   * Le créateur devient propriétaire ; l'association est active et non vérifiée.
+   * 403 EMAIL_NOT_VERIFIED si l'adresse e-mail du créateur n'est pas confirmée.
+   */
+  async create(
+    createClubDto: CreateClubDto,
+    userId: number,
+    emailVerified?: boolean,
+  ) {
+    await this.resourceAccess.assertEmailVerified({ userId, emailVerified });
     // `is_public` (déprécié) est ignoré : le statut est géré par le cycle de vie.
     const {
       address,
@@ -460,7 +469,7 @@ export class ClubService {
         suspension_reason: reason.trim(),
       },
     });
-    // TODO(2b) : MailService — notifier le propriétaire de la suspension (motif inclus).
+    void this.notifications.suspensionChanged(id, true);
     return this.lifecycleState(id);
   }
 
@@ -478,7 +487,7 @@ export class ClubService {
         archived_at: null,
       },
     });
-    // TODO(2b) : MailService — notifier le propriétaire de la levée de suspension.
+    void this.notifications.suspensionChanged(id, false);
     return this.lifecycleState(id);
   }
 
@@ -632,8 +641,9 @@ export class ClubService {
         select: { id: true, mail: true, expires_at: true, created_at: true },
       });
     });
-    // TODO(2b) : MailService — envoyer l'invitation à `mail` (lien vers /invitations dans
-    // l'application, sans jeton : l'acceptation exige d'être connecté avec ce même e-mail).
+    // E-mail après persistance (lien vers /invitations, sans jeton : l'acceptation exige
+    // d'être connecté avec ce même e-mail, vérifié)
+    void this.notifications.invitationCreated(invitation.id);
     return invitation;
   }
 
@@ -723,7 +733,6 @@ export class ClubService {
       where: { id: user.userId },
       select: { mail: true },
     });
-    // TODO(2b) : exiger ici un e-mail vérifié (user.email_verified_at) avant toute acceptation.
     if (!me || normalizeMail(me.mail) !== normalizeMail(invitation.mail)) {
       throw new ForbiddenException(
         'Cette invitation est destinée à une autre adresse e-mail',
@@ -741,8 +750,10 @@ export class ClubService {
     return invitation;
   }
 
+  /** 403 EMAIL_NOT_VERIFIED si l'adresse e-mail de l'utilisateur n'est pas confirmée. */
   async acceptInvitation(invitationId: number, user: AuthUser) {
-    return this.prismaService.$transaction(async (tx) => {
+    await this.resourceAccess.assertEmailVerified(user);
+    const result = await this.prismaService.$transaction(async (tx) => {
       const invitation = await this.loadInvitationForRecipient(
         tx,
         invitationId,
@@ -784,10 +795,12 @@ export class ClubService {
         role: 'manager' as const,
       };
     });
+    void this.notifications.invitationAnswered(invitationId, true, user.userId);
+    return result;
   }
 
   async declineInvitation(invitationId: number, user: AuthUser) {
-    return this.prismaService.$transaction(async (tx) => {
+    const result = await this.prismaService.$transaction(async (tx) => {
       await this.loadInvitationForRecipient(tx, invitationId, user);
       const { count } = await tx.organization_invitation.updateMany({
         where: {
@@ -801,6 +814,12 @@ export class ClubService {
       if (count === 0) throw new ConflictException('Invitation déjà traitée');
       return { id: invitationId, declined: true };
     });
+    void this.notifications.invitationAnswered(
+      invitationId,
+      false,
+      user.userId,
+    );
+    return result;
   }
 
   // ───────────────────────────── Transferts de propriété ─────────────────────────────
@@ -842,7 +861,7 @@ export class ClubService {
         },
       });
     });
-    // TODO(2b) : MailService — prévenir le destinataire de la demande de transfert.
+    void this.notifications.transferRequested(transfer.id);
     return transfer;
   }
 
@@ -913,7 +932,7 @@ export class ClubService {
    * est supprimée et l'ancien propriétaire devient gestionnaire.
    */
   async acceptTransfer(transferId: number, user: AuthUser) {
-    return this.prismaService.$transaction(async (tx) => {
+    const result = await this.prismaService.$transaction(async (tx) => {
       const transfer = await this.loadTransferForRecipient(
         tx,
         transferId,
@@ -961,10 +980,12 @@ export class ClubService {
       });
       return { organizationId: orgId, role: 'owner' as const };
     });
+    void this.notifications.transferAnswered(transferId, true);
+    return result;
   }
 
   async declineTransfer(transferId: number, user: AuthUser) {
-    return this.prismaService.$transaction(async (tx) => {
+    const result = await this.prismaService.$transaction(async (tx) => {
       await this.loadTransferForRecipient(tx, transferId, user);
       const { count } = await tx.organization_ownership_transfer.updateMany({
         where: { id: transferId, status: ownership_transfer_status.pending },
@@ -976,5 +997,7 @@ export class ClubService {
       if (count === 0) throw new ConflictException('Transfert déjà traité');
       return { id: transferId, declined: true };
     });
+    void this.notifications.transferAnswered(transferId, false);
+    return result;
   }
 }

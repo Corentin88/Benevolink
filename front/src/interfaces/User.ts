@@ -21,10 +21,38 @@ export interface LoginFormData {
   password: string;
 }
 
+/** Utilisateur de session renvoyé par login / signup / refresh-token. */
+export type AuthUser = Omit<User, "password" | "refreshToken" | "mail"> & {
+    /** Adresse e-mail confirmée (requis pour créer une association ou accepter une invitation) */
+    emailVerified: boolean;
+};
+
 export type AuthResponse = {
     accessToken: string,
-    user: Omit<User, "password" | "refreshToken" | "mail">
+    user: AuthUser
     };
+
+// ── Sécurité du compte (vérification d'e-mail, mot de passe oublié) ──
+export interface VerificationSentResponse {
+  sent: true;
+}
+
+export interface VerifyEmailResponse {
+  verified: true;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  password: string;
+}
+
+export interface ResetPasswordResponse {
+  reset: true;
+}
 
 export interface MeResponse {
   user: User;

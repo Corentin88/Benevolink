@@ -84,7 +84,9 @@ describe('Associations — routes HTTP (jalon 2a)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         { provide: ClubService, useValue: clubService },
       ],
