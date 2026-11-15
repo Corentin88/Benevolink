@@ -33,7 +33,8 @@ static async createUserByAdmin(body: {
   role: "volunteer" | "organisator" | "admin";
   profil: { first_name: string; last_name: string };
 }) {
-  const { data } = await api.post("/auth/signup", body);
+  // Route administrative dédiée (protégée par le rôle admin côté serveur)
+  const { data } = await api.post("/user", body);
   return data;
 }
 }

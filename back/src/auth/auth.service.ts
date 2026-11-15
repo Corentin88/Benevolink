@@ -66,7 +66,7 @@ export class AuthService {
         { expiresIn: process.env.TIME_REFRESH_TOKEN as any, algorithm: "HS256", secret: process.env.REFRESH_SECRET_KEY})
 
     const hashedToken = await this.hash(refreshToken)
-    await this.userService.update(payload.userId, { refreshToken: hashedToken })
+    await this.userService.setRefreshToken(payload.userId, hashedToken)
 
     return {
       accessToken,
@@ -75,6 +75,6 @@ export class AuthService {
   }
 
     async logout(userId: number): Promise<void> {
-        await this.userService.update(userId, { refreshToken: "" })
+        await this.userService.setRefreshToken(userId, null)
     }
 }

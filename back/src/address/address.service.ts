@@ -59,10 +59,12 @@ export class AddressService {
         country: updateAddressDto.country,
       });
 
+    // On n'écrit jamais l'id transmis dans le corps : seule l'adresse ciblée par l'URL est modifiée
+    const { id: _ignoredId, ...addressData } = updateAddressDto;
     return this.prismaService.address.update({
       where: { id },
         data: {
-          ...updateAddressDto,
+          ...addressData,
           latitude: coords.latitude,
           longitude: coords.longitude,
         }

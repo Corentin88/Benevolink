@@ -4,9 +4,7 @@ import { AuthController } from './auth.controller';
 import { UserModule } from 'src/user/user.module';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService, ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
-import { AuthGuard } from './guards/auth.guard';
-import { RolesGuard } from './guards/roles.guard';
+import { SessionService } from './session.service';
 
 
 @Module({
@@ -24,14 +22,10 @@ import { RolesGuard } from './guards/roles.guard';
     }),],
 
   controllers: [AuthController],
-  providers: [AuthService,{
-    provide: APP_GUARD,
-    useClass: AuthGuard,
-  },{
-    provide: APP_GUARD,
-    useClass: RolesGuard,
-  }],
-  exports: [AuthService],
+  // AuthGuard et RolesGuard sont enregistrés une seule fois, comme guards globaux, dans AppModule
+  // (un second enregistrement ici les faisait exécuter deux fois par requête).
+  providers: [AuthService, SessionService],
+  exports: [AuthService, SessionService],
 })
 
 export class AuthModule {

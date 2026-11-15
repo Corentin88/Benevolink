@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Req, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Req, ParseIntPipe, ParseArrayPipe } from '@nestjs/common';
 import { FeedbackOrganizationService } from './feedback_organization.service';
 import { CreateFeedbackOrganizationDto } from './dto/create-feedback_organization.dto';
 import { Roles } from 'src/utils/decorators/roles.decorators';
@@ -20,9 +20,13 @@ export class FeedbackOrganizationController {
     // POST /feedback/:eventId - Crée plusieurs feedbacks pour un événement
     @Post(':eventId')
     createMany(
-        @Body() feedbacks: CreateFeedbackOrganizationDto[],
+        @Param('eventId', ParseIntPipe) eventId: number,
+        // Le ValidationPipe global ne valide pas les éléments d'un tableau : ParseArrayPipe le fait
+        @Body(new ParseArrayPipe({ items: CreateFeedbackOrganizationDto, whitelist: true, forbidNonWhitelisted: true }))
+        feedbacks: CreateFeedbackOrganizationDto[],
+        @Req() req,
     ) {
-        return this.feedbackService.createMany(feedbacks);
+        return this.feedbackService.createMany(eventId, feedbacks, req.user);
     }
 
     // GET /feedback/:eventId - Récupère les feedbacks pour un événement
@@ -31,8 +35,7 @@ export class FeedbackOrganizationController {
         @Param('eventId', ParseIntPipe) eventId: number,
         @Req() req,
     ) {
-        const organizatorId = req.user.userId;
-        return this.feedbackService.getFeedbackPageData(eventId, organizatorId);
+        return this.feedbackService.getFeedbackPageData(eventId, req.user);
     }
 
 

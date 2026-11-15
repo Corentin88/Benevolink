@@ -8,6 +8,13 @@ import { CreateUserDto } from 'src/user/dto/create-user.dto';
 import { Public } from 'src/utils/decorators/public-decorators';
 import type { Request, Response } from 'express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { assertSelfAssignableRole } from './signup-role.policy';
+
+// Limites de fréquence par adresse IP (ThrottlerGuard global)
+export const LOGIN_LIMIT = 5;
+export const LOGIN_TTL_MS = 60_000;
+export const SIGNUP_LIMIT = 10;
+export const SIGNUP_TTL_MS = 3_600_000;
 
 type AuthResponse = {
   accessToken: string;
@@ -24,8 +31,11 @@ export class AuthController {
 
   @Public()
   @Post('signup')
-  @SkipThrottle()
-  async signup(@Body() body: CreateUserDto): Promise<Omit<user, 'password'>> {
+  // Limite les créations de comptes en masse depuis une même adresse IP
+  @Throttle({ default: { limit: SIGNUP_LIMIT, ttl: SIGNUP_TTL_MS } })
+  async signup(@Body() body: CreateUserDto): Promise<Omit<user, 'password' | 'refreshToken'>> {
+    // S2 : jamais de rôle admin via l'inscription publique (voir POST /user pour le back-office)
+    assertSelfAssignableRole(body.role)
     const count = await this.userService.countByEmail(body.mail)
     if(count) throw new ConflictException('Email already exists')
     return this.userService.create(body)
@@ -34,7 +44,8 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  @SkipThrottle()
+  // Limite les tentatives de connexion (force brute) depuis une même adresse IP
+  @Throttle({ default: { limit: LOGIN_LIMIT, ttl: LOGIN_TTL_MS } })
   async login(@Req() req,@Body() body: LoginDto, @Res({ passthrough: true }) response: Response): Promise<AuthResponse> {
 
     try {
@@ -96,8 +107,9 @@ export class AuthController {
         user: userPublic,
       }
 
-    } catch (e: unknown) {
-      throw new UnauthorizedException(e instanceof Error ? e.message : 'Unknown error')
+    } catch {
+      // Message unique : ne pas révéler la cause (cookie absent, jeton expiré, compte supprimé…)
+      throw new UnauthorizedException('Session invalide')
     }
   }
 

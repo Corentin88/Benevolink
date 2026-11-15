@@ -2,12 +2,16 @@ FROM node:24-alpine AS builder
 
 WORKDIR /app
 
+# Cypress est déclaré en dépendance : inutile de télécharger son binaire pour le build
+ENV CYPRESS_INSTALL_BINARY=0
+
 COPY package*.json ./
 
-RUN npm install
+RUN npm ci
 
 COPY . .
 
+# URL publique de l'API, intégrée au bundle (ne jamais y mettre de secret)
 ARG VITE_API_URL
 ENV VITE_API_URL=$VITE_API_URL
 

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, NotImplementedException } from '@nestjs/common';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { PrismaService } from 'prisma/prisma.service';
@@ -9,13 +9,21 @@ import { SkillCategoryService } from 'src/skill_category/skill_category.service'
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { user_role } from 'prisma/generated/prisma/enums';
 import { TaskService } from 'src/task/task.service';
+import { AuthUser, ResourceAccessService } from 'src/auth/access/resource-access.service';
 
 @Injectable()
 export class EventService {
-  constructor(private prismaService: PrismaService, private domainService: DomainService, private clubService: ClubService, private categoryService: SkillCategoryService, private geocodingService: GeocodingService, private taskService: TaskService) { }
+  constructor(private prismaService: PrismaService, private domainService: DomainService, private clubService: ClubService, private categoryService: SkillCategoryService, private geocodingService: GeocodingService, private taskService: TaskService, private resourceAccess: ResourceAccessService) { }
 
-  async create(createEventDto: CreateEventDto) {
+  async create(createEventDto: CreateEventDto, user: AuthUser) {
     const { address, Domain, Images, Tasks, isPublish, organization, organization_id, StartDate, EndDate, ...rest } = createEventDto
+
+    // S4 : l'événement doit être rattaché à une association gérée par l'utilisateur
+    if (organization_id !== undefined && organization_id !== null) {
+      await this.resourceAccess.assertCanManageOrganization(organization_id, user)
+    } else if (!this.resourceAccess.isAdmin(user)) {
+      throw new BadRequestException("L'association de l'événement est obligatoire")
+    }
 
     if (isPublish) {
       if (EndDate.getTime() < StartDate.getTime())
@@ -63,9 +71,11 @@ export class EventService {
 
 
     const DEFAULT_EVENT_IMAGE_URL = "https://weezevent.com/wp-content/uploads/2018/06/organiser-evenement-professionnel-original-weezevent.jpg"
+    // Seuls title et url sont écrits : un organization_id/event_id transmis ne doit pas
+    // rattacher le média à une autre association
     const mediaUrls: CreateMediaAssociationDto[] =
       Images && Images.length > 0
-        ? Images
+        ? Images.map(({ title, url }) => ({ title, url }))
         : [{ title: "image par défaut", url: DEFAULT_EVENT_IMAGE_URL }];
 
     const coords = await this.geocodingService.geocodeAddress({
@@ -111,7 +121,6 @@ export class EventService {
         },
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -169,7 +178,6 @@ export class EventService {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -307,8 +315,7 @@ async findAllForMap() {
         include: {
           task: {
             include: {
-              task_assign: true,
-              _count: {
+                _count: {
                 select: {
                   task_assign: true
                 }
@@ -387,12 +394,12 @@ async findAllForMap() {
         },
         start: {
           gte: now,
-        }
+        },
+        is_publish: true, // un événement repassé en brouillon n'est plus exposé aux bénévoles
       },
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -471,7 +478,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -544,7 +550,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -593,7 +598,7 @@ async findAllForMap() {
       let totalRate = 0;
 
       for (const task of event.task) {
-        const signed = task.task_assign.length;
+        const signed = task._count.task_assign;
         const needed = task.number_of_volunteer;
 
         const rate = needed === 0 ? 1 : signed / needed;
@@ -638,7 +643,7 @@ async findAllForMap() {
     return { EventUpcoming, EventNeed, Event, page: 1 };
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, user?: AuthUser) {
     const EventById = await this.prismaService.event.findUnique({
       where: {
         id,
@@ -646,7 +651,6 @@ async findAllForMap() {
       include: {
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -687,7 +691,8 @@ async findAllForMap() {
         },
       },
     })
-    if (!EventById) {
+    // Brouillon non autorisé : même réponse qu'un événement inexistant
+    if (!EventById || !this.resourceAccess.canViewEvent(EventById, user)) {
       throw new NotFoundException('Event not found');
     }
 
@@ -702,8 +707,15 @@ async findAllForMap() {
     return { ...EventById, maxVolunteer: maxVolunteer, numberOfVolunteer: numberOfVolunteer, organization_name: EventById.organization?.name };
   }
 
-  async update(id: number, updateEventDto: UpdateEventDto, userId: number) {
+  async update(id: number, updateEventDto: UpdateEventDto, user: AuthUser) {
     const { address, Domain, Images, Tasks, isPublish, organization, organization_id, StartDate, EndDate, ...rest } = updateEventDto
+
+    // S3 : l'utilisateur doit gérer l'association actuelle de l'événement...
+    const currentEvent = await this.resourceAccess.assertCanManageEvent(id, user)
+    // ... et l'association cible en cas de rattachement à une autre association
+    if (organization_id !== undefined && organization_id !== null && organization_id !== currentEvent.organization_id) {
+      await this.resourceAccess.assertCanManageOrganization(organization_id, user)
+    }
 
     if (isPublish) {
       if (!rest.name || !rest.description || !EndDate || !StartDate || !organization || !address || !Tasks || !organization_id) {
@@ -716,11 +728,6 @@ async findAllForMap() {
       const organizationDB = await this.clubService.findOne(organization_id)
       if (organizationDB.name != organization)
         throw new BadRequestException("Club Name wrong")
-      const organizationTab = await this.clubService.findAllByOwner(userId)
-      const isValid = organizationTab.some((org) => org.id === organization_id);
-      if (!isValid) {
-        throw new ForbiddenException("Cette organisation ne vous appartient pas");
-      }
     }
 
     const EventDomains = Domain && Domain.length > 0 ? Domain : ['Autre'];
@@ -792,16 +799,6 @@ async findAllForMap() {
     ? Images.map(({ title, url }) => ({ title, url }))
     : [{ title: "image par défaut", url: DEFAULT_EVENT_IMAGE_URL }];
 
-    if (!!address) {
-      const coords = await this.geocodingService.geocodeAddress({
-        num: address.num,
-        street: address.street,
-        city: address.city,
-        postal_code: address.postal_code,
-        country: address.country,
-      })
-    }
-
     let coords: { latitude: number; longitude: number } | null = null;
     if (address) {
       if (!address.city || !address.street || !address.country) {
@@ -820,6 +817,8 @@ async findAllForMap() {
       where: { id },
       select: { address_id: true },
     });
+    // L'id éventuel transmis dans le DTO ne doit jamais être écrit : seule l'adresse de l'événement est modifiable
+    const { id: _addressId, ...addressData } = address ?? ({} as NonNullable<typeof address>);
 
 
     const eventUpdate = await this.prismaService.event.update({
@@ -839,11 +838,11 @@ async findAllForMap() {
             ? {
               update: {
                 where: { id: existingEvent.address_id },
-                data: { ...address, latitude: coords.latitude, longitude: coords.longitude },
+                data: { ...addressData, latitude: coords.latitude, longitude: coords.longitude },
               },
             }
             : {
-              create: { ...address, latitude: coords.latitude, longitude: coords.longitude },
+              create: { ...addressData, latitude: coords.latitude, longitude: coords.longitude },
             }
           : undefined,
         event_domain: {
@@ -860,7 +859,6 @@ async findAllForMap() {
         address: true,
         task: {
           include: {
-            task_assign: true,
             _count: {
               select: {
                 task_assign: true
@@ -898,7 +896,8 @@ async findAllForMap() {
     return eventUpdate;
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} event`;
+  async remove(id: number, user: AuthUser): Promise<never> {
+    await this.resourceAccess.assertCanManageEvent(id, user)
+    throw new NotImplementedException("La suppression d'un événement n'est pas encore disponible")
   }
 }

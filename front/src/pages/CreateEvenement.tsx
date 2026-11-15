@@ -217,12 +217,8 @@ const CreateEvenement = () => {
               <select
                 className=" select select-bordered bg-white text-black w-full h-12"
                 {...register("organization", {
-                  validate: (value, formValues) => {
-                    if (formValues.isPublish && !value) {
-                      return "organization requise";
-                    }
-                    return true;
-                  },
+                  // Le serveur exige une association, y compris pour un brouillon
+                  validate: (value) => (value ? true : "organization requise"),
                 })}
               >
                 <option value="">--Veuillez choisir une option--</option>

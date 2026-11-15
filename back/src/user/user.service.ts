@@ -1,10 +1,14 @@
-import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { AdminUpdateCredentialsDto } from './dto/update-user.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
 import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
+
+/** Champs internes jamais renvoyés par l'API. */
+export const SAFE_USER_OMIT = { password: true, refreshToken: true } as const;
+export type SafeUser = Omit<user, 'password' | 'refreshToken'>;
 
 @Injectable()
 export class UserService {
@@ -19,7 +23,7 @@ export class UserService {
     return this.prismaService.user.count({ where: { mail } })
   }
 
-  async create(body: CreateUserDto): Promise<Omit<user, 'password'>> {
+  async create(body: CreateUserDto): Promise<SafeUser> {
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
     const { password, profil, ...rest } = body;
 
@@ -29,7 +33,7 @@ export class UserService {
         ...rest,
         password: await this.authService.hash(password),
       },
-      omit: { password: true },
+      omit: SAFE_USER_OMIT,
     });
     //si le profil est fourni, on crée le profil
     if (profil) {
@@ -84,46 +88,44 @@ export class UserService {
     return user
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto) {
+  /** Version expurgée (sans hash du mot de passe ni refresh token) destinée aux réponses API. */
+  async findOnePublic(id: number): Promise<SafeUser> {
+    const user = await this.prismaService.user.findUnique({ where: { id }, omit: SAFE_USER_OMIT })
+    if (!user) throw new NotFoundException('User not found')
+    return user
+  }
 
-    await this.findOne(id)
-    // On destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
-    const { password, profil, ...rest } = updateUserDto
-    const data: any = {
-      ...rest
+  /** Usage interne (AuthService) : enregistre ou efface le hash du refresh token. */
+  async setRefreshToken(id: number, hashedToken: string | null): Promise<void> {
+    await this.prismaService.user.update({
+      where: { id },
+      data: { refreshToken: hashedToken },
+      select: { id: true },
+    })
+  }
+
+  /**
+   * Modification de l'e-mail et/ou du mot de passe par un admin.
+   * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
+   */
+  async updateCredentials(id: number, dto: AdminUpdateCredentialsDto): Promise<SafeUser> {
+    const current = await this.findOne(id)
+    const data: { mail?: string; password?: string; refreshToken?: null } = {}
+
+    if (dto.mail !== undefined && dto.mail !== current.mail) {
+      if (await this.countByEmail(dto.mail)) throw new ConflictException('Email already exists')
+      data.mail = dto.mail
     }
 
-    if (password) {
-      data.password = await this.authService.hash(password)
-    }
-
-    if (profil) {
-
-      const { address, ...profilData } = profil
-      // On prépare les données de mise à jour pour le profil, en incluant la mise à jour de l'adresse si elle est fournie
-      data.profil = {
-        update: {
-          ...profilData,
-
-          ...(address && {
-            address: {
-              update: {
-                ...address
-              }
-            }
-          })
-        }
-      }
+    if (dto.password) {
+      data.password = await this.authService.hash(dto.password)
+      data.refreshToken = null
     }
 
     return this.prismaService.user.update({
       where: { id },
-      data: {
-        ...rest,
-        ...(password && {
-          password: await this.authService.hash(password)
-        })
-      }
+      data,
+      omit: SAFE_USER_OMIT,
     })
   }
 
@@ -170,11 +172,14 @@ export class UserService {
       where: { id }
     });
   }
-  async updateRole(id: number, role: user_role) {
+  // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
+  // le client doit rafraîchir sa session et reçoit alors un jeton portant le nouveau rôle.
+  async updateRole(id: number, role: user_role): Promise<SafeUser> {
     await this.findOne(id);
     return this.prismaService.user.update({
       where: { id },
       data: { role },
+      omit: SAFE_USER_OMIT,
     });
   }
   async findOneWithDetails(id: number) {
