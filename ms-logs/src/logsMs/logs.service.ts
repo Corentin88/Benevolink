@@ -1,29 +1,32 @@
-
 import { Model } from 'mongoose';
 import { Injectable, Inject } from '@nestjs/common';
-import { LogsSchema } from './schemas/logs.schema';
 
 export interface LogPayload {
-  ms:            string;
-  module:        string;
-  action:        string;
-  type:          string;
-  path?:         string;
-  status:        'success' | 'error';
-  userId?:       number;
+  ms: string;
+  module: string;
+  action: string;
+  type: string;
+  path?: string;
+  status: 'success' | 'error';
+  userId?: number;
   correlationId?: string;
-  duration?:     number;
+  duration?: number;
   error?: {
     message: string | string[];
-    code?:   string;
-    stack?:  string;
+    code?: string;
+    stack?: string;
   };
   metadata?: object;
 }
 
+interface LogDocument extends LogPayload {
+  created_at: Date;
+  ttl: Date;
+}
+
 @Injectable()
 export class LogsService {
-  constructor(@Inject('LOGS_MODEL') private logsModel: Model<any>) {}
+  constructor(@Inject('LOGS_MODEL') private logsModel: Model<LogDocument>) {}
 
   async logAction(payload: LogPayload): Promise<void> {
     try {
@@ -41,7 +44,3 @@ export class LogsService {
     return this.logsModel.find().exec();
   }
 }
-
-
-
-

@@ -8,50 +8,85 @@ const VOLUNTEER: AuthUser = { userId: 3, role: user_role.volunteer };
 const ADMIN: AuthUser = { userId: 99, role: user_role.admin };
 
 describe('ResourceAccessService', () => {
-  let prisma: { organization: { findUnique: jest.Mock }; event: { findUnique: jest.Mock } };
+  let prisma: {
+    organization: { findUnique: jest.Mock };
+    event: { findUnique: jest.Mock };
+  };
   let service: ResourceAccessService;
 
   beforeEach(() => {
-    prisma = { organization: { findUnique: jest.fn() }, event: { findUnique: jest.fn() } };
+    prisma = {
+      organization: { findUnique: jest.fn() },
+      event: { findUnique: jest.fn() },
+    };
     service = new ResourceAccessService(prisma as any);
   });
 
   describe('assertCanManageOrganization', () => {
-    beforeEach(() => prisma.organization.findUnique.mockResolvedValue({ id: 10, user_id: OWNER.userId }));
+    beforeEach(() =>
+      prisma.organization.findUnique.mockResolvedValue({
+        id: 10,
+        user_id: OWNER.userId,
+      }),
+    );
 
     it('autorise le propriétaire', async () => {
-      await expect(service.assertCanManageOrganization(10, OWNER)).resolves.toEqual({ id: 10, user_id: 1 });
+      await expect(
+        service.assertCanManageOrganization(10, OWNER),
+      ).resolves.toEqual({ id: 10, user_id: 1 });
     });
 
     it('autorise un admin', async () => {
-      await expect(service.assertCanManageOrganization(10, ADMIN)).resolves.toBeDefined();
+      await expect(
+        service.assertCanManageOrganization(10, ADMIN),
+      ).resolves.toBeDefined();
     });
 
-    it('refuse un organisateur d\'une autre association', async () => {
-      await expect(service.assertCanManageOrganization(10, OTHER_ORGANISATOR)).rejects.toThrow(ForbiddenException);
+    it("refuse un organisateur d'une autre association", async () => {
+      await expect(
+        service.assertCanManageOrganization(10, OTHER_ORGANISATOR),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('refuse un bénévole', async () => {
-      await expect(service.assertCanManageOrganization(10, VOLUNTEER)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.assertCanManageOrganization(10, VOLUNTEER),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('refuse un utilisateur non authentifié sans interroger la base', async () => {
-      await expect(service.assertCanManageOrganization(10, undefined)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.assertCanManageOrganization(10, undefined),
+      ).rejects.toThrow(ForbiddenException);
       expect(prisma.organization.findUnique).not.toHaveBeenCalled();
     });
 
-    it('renvoie 404 si l\'association n\'existe pas', async () => {
+    it("renvoie 404 si l'association n'existe pas", async () => {
       prisma.organization.findUnique.mockResolvedValue(null);
-      await expect(service.assertCanManageOrganization(10, OWNER)).rejects.toThrow(NotFoundException);
+      await expect(
+        service.assertCanManageOrganization(10, OWNER),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
   describe('canViewEvent / assertCanViewEvent', () => {
-    const draft = { is_publish: false, organization: { user_id: OWNER.userId } };
-    const published = { is_publish: true, organization: { user_id: OWNER.userId } };
+    const draft = {
+      is_publish: false,
+      organization: { user_id: OWNER.userId },
+    };
+    const published = {
+      is_publish: true,
+      organization: { user_id: OWNER.userId },
+    };
 
     it('un événement publié est visible par tous, y compris anonymes', () => {
-      for (const user of [undefined, VOLUNTEER, OTHER_ORGANISATOR, OWNER, ADMIN]) {
+      for (const user of [
+        undefined,
+        VOLUNTEER,
+        OTHER_ORGANISATOR,
+        OWNER,
+        ADMIN,
+      ]) {
         expect(service.canViewEvent(published, user)).toBe(true);
       }
     });
@@ -66,45 +101,71 @@ describe('ResourceAccessService', () => {
 
     it('assertCanViewEvent renvoie 404 pour un brouillon non autorisé', async () => {
       prisma.event.findUnique.mockResolvedValue({ id: 5, ...draft });
-      await expect(service.assertCanViewEvent(5, VOLUNTEER)).rejects.toThrow(NotFoundException);
+      await expect(service.assertCanViewEvent(5, VOLUNTEER)).rejects.toThrow(
+        NotFoundException,
+      );
       await expect(service.assertCanViewEvent(5, OWNER)).resolves.toBeDefined();
     });
   });
 
   describe('assertCanManageEvent', () => {
     beforeEach(() =>
-      prisma.event.findUnique.mockResolvedValue({ id: 5, organization_id: 10, organization: { user_id: OWNER.userId } }),
+      prisma.event.findUnique.mockResolvedValue({
+        id: 5,
+        organization_id: 10,
+        organization: { user_id: OWNER.userId },
+      }),
     );
 
-    it('autorise le propriétaire de l\'association de l\'événement', async () => {
-      await expect(service.assertCanManageEvent(5, OWNER)).resolves.toMatchObject({ id: 5, organization_id: 10 });
+    it("autorise le propriétaire de l'association de l'événement", async () => {
+      await expect(
+        service.assertCanManageEvent(5, OWNER),
+      ).resolves.toMatchObject({ id: 5, organization_id: 10 });
     });
 
     it('autorise un admin', async () => {
-      await expect(service.assertCanManageEvent(5, ADMIN)).resolves.toBeDefined();
+      await expect(
+        service.assertCanManageEvent(5, ADMIN),
+      ).resolves.toBeDefined();
     });
 
-    it('refuse un organisateur d\'une autre association', async () => {
-      await expect(service.assertCanManageEvent(5, OTHER_ORGANISATOR)).rejects.toThrow(ForbiddenException);
+    it("refuse un organisateur d'une autre association", async () => {
+      await expect(
+        service.assertCanManageEvent(5, OTHER_ORGANISATOR),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('refuse un bénévole', async () => {
-      await expect(service.assertCanManageEvent(5, VOLUNTEER)).rejects.toThrow(ForbiddenException);
+      await expect(service.assertCanManageEvent(5, VOLUNTEER)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('refuse un utilisateur non authentifié', async () => {
-      await expect(service.assertCanManageEvent(5, undefined)).rejects.toThrow(ForbiddenException);
+      await expect(service.assertCanManageEvent(5, undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
-    it('réserve à l\'admin un événement sans association', async () => {
-      prisma.event.findUnique.mockResolvedValue({ id: 5, organization_id: null, organization: null });
-      await expect(service.assertCanManageEvent(5, OWNER)).rejects.toThrow(ForbiddenException);
-      await expect(service.assertCanManageEvent(5, ADMIN)).resolves.toBeDefined();
+    it("réserve à l'admin un événement sans association", async () => {
+      prisma.event.findUnique.mockResolvedValue({
+        id: 5,
+        organization_id: null,
+        organization: null,
+      });
+      await expect(service.assertCanManageEvent(5, OWNER)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(
+        service.assertCanManageEvent(5, ADMIN),
+      ).resolves.toBeDefined();
     });
 
-    it('renvoie 404 si l\'événement n\'existe pas', async () => {
+    it("renvoie 404 si l'événement n'existe pas", async () => {
       prisma.event.findUnique.mockResolvedValue(null);
-      await expect(service.assertCanManageEvent(5, OWNER)).rejects.toThrow(NotFoundException);
+      await expect(service.assertCanManageEvent(5, OWNER)).rejects.toThrow(
+        NotFoundException,
+      );
     });
   });
 });

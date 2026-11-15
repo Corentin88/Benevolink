@@ -3,6 +3,7 @@
 // On réutilise ProfilForm (photo, prénom, nom, tel, adresse, bio) + email + mdp + rôle.
 
 import { useForm } from "react-hook-form";
+import { isAxiosError } from "axios";
 import { X } from "lucide-react";
 import { ProfileApi } from "../../../../services/api/Profile.api";
 import ProfilForm from "../../../../components/Profilform";
@@ -87,8 +88,8 @@ export default function CreateUserModal({ onClose, onSuccess }: CreateUserModalP
       await ProfileApi.createUserByAdmin(data);
       onSuccess();
       onClose();
-    } catch (error: any) {
-      if (error?.response?.status === 409) {
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 409) {
         alert("Cet email est déjà utilisé.");
       } else {
         console.error("Erreur création user :", error);

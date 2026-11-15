@@ -23,7 +23,7 @@ useEffect(() => {
     // Affiche le toast
     addToast(message, type);
   }
-}, []);
+}, [addToast]);
 
   return (
     <div className="min-h-screen flex flex-col justify-evenly md:flex-row md:justify-center bg-linear-to-b from-green-600/40 via-white/10 to-green-600/40 relative overflow-hidden">

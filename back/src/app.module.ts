@@ -23,47 +23,49 @@ import { NatsModule } from './nats/nats.module';
 import { FeedbackOrganizationModule } from './feedback_organization/feedback_organization.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }),
-     PrismaModule,
-     AuthModule,
-     UserModule,
-     ClubModule,
-     AddressModule,
-     DomainModule,
-     MediaAssociationModule,
-     ProfilModule,
-     EventModule,
-     TaskModule,
-     SkillModule,
-     SkillCategoryModule,
-     TaskPresetModule,
-     LogsModule,
-     NatsModule,
-     FeedbackOrganizationModule,
-            ThrottlerModule.forRoot({throttlers: [
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    PrismaModule,
+    AuthModule,
+    UserModule,
+    ClubModule,
+    AddressModule,
+    DomainModule,
+    MediaAssociationModule,
+    ProfilModule,
+    EventModule,
+    TaskModule,
+    SkillModule,
+    SkillCategoryModule,
+    TaskPresetModule,
+    LogsModule,
+    NatsModule,
+    FeedbackOrganizationModule,
+    ThrottlerModule.forRoot({
+      throttlers: [
         {
           ttl: 60000,
           limit: 150, // a modifier à 10
         },
       ],
-    })
+    }),
   ],
 
   controllers: [],
   providers: [
     {
-    provide: APP_GUARD,
-    useClass: AuthGuard,
-  },
-  {
-    provide: APP_GUARD,
-    useClass: RolesGuard,
-  },
-  {
-    provide: APP_GUARD,
-    useClass: ThrottlerGuard,
-  },
-  {
+      provide: APP_GUARD,
+      useClass: AuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+    {
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor, // ✅ NestJS injecte NatsService et ConfigService automatiquement
     },

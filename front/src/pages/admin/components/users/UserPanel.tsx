@@ -4,7 +4,7 @@ import {
   useUpdateUserRole,
   useDeleteUser,           // ← on utilise le hook au lieu de ProfileApi.deleteUser
 } from "../../../../services/hooks/use-user.service";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import EditUserModal from "./Editusermodal";
 import DeleteModal from "../../../../components/DeleteModal";
 import { usePagination } from "../../../../services/hooks/use-pagination"; // ← nouveau hook
@@ -56,9 +56,11 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
   // Quand on change d'utilisateur, on remet les onglets à zéro
-  useEffect(() => {
+  const [prevUserId, setPrevUserId] = useState(userId);
+  if (userId !== prevUserId) {
+    setPrevUserId(userId);
     setItemFilter("events");
-  }, [userId]);
+  }
 
   // ─── Pagination pour chaque onglet via le hook usePagination ─────────────
   // Avant : 3 blocs useState + slice copiés-collés. Maintenant : 3 appels au hook.

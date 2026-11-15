@@ -8,6 +8,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import type { App } from 'supertest/types';
 import { user_role } from 'prisma/generated/prisma/enums';
 import { PrismaService } from 'prisma/prisma.service';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
@@ -28,12 +29,19 @@ const OWNER_ID = 1; // gère l'association 10
 const OTHER_ORGANISATOR_ID = 2;
 const VOLUNTEER_ID = 3;
 
-const baseEvent = (id: number, is_publish: boolean, ownerId: number | null) => ({
+const baseEvent = (
+  id: number,
+  is_publish: boolean,
+  ownerId: number | null,
+) => ({
   id,
   name: `Événement ${id}`,
   is_publish,
   organization_id: ownerId === null ? null : 10,
-  organization: ownerId === null ? null : { user_id: ownerId, name: 'Club', is_public: true },
+  organization:
+    ownerId === null
+      ? null
+      : { user_id: ownerId, name: 'Club', is_public: true },
   task: [],
   address: null,
   media_association: [],
@@ -41,17 +49,23 @@ const baseEvent = (id: number, is_publish: boolean, ownerId: number | null) => (
 });
 
 // 1 : publié — 2 : brouillon de l'association 10 — 3 : brouillon sans association
-const EVENTS = { 1: baseEvent(1, true, OWNER_ID), 2: baseEvent(2, false, OWNER_ID), 3: baseEvent(3, false, null) };
+const EVENTS = {
+  1: baseEvent(1, true, OWNER_ID),
+  2: baseEvent(2, false, OWNER_ID),
+  3: baseEvent(3, false, null),
+};
 // Tâche 100 → événement publié 1 ; tâche 200 → brouillon 2
 const TASKS = { 100: { id: 100, event_id: 1 }, 200: { id: 200, event_id: 2 } };
 
 describe('Visibilité des brouillons (HTTP)', () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let jwt: JwtService;
 
   const prisma = {
     event: {
-      findUnique: jest.fn(({ where }) => Promise.resolve(EVENTS[where.id] ?? null)),
+      findUnique: jest.fn(({ where }) =>
+        Promise.resolve(EVENTS[where.id] ?? null),
+      ),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },
@@ -61,13 +75,20 @@ describe('Visibilité des brouillons (HTTP)', () => {
     findAllTaskOneEvent: jest.fn().mockResolvedValue([{ id: 200 }]),
     findEventUserTask: jest.fn().mockResolvedValue([]),
   };
-  const clubService = { findAllByOwner: jest.fn().mockResolvedValue([{ id: 10 }]) };
+  const clubService = {
+    findAllByOwner: jest.fn().mockResolvedValue([{ id: 10 }]),
+  };
 
-  const as = (userId: number, role: user_role) => ({ Authorization: `Bearer ${jwt.sign({ userId, role })}` });
+  const as = (userId: number, role: user_role) => ({
+    Authorization: `Bearer ${jwt.sign({ userId, role })}`,
+  });
   const AUDIENCES_REFUSED: [string, () => Record<string, string>][] = [
     ['visiteur anonyme', () => ({})],
     ['bénévole', () => as(VOLUNTEER_ID, user_role.volunteer)],
-    ['organisateur extérieur', () => as(OTHER_ORGANISATOR_ID, user_role.organisator)],
+    [
+      'organisateur extérieur',
+      () => as(OTHER_ORGANISATOR_ID, user_role.organisator),
+    ],
   ];
 
   beforeAll(async () => {
@@ -78,7 +99,10 @@ describe('Visibilité des brouillons (HTTP)', () => {
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
         // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
-        { provide: SessionService, useValue: { isActive: jest.fn().mockResolvedValue(true) } },
+        {
+          provide: SessionService,
+          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+        },
         { provide: APP_GUARD, useClass: RolesGuard },
         EventService,
         ResourceAccessService,
@@ -92,7 +116,13 @@ describe('Visibilité des brouillons (HTTP)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
     await app.init();
     jwt = moduleRef.get(JwtService);
   });
@@ -101,27 +131,51 @@ describe('Visibilité des brouillons (HTTP)', () => {
   beforeEach(() => jest.clearAllMocks());
 
   describe('GET /event/:id', () => {
-    it.each(AUDIENCES_REFUSED)('brouillon introuvable (404) pour un %s', async (_label, headers) => {
-      await request(app.getHttpServer()).get('/event/2').set(headers()).expect(404);
-    });
+    it.each(AUDIENCES_REFUSED)(
+      'brouillon introuvable (404) pour un %s',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/event/2')
+          .set(headers())
+          .expect(404);
+      },
+    );
 
     it('brouillon sans association introuvable pour un organisateur', async () => {
-      await request(app.getHttpServer()).get('/event/3').set(as(OWNER_ID, user_role.organisator)).expect(404);
+      await request(app.getHttpServer())
+        .get('/event/3')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(404);
     });
 
     it('brouillon visible par le gestionnaire de son association (édition)', async () => {
-      const res = await request(app.getHttpServer()).get('/event/2').set(as(OWNER_ID, user_role.organisator)).expect(200);
+      const res = await request(app.getHttpServer())
+        .get('/event/2')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(200);
       expect(res.body.id).toBe(2);
     });
 
     it('brouillon visible par un admin', async () => {
-      await request(app.getHttpServer()).get('/event/2').set(as(99, user_role.admin)).expect(200);
-      await request(app.getHttpServer()).get('/event/3').set(as(99, user_role.admin)).expect(200);
+      await request(app.getHttpServer())
+        .get('/event/2')
+        .set(as(99, user_role.admin))
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/event/3')
+        .set(as(99, user_role.admin))
+        .expect(200);
     });
 
-    it.each(AUDIENCES_REFUSED)('événement publié visible par un %s', async (_label, headers) => {
-      await request(app.getHttpServer()).get('/event/1').set(headers()).expect(200);
-    });
+    it.each(AUDIENCES_REFUSED)(
+      'événement publié visible par un %s',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/event/1')
+          .set(headers())
+          .expect(200);
+      },
+    );
 
     it('même réponse pour un brouillon et un événement inexistant', async () => {
       const draft = await request(app.getHttpServer()).get('/event/2');
@@ -132,7 +186,8 @@ describe('Visibilité des brouillons (HTTP)', () => {
   });
 
   describe('Listes publiques', () => {
-    const whereClauses = () => prisma.event.findMany.mock.calls.map(([args]) => args.where);
+    const whereClauses = () =>
+      prisma.event.findMany.mock.calls.map(([args]) => args.where);
 
     it.each([
       ['GET /event?page=1', '/event?page=1'],
@@ -143,44 +198,79 @@ describe('Visibilité des brouillons (HTTP)', () => {
       whereClauses().forEach((where) => expect(where.is_publish).toBe(true));
     });
 
-    it.each(AUDIENCES_REFUSED.slice(0, 2))('GET /event/homePage (%s) ne retient que les événements publiés', async (_label, headers) => {
-      await request(app.getHttpServer()).get('/event/homePage').set(headers()).expect(200);
-      expect(whereClauses().length).toBeGreaterThan(0);
-      whereClauses().forEach((where) => expect(where.is_publish).toBe(true));
-    });
+    it.each(AUDIENCES_REFUSED.slice(0, 2))(
+      'GET /event/homePage (%s) ne retient que les événements publiés',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/event/homePage')
+          .set(headers())
+          .expect(200);
+        expect(whereClauses().length).toBeGreaterThan(0);
+        whereClauses().forEach((where) => expect(where.is_publish).toBe(true));
+      },
+    );
 
     it('GET /event/homePage (organisateur) : seuls ses propres brouillons sont inclus', async () => {
-      await request(app.getHttpServer()).get('/event/homePage').set(as(OWNER_ID, user_role.organisator)).expect(200);
+      await request(app.getHttpServer())
+        .get('/event/homePage')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(200);
       expect(clubService.findAllByOwner).toHaveBeenCalledWith(OWNER_ID);
       whereClauses().forEach((where) => {
         // Soit une liste publique filtrée, soit « Vos événements » limité à ses associations
-        expect(where.is_publish === true || where.organization_id === 10).toBe(true);
+        expect(where.is_publish === true || where.organization_id === 10).toBe(
+          true,
+        );
       });
     });
   });
 
-  describe('Tâches d\'un brouillon', () => {
-    it.each(AUDIENCES_REFUSED.slice(1))('GET /Task/event/:eventId introuvable pour un %s', async (_label, headers) => {
-      await request(app.getHttpServer()).get('/Task/event/2').set(headers()).expect(404);
-      expect(taskService.findAllTaskOneEvent).not.toHaveBeenCalled();
-    });
+  describe("Tâches d'un brouillon", () => {
+    it.each(AUDIENCES_REFUSED.slice(1))(
+      'GET /Task/event/:eventId introuvable pour un %s',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/Task/event/2')
+          .set(headers())
+          .expect(404);
+        expect(taskService.findAllTaskOneEvent).not.toHaveBeenCalled();
+      },
+    );
 
-    it.each(AUDIENCES_REFUSED.slice(1))('GET /task/:id d\'un brouillon introuvable pour un %s', async (_label, headers) => {
-      await request(app.getHttpServer()).get('/task/200').set(headers()).expect(404);
-    });
+    it.each(AUDIENCES_REFUSED.slice(1))(
+      "GET /task/:id d'un brouillon introuvable pour un %s",
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/task/200')
+          .set(headers())
+          .expect(404);
+      },
+    );
 
     it('GET /Task/event/:eventId refusé sans authentification', async () => {
       await request(app.getHttpServer()).get('/Task/event/2').expect(401);
     });
 
     it('le gestionnaire voit les tâches de son brouillon', async () => {
-      await request(app.getHttpServer()).get('/Task/event/2').set(as(OWNER_ID, user_role.organisator)).expect(200);
-      await request(app.getHttpServer()).get('/task/200').set(as(OWNER_ID, user_role.organisator)).expect(200);
+      await request(app.getHttpServer())
+        .get('/Task/event/2')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/task/200')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(200);
     });
 
-    it('les tâches d\'un événement publié restent visibles', async () => {
-      await request(app.getHttpServer()).get('/task/100').set(as(VOLUNTEER_ID, user_role.volunteer)).expect(200);
-      await request(app.getHttpServer()).get('/Task/event/1').set(as(VOLUNTEER_ID, user_role.volunteer)).expect(200);
+    it("les tâches d'un événement publié restent visibles", async () => {
+      await request(app.getHttpServer())
+        .get('/task/100')
+        .set(as(VOLUNTEER_ID, user_role.volunteer))
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/Task/event/1')
+        .set(as(VOLUNTEER_ID, user_role.volunteer))
+        .expect(200);
     });
   });
 });

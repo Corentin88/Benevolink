@@ -9,8 +9,8 @@ interface IEventCard {
 }
 
 const EventCard = ({ Events }: IEventCard) => {
+    const navigate = useNavigate();
     if (!Events) return null
-        const navigate = useNavigate();
     return (
         <div className="card bg-black/80  w-96 shadow-sm" onClick={() => navigate(`/event/${Events.id}`)}>
             <figure>

@@ -8,9 +8,14 @@ interface CreationTaskProps {
     showTitle?: boolean
 }
 
-const AddImageModal = ({ isOpen, onClose, onAddImage, showTitle = true }: CreationTaskProps) => {
-    if (!isOpen) return null
+// Le contenu n'est monté qu'à l'ouverture : les hooks ne sont jamais appelés conditionnellement
+// et le formulaire repart vide à chaque ouverture.
+const AddImageModal = (props: CreationTaskProps) => {
+    if (!props.isOpen) return null
+    return <AddImageModalContent {...props} />
+}
 
+const AddImageModalContent = ({ onClose, onAddImage, showTitle = true }: CreationTaskProps) => {
     const [title, setTitle] = useState<string>("")
     const [url, setUrl] = useState<string>("")
 

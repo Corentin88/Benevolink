@@ -53,7 +53,8 @@ const ProfilePage = () => {
         setValue("profil.address.postal_code", profile.address?.postal_code);
         setValue("profil.address.country", profile.address?.country);
 
-      } catch (error) {
+      } catch {
+        // Pas encore de profil : le formulaire reste vide
       }
 
     };

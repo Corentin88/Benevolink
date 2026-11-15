@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { SlotPeriod, SlotTask } from "../interfaces/SlotTask"
 
 interface SlotTaskModalProps {
@@ -18,16 +18,21 @@ const SlotTaskModal = ({ isOpen, onClose, start, end, onConfirm, initialSlots }:
 
     const [slots, setSlots] = useState<SlotState>({})
 
-    useEffect(() => {
-        if (!initialSlots) return
-
-        const formatted: SlotState = {}
-        initialSlots.forEach(slot => {
-            formatted[slot.date] = { ...slot.slots }
-        })
-
-        setSlots(formatted)
-    }, [initialSlots, isOpen])
+    // Réinitialise les créneaux à l'ouverture ou quand les créneaux initiaux changent
+    // (ajustement pendant le rendu ; `null` force le calcul au premier rendu)
+    const [prevInitialSlots, setPrevInitialSlots] = useState<SlotTask[] | undefined | null>(null)
+    const [prevIsOpen, setPrevIsOpen] = useState<boolean | null>(null)
+    if (initialSlots !== prevInitialSlots || isOpen !== prevIsOpen) {
+        setPrevInitialSlots(initialSlots)
+        setPrevIsOpen(isOpen)
+        if (initialSlots) {
+            const formatted: SlotState = {}
+            initialSlots.forEach(slot => {
+                formatted[slot.date] = { ...slot.slots }
+            })
+            setSlots(formatted)
+        }
+    }
 
     const normalizeDate = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate())

@@ -8,6 +8,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import type { App } from 'supertest/types';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { user_role } from 'prisma/generated/prisma/enums';
@@ -41,7 +42,12 @@ const validTask = () => ({
   status: 'in_progress',
   number_of_volunteer: 2,
   skill_category: ['Autre'],
-  slot_task: [{ date: '2030-01-01', slots: { morning: true, afternoon: false, evening: false } }],
+  slot_task: [
+    {
+      date: '2030-01-01',
+      slots: { morning: true, afternoon: false, evening: false },
+    },
+  ],
 });
 
 const validEvent = () => ({
@@ -51,7 +57,12 @@ const validEvent = () => ({
   organization_id: 10,
   StartDate: '2030-01-01T08:00:00.000Z',
   EndDate: '2030-01-01T18:00:00.000Z',
-  address: { street: '1 rue du Stade', city: 'Nancy', postal_code: '54000', country: 'France' },
+  address: {
+    street: '1 rue du Stade',
+    city: 'Nancy',
+    postal_code: '54000',
+    country: 'France',
+  },
   Domain: ['Sport'],
   Images: [{ title: 'Affiche', url: 'https://example.org/affiche.png' }],
   Tasks: [validTask()],
@@ -59,32 +70,53 @@ const validEvent = () => ({
 });
 
 describe('Routes événementielles sensibles (HTTP)', () => {
-  let app: INestApplication;
+  let app: INestApplication<App>;
   let jwt: JwtService;
 
   const prisma = {
     event: {
       findUnique: jest.fn(({ where }) =>
-        Promise.resolve(where.id === 5 ? { id: 5, organization_id: 10, organization: { user_id: OWNER_ID } } : null),
+        Promise.resolve(
+          where.id === 5
+            ? {
+                id: 5,
+                organization_id: 10,
+                organization: { user_id: OWNER_ID },
+              }
+            : null,
+        ),
       ),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
-      create: jest.fn().mockResolvedValue({ id: 6, task: [], organization: { name: 'Club' } }),
+      create: jest
+        .fn()
+        .mockResolvedValue({ id: 6, task: [], organization: { name: 'Club' } }),
       update: jest.fn(),
       delete: jest.fn(),
     },
     organization: {
-      findUnique: jest.fn(({ where }) => Promise.resolve(where.id === 10 ? { id: 10, user_id: OWNER_ID } : null)),
+      findUnique: jest.fn(({ where }) =>
+        Promise.resolve(where.id === 10 ? { id: 10, user_id: OWNER_ID } : null),
+      ),
     },
   };
   const services = {
     domain: { findOne: jest.fn().mockResolvedValue({}) },
     category: { findOne: jest.fn().mockResolvedValue({}) },
-    geocoding: { geocodeAddress: jest.fn().mockResolvedValue({ latitude: 48.69, longitude: 6.18 }) },
-    club: { findOne: jest.fn().mockResolvedValue({ name: 'Club' }), findAllByOwner: jest.fn().mockResolvedValue([]) },
+    geocoding: {
+      geocodeAddress: jest
+        .fn()
+        .mockResolvedValue({ latitude: 48.69, longitude: 6.18 }),
+    },
+    club: {
+      findOne: jest.fn().mockResolvedValue({ name: 'Club' }),
+      findAllByOwner: jest.fn().mockResolvedValue([]),
+    },
   };
 
-  const as = (userId: number, role: user_role) => ({ Authorization: `Bearer ${jwt.sign({ userId, role })}` });
+  const as = (userId: number, role: user_role) => ({
+    Authorization: `Bearer ${jwt.sign({ userId, role })}`,
+  });
   const owner = () => as(OWNER_ID, user_role.organisator);
 
   beforeAll(async () => {
@@ -95,11 +127,17 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
-        { provide: SessionService, useValue: { isActive: jest.fn().mockResolvedValue(true) } },
+        {
+          provide: SessionService,
+          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+        },
         EventService,
         ResourceAccessService,
         { provide: PrismaService, useValue: prisma },
-        { provide: TaskService, useValue: { findAllTaskOneEvent: jest.fn().mockResolvedValue([]) } },
+        {
+          provide: TaskService,
+          useValue: { findAllTaskOneEvent: jest.fn().mockResolvedValue([]) },
+        },
         { provide: ClubService, useValue: services.club },
         { provide: DomainService, useValue: services.domain },
         { provide: SkillCategoryService, useValue: services.category },
@@ -108,7 +146,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
     await app.init();
     jwt = moduleRef.get(JwtService);
   });
@@ -123,45 +167,74 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     });
 
     it('403 pour un bénévole', async () => {
-      await request(app.getHttpServer()).delete('/event/5').set(as(VOLUNTEER_ID, user_role.volunteer)).expect(403);
+      await request(app.getHttpServer())
+        .delete('/event/5')
+        .set(as(VOLUNTEER_ID, user_role.volunteer))
+        .expect(403);
     });
 
     it('403 pour un organisateur qui ne gère pas l’association', async () => {
-      await request(app.getHttpServer()).delete('/event/5').set(as(OTHER_ORGANISATOR_ID, user_role.organisator)).expect(403);
+      await request(app.getHttpServer())
+        .delete('/event/5')
+        .set(as(OTHER_ORGANISATOR_ID, user_role.organisator))
+        .expect(403);
     });
 
     it('404 pour un événement inexistant', async () => {
-      await request(app.getHttpServer()).delete('/event/999').set(owner()).expect(404);
+      await request(app.getHttpServer())
+        .delete('/event/999')
+        .set(owner())
+        .expect(404);
     });
 
     it('400 pour un identifiant non numérique', async () => {
-      await request(app.getHttpServer()).delete('/event/abc').set(owner()).expect(400);
+      await request(app.getHttpServer())
+        .delete('/event/abc')
+        .set(owner())
+        .expect(400);
     });
 
     it.each([
       ['gestionnaire', () => owner()],
       ['admin', () => as(ADMIN_ID, user_role.admin)],
-    ])('%s autorisé, mais suppression non implémentée (501) et aucune écriture', async (_label, headers) => {
-      await request(app.getHttpServer()).delete('/event/5').set(headers()).expect(501);
-      expect(prisma.event.delete).not.toHaveBeenCalled();
-      expect(prisma.event.update).not.toHaveBeenCalled();
-    });
+    ])(
+      '%s autorisé, mais suppression non implémentée (501) et aucune écriture',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .delete('/event/5')
+          .set(headers())
+          .expect(501);
+        expect(prisma.event.delete).not.toHaveBeenCalled();
+        expect(prisma.event.update).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('POST /event — DTO imbriqués', () => {
     it('création valide acceptée (gestionnaire de l’association)', async () => {
-      await request(app.getHttpServer()).post('/event').set(owner()).send(validEvent()).expect(201);
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(validEvent())
+        .expect(201);
       expect(prisma.event.create).toHaveBeenCalled();
     });
 
     it.each([
-      ['écriture imbriquée task_assign', { task_assign: { create: [{ user_id: 99 }] } }],
+      [
+        'écriture imbriquée task_assign',
+        { task_assign: { create: [{ user_id: 99 }] } },
+      ],
       ['rattachement direct à un événement', { event_id: 1 }],
       ['suivi de tâche', { task_tracking: { create: [] } }],
     ])('tâche avec champ interne (%s) → 400', async (_label, extra) => {
       const body = validEvent();
       body.Tasks = [{ ...validTask(), ...extra }];
-      await request(app.getHttpServer()).post('/event').set(owner()).send(body).expect(400);
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(body)
+        .expect(400);
       expect(prisma.event.create).not.toHaveBeenCalled();
     });
 
@@ -174,26 +247,51 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     ])('tâche invalide (%s) → 400', async (_label, override) => {
       const body = validEvent();
       body.Tasks = [{ ...validTask(), ...override } as any];
-      await request(app.getHttpServer()).post('/event').set(owner()).send(body).expect(400);
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(body)
+        .expect(400);
       expect(prisma.event.create).not.toHaveBeenCalled();
     });
 
     it('adresse avec relation imbriquée → 400', async () => {
       const body: any = validEvent();
       body.address = { ...body.address, organization: { connect: { id: 1 } } };
-      await request(app.getHttpServer()).post('/event').set(owner()).send(body).expect(400);
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(body)
+        .expect(400);
     });
 
     it('image : organization_id transmis n’est pas écrit (seuls title et url)', async () => {
       const body: any = validEvent();
-      body.Images = [{ title: 'Affiche', url: 'https://example.org/a.png', organization_id: 99, event_id: 1 }];
-      await request(app.getHttpServer()).post('/event').set(owner()).send(body).expect(201);
+      body.Images = [
+        {
+          title: 'Affiche',
+          url: 'https://example.org/a.png',
+          organization_id: 99,
+          event_id: 1,
+        },
+      ];
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(body)
+        .expect(201);
       const { media_association } = prisma.event.create.mock.calls[0][0].data;
-      expect(media_association.create).toEqual([{ title: 'Affiche', url: 'https://example.org/a.png' }]);
+      expect(media_association.create).toEqual([
+        { title: 'Affiche', url: 'https://example.org/a.png' },
+      ]);
     });
 
     it('association d’un autre organisateur → 403', async () => {
-      await request(app.getHttpServer()).post('/event').set(as(OTHER_ORGANISATOR_ID, user_role.organisator)).send(validEvent()).expect(403);
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(as(OTHER_ORGANISATOR_ID, user_role.organisator))
+        .send(validEvent())
+        .expect(403);
       expect(prisma.event.create).not.toHaveBeenCalled();
     });
   });
@@ -209,7 +307,11 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     });
 
     it('403 pour un bénévole', async () => {
-      await request(app.getHttpServer()).patch('/event/5').set(as(VOLUNTEER_ID, user_role.volunteer)).send({}).expect(403);
+      await request(app.getHttpServer())
+        .patch('/event/5')
+        .set(as(VOLUNTEER_ID, user_role.volunteer))
+        .send({})
+        .expect(403);
     });
   });
 
@@ -230,18 +332,30 @@ describe('Routes événementielles sensibles (HTTP)', () => {
 
 describe('DTO imbriqués (validation directe)', () => {
   const check = async (cls: any, plain: object) =>
-    validate(plainToInstance(cls, plain), { whitelist: true, forbidNonWhitelisted: true });
+    validate(plainToInstance(cls, plain), {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
 
   describe('UpdateClubDto.address', () => {
     it('adresse renvoyée par le frontend (avec id) acceptée', async () => {
       const errors = await check(UpdateClubDto, {
-        address: { id: 3, num: null, street: '1 rue', city: 'Nancy', postal_code: '54000', country: 'France' },
+        address: {
+          id: 3,
+          num: null,
+          street: '1 rue',
+          city: 'Nancy',
+          postal_code: '54000',
+          country: 'France',
+        },
       });
       expect(errors).toHaveLength(0);
     });
 
     it('relation imbriquée dans l’adresse refusée', async () => {
-      const errors = await check(UpdateClubDto, { address: { city: 'Nancy', profil: { connect: { id: 1 } } } });
+      const errors = await check(UpdateClubDto, {
+        address: { city: 'Nancy', profil: { connect: { id: 1 } } },
+      });
       expect(errors).not.toHaveLength(0);
     });
 
@@ -257,13 +371,23 @@ describe('DTO imbriqués (validation directe)', () => {
     it('tâche existante renvoyée par le frontend (id, task_assign, _count) acceptée', async () => {
       const errors = await check(UpdateEventDto, {
         ...base,
-        Tasks: [{ ...validTask(), id: 1, task_assign: [], _count: { task_assign: 0 } }],
+        Tasks: [
+          {
+            ...validTask(),
+            id: 1,
+            task_assign: [],
+            _count: { task_assign: 0 },
+          },
+        ],
       });
       expect(errors).toHaveLength(0);
     });
 
     it('champ interne inconnu dans une tâche refusé', async () => {
-      const errors = await check(UpdateEventDto, { ...base, Tasks: [{ ...validTask(), event_id: 2 }] });
+      const errors = await check(UpdateEventDto, {
+        ...base,
+        Tasks: [{ ...validTask(), event_id: 2 }],
+      });
       expect(errors).not.toHaveLength(0);
     });
   });

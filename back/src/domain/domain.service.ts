@@ -4,10 +4,9 @@ import { UpdateDomainDto } from './dto/update-domain.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { domain } from 'prisma/generated/prisma/client';
 
-
 @Injectable()
 export class DomainService {
-  constructor(private prismaService: PrismaService) { }
+  constructor(private prismaService: PrismaService) {}
 
   async create(createDomainDto: CreateDomainDto): Promise<domain> {
     const domain = await this.prismaService.domain.create({
@@ -32,7 +31,10 @@ export class DomainService {
     return domain;
   }
 
-  async update(name: string, updateDomainDto: UpdateDomainDto): Promise<domain> {
+  async update(
+    name: string,
+    updateDomainDto: UpdateDomainDto,
+  ): Promise<domain> {
     await this.findOne(name);
     const domain = await this.prismaService.domain.update({
       where: { name },

@@ -1,21 +1,50 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
 import { Observable, catchError, tap, throwError } from 'rxjs';
 import { randomUUID } from 'crypto';
 import { NatsService } from '../../nats/nats.service';
+import type { OptionalAuthRequest } from '../../auth/authenticated-request';
+
+type LoggedRequest = OptionalAuthRequest & { correlationId?: string };
+
+interface RpcLogContext {
+  correlationId?: string;
+  userId?: number;
+}
+
+interface RequestLogData {
+  method?: string;
+  path?: string;
+  pattern?: string;
+  userId?: number | null;
+}
+
+/** Forme commune des erreurs Nest (HttpException) et des erreurs système interceptées. */
+interface InterceptedError {
+  response?: { message?: string | string[] };
+  message?: string;
+  status?: number;
+  code?: string;
+  stack?: string;
+}
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
   constructor(private readonly natsService: NatsService) {}
 
-  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const now = Date.now();
     const type = context.getType();
 
-    let data: any = {};
-    let correlationId = randomUUID();
+    let data: RequestLogData = {};
+    let correlationId: string = randomUUID();
 
     if (type === 'http') {
-      const request = context.switchToHttp().getRequest();
+      const request = context.switchToHttp().getRequest<LoggedRequest>();
 
       correlationId = request.correlationId || correlationId;
       request.correlationId = correlationId;
@@ -25,11 +54,9 @@ export class LoggingInterceptor implements NestInterceptor {
         path: request.url,
         userId: request.user?.userId || null,
       };
-    }
-
-    else if (type === 'rpc') {
+    } else if (type === 'rpc') {
       const rpcContext = context.switchToRpc();
-      const payload = rpcContext.getData();
+      const payload = rpcContext.getData<RpcLogContext | undefined>();
 
       correlationId = payload?.correlationId || correlationId;
 
@@ -48,7 +75,7 @@ export class LoggingInterceptor implements NestInterceptor {
       module: controller,
       action,
       type: data.method,
-      path:  data.path,
+      path: data.path,
       userId: data.userId,
       correlationId,
     };
@@ -63,7 +90,7 @@ export class LoggingInterceptor implements NestInterceptor {
         });
       }),
 
-      catchError((error) => {
+      catchError((error: InterceptedError) => {
         this.log({
           ...basePayload,
           status: 'error',
@@ -81,7 +108,7 @@ export class LoggingInterceptor implements NestInterceptor {
     );
   }
 
-  private log(data: any) {
+  private log(data: Record<string, unknown>) {
     // Émission vers ms-logs (NATS) uniquement si explicitement activée
     if (process.env.NATS_LOGS_ENABLED !== 'true') return;
     this.natsService.emit('log.created', {

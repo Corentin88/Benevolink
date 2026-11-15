@@ -6,6 +6,6 @@ import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 @Module({
   imports: [ResourceAccessModule],
   controllers: [FeedbackOrganizationController],
-  providers:   [FeedbackOrganizationService],
+  providers: [FeedbackOrganizationService],
 })
 export class FeedbackOrganizationModule {}

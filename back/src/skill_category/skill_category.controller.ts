@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { SkillCategoryService } from './skill_category.service';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { user_role } from 'prisma/generated/prisma/enums';
@@ -22,7 +30,9 @@ export class SkillCategoryController {
   }
 
   @Post('admin/create-skill_category')
-  async create(@Body() createSkillCategoryDto: CreateSkillCategoryDto): Promise<skill_category> {
+  async create(
+    @Body() createSkillCategoryDto: CreateSkillCategoryDto,
+  ): Promise<skill_category> {
     const adminRole = user_role.admin;
     if (adminRole !== user_role.admin) {
       throw new Error('Unauthorized');

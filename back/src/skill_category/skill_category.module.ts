@@ -5,6 +5,6 @@ import { SkillCategoryController } from './skill_category.controller';
 @Module({
   controllers: [SkillCategoryController],
   providers: [SkillCategoryService],
-  exports:[SkillCategoryService]
+  exports: [SkillCategoryService],
 })
 export class SkillCategoryModule {}

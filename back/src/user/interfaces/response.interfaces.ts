@@ -1,8 +1,7 @@
-
 export interface IResponse<T> {
-    data: T,
-    message: string,
-    timestamp: Date,
-    route : string,
-    url : string
+  data: T;
+  message: string;
+  timestamp: Date;
+  route: string;
+  url: string;
 }

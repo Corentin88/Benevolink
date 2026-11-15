@@ -4,7 +4,7 @@ import { TaskPresetController } from './task_preset.controller';
 import { SkillCategoryModule } from 'src/skill_category/skill_category.module';
 
 @Module({
-  imports:[SkillCategoryModule],
+  imports: [SkillCategoryModule],
   controllers: [TaskPresetController],
   providers: [TaskPresetService],
 })
