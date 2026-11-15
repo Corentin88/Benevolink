@@ -1,0 +1,66 @@
+# Documentation et configuration IA personnelles (jamais publiées)
+/docs/
+/.claude/
+/.codex/
+/.agent/
+/.agents/
+/agents/
+/CLAUDE.md
+/AGENTS.md
+/GEMINI.md
+**/CLAUDE.md
+**/AGENTS.md
+**/.claude/
+
+# Variables d'environnement et secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Dépendances
+node_modules/
+
+# Compilations et fichiers générés
+dist/
+dist-ssr/
+build/
+.vite/
+*.tsbuildinfo
+back/prisma/generated/
+
+# Tests et couverture
+coverage/
+.nyc_output/
+front/cypress/videos/
+front/cypress/screenshots/
+front/cypress/downloads/
+
+# Données locales, exports et sauvegardes
+/data/
+/exports/
+/backups/
+*.dump
+*.sql.gz
+*.bak
+
+# Logs et fichiers temporaires
+*.log
+logs/
+.temp/
+.tmp/
+*.tmp
+*.local
+.eslintcache
+
+# Systèmes d'exploitation
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/

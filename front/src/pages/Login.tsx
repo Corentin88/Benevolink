@@ -1,0 +1,136 @@
+import { Link } from "react-router";
+import { useForm } from "react-hook-form";
+import { useState } from "react";
+import { FaEye, FaEyeSlash } from "react-icons/fa";
+import { useNavigate } from "react-router";
+import type { LoginFormData } from "../interfaces/User";
+import { useSignin } from "../services/hooks/use-auth.service";
+import { ClubApi } from "../services/api/Club.api";
+
+const Login = () => {
+
+  const navigate = useNavigate();
+  const signin = useSignin();
+  //Icone pour afficher/cacher le mot de passe
+  const [showPassword, setShowPassword] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<LoginFormData>({ mode: "onChange" }); // Validation en temps réel (onChange)
+
+  const [formError, setFormError] = useState("");
+  const onSubmit = async (data: LoginFormData) => {
+   try {
+      setFormError("");
+      const response = await signin.mutateAsync(data);
+      const user = response.user;
+      if (user.role === "organisator" && user.id) {
+        const clubs = await ClubApi.getClubByOrganisator(user.id);
+        if (clubs.length === 0){
+         return navigate(`/club/list/${user.id}`);
+        }
+      }
+      navigate("/");
+    }
+    catch (error) {
+      setFormError("Email ou mot de passe incorrect");
+      return;
+    }
+};
+
+  return (
+    <div className="flex flex-col items-center justify-start px-4 py-24 md:py-24">
+      <h1 className="text-2xl md:text-3xl font-bold text-black mb-24 md:mb-12 text-center">
+        Connexion
+      </h1>
+      <form
+        onSubmit={handleSubmit(onSubmit)}
+        className="w-full max-w-xs md:max-w-sm space-y-6"
+      >
+        <div>
+          <label
+            htmlFor="mail"
+            className="block text-sm font-medium text-black"
+          >
+            Email:
+          </label>
+          <div className="mt-2 flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+            <input
+              id="mail"
+              type="email"
+              placeholder="Exemple@domaine.com"
+              className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
+              {...register("mail", {
+                required: true,
+                pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+              })}
+            />
+          </div>
+          {errors.mail?.type === "required" && (
+            <span className="text-red-500 text-xs mt-1 block">
+              Email requis
+            </span>
+          )}
+          {errors.mail?.type === "pattern" && (
+            <span className="text-red-500 text-xs mt-1 block">
+              Email invalide
+            </span>
+          )}
+        </div>
+        <div>
+          <label
+            htmlFor="password"
+            className="block text-sm font-medium text-black"
+          >
+            Mot de passe:
+          </label>
+          <div className="mt-2 relative flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+            <input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              placeholder="********"
+              className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
+              {...register("password", { required: true, minLength: 8 })}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-2 text-gray-500 hover:text-gray-700"
+            >
+              {showPassword ? <FaEyeSlash /> : <FaEye />}
+            </button>
+          </div>
+          {errors.password?.type === "required" && (
+            <span className="text-red-500 text-xs mt-1 block">
+              Mot de passe requis
+            </span>
+          )}
+          {errors.password?.type === "minLength" && (
+            <span className="text-red-500 text-xs mt-1 block">
+              Mot de passe trop court (min 8 caractères)
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col items-center ">
+          <button
+            type="submit"
+            className="rounded-md w-full  mt-4 bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 transition"
+          >
+            Se connecter
+          </button>
+          <p className="text-sm text-black mt-2">
+            Pas encore de compte ?{" "}
+            <Link to="/Choose-signup" className="text-green-600 hover:underline">
+              S'inscrire
+            </Link>
+          </p>
+          {formError && <span className="text-red-500 text-xs mt-1 block">{formError}</span>}
+        </div>
+      </form>
+    </div>
+  );
+};
+
+export default Login;

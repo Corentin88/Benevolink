@@ -1,0 +1,32 @@
+services:
+
+  backend:
+    build:
+      context: ./back
+      dockerfile: Dockerfile
+    container_name: backend
+    restart: always
+    env_file: ./back/.env.docker
+    ports:
+      - "3000:3000"
+    networks:
+      - sgbd_default
+
+  frontend:
+    build:
+      context: ./front
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:3000
+    container_name: frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - sgbd_default
+
+networks:
+  sgbd_default:
+    external: true    # ← on dit que ce réseau existe déjà !

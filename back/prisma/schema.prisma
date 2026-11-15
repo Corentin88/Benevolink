@@ -1,0 +1,354 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../prisma/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model address {
+  id           Int            @id @unique(map: "id") @default(autoincrement())
+  num          String?        @db.VarChar(20)
+  street       String?        @db.VarChar(255)
+  city         String         @db.VarChar(100)
+  postal_code  String         @db.VarChar(20)
+  country      String         @db.VarChar(50)
+  latitude     Float?          @db.Float
+  longitude    Float?          @db.Float
+  created_at   DateTime       @default(now()) @db.DateTime(0)
+  updated_at   DateTime       @updatedAt @db.DateTime(0)
+  event        event[]
+  organization organization[]
+  profil       profil[]
+
+  @@index([latitude, longitude, id], map: "ADDRESS_index_0")
+}
+
+model domain {
+  name                String                @id @unique(map: "name") @db.VarChar(100)
+  domain_organization domain_organization[]
+  event_domain        event_domain[]
+
+  @@index([name], map: "DOMAIN_index_0")
+}
+
+model domain_organization {
+  domain_name     String       @db.VarChar(100)
+  organization_id Int
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "domain_organization_ibfk_1")
+  domain          domain       @relation(fields: [domain_name], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "domain_organization_ibfk_2")
+
+  @@id([domain_name, organization_id])
+  @@index([domain_name, organization_id], map: "DOMAIN_CLUB_index_0")
+  @@index([organization_id], map: "organization_id")
+}
+
+model event {
+  id                Int                 @id @default(autoincrement())
+  name              String?              @db.VarChar(100)
+  description       String?              @db.MediumText
+  start             DateTime?            @db.DateTime(0)
+  end               DateTime?            @db.DateTime(0)
+  address_id        Int
+  is_publish        Boolean
+  status            event_status
+  created_at        DateTime            @default(now()) @db.DateTime(0)
+  updated_at        DateTime            @updatedAt @db.DateTime(0)
+  organization_id   Int?
+  organization      organization?        @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  address           address             @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
+  event_domain      event_domain[]
+  media_association media_association[]
+  task              task[]
+
+  @@index([status, address_id, organization_id], map: "EVENT_index_0")
+  @@index([address_id], map: "address_id")
+  @@index([organization_id], map: "organization_id")
+}
+
+model event_domain {
+  event_id    Int
+  domain_name String @db.VarChar(100)
+  event       event  @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_domain_ibfk_1")
+  domain      domain @relation(fields: [domain_name], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "event_domain_ibfk_2")
+
+  @@id([event_id, domain_name])
+  @@index([event_id, domain_name], map: "EVENT_DOMAIN_index_0")
+  @@index([domain_name], map: "domain_name")
+}
+
+model feedback_organization {
+  id             Int      @id @default(autoincrement())
+  description    String?  @db.MediumText
+  recommendation Boolean
+  user_id        Int
+  task_id        Int
+  created_at     DateTime @default(now()) @db.DateTime(0)
+  updated_at     DateTime @updatedAt @db.DateTime(0)
+  task           task     @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "feedback_organization_ibfk_1")
+  user           user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "feedback_organization_ibfk_2")
+
+  @@index([user_id, task_id], map: "FEEDBACK_CLUB_index_0")
+  @@index([task_id], map: "task_id")
+}
+
+model media_association {
+  id              Int           @id @default(autoincrement())
+  title           String        @db.VarChar(100)
+  url             String        @db.VarChar(2048)
+  organization_id Int?
+  event_id        Int?
+  created_at      DateTime      @default(now()) @db.DateTime(0)
+  updated_at      DateTime      @updatedAt @db.DateTime(0)
+  organization    organization? @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "media_association_ibfk_1")
+  event           event?        @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "media_association_ibfk_2")
+
+  @@index([event_id, id, organization_id], map: "MEDIA_ASSOCIATION_index_0")
+  @@index([organization_id], map: "organization_id")
+}
+
+model organization {
+  id                  Int                   @id @default(autoincrement())
+  name                String                @db.VarChar(255)
+  address_id          Int
+  description         String                @db.MediumText
+  user_id             Int
+  created_at          DateTime              @default(now()) @db.DateTime(0)
+  updated_at          DateTime              @updatedAt @db.DateTime(0)
+  is_public           Boolean
+  domain_organization domain_organization[]
+  event               event[]
+  media_association   media_association[]
+  user                user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_1")
+  address             address               @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_2")
+
+  @@index([name, user_id], map: "CLUB_index_0")
+  @@index([address_id], map: "address_id")
+  @@index([user_id], map: "user_id")
+}
+
+model profil {
+  id             Int      @id @unique(map: "id") @default(autoincrement())
+  user_id        Int      @unique
+  first_name     String   @db.VarChar(50)
+  last_name      String   @db.VarChar(50)
+  description    String?  @db.MediumText
+  profil_picture String?  @db.VarChar(255)
+  phone_number   String?  @db.VarChar(20)
+  address_id     Int?
+  address        address? @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "profil_ibfk_1")
+  user           user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "profil_ibfk_2")
+
+  @@index([address_id], map: "address_id")
+  @@index([user_id], map: "user_id")
+}
+
+model skill {
+  name               String               @id @unique(map: "name") @db.VarChar(100)
+  skill_has_category skill_has_category[]
+  user_skill         user_skill[]
+
+  @@index([name], map: "SKILL_index_0")
+}
+
+model skill_category {
+  name                      String                      @id @unique(map: "name") @db.VarChar(100)
+  skill_has_category        skill_has_category[]
+  task_skill_category       task_skill_category[]
+  taskpreset_skill_category taskpreset_skill_category[]
+
+  @@index([name], map: "SKILL_CATEGORY_index_0")
+}
+
+model skill_has_category {
+  skill_name          String         @db.VarChar(100)
+  skill_Category_name String         @db.VarChar(100)
+  skill               skill          @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "skill_has_category_ibfk_1")
+  skill_category      skill_category @relation(fields: [skill_Category_name], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "skill_has_category_ibfk_2")
+
+  @@id([skill_name, skill_Category_name])
+  @@index([skill_name, skill_Category_name], map: "SKILL_HAS_CATEGORY_index_0")
+  @@index([skill_Category_name], map: "skill_Category_name")
+}
+
+model task {
+  id                    Int                     @id @default(autoincrement())
+  name                  String                  @db.VarChar(75)
+  description           String                  @db.MediumText
+  status                task_status
+  type                  task_type
+  number_of_volunteer   Int
+  start                 DateTime                @db.DateTime(0)
+  end                   DateTime                @db.DateTime(0)
+  created_at            DateTime                @default(now()) @db.DateTime(0)
+  updated_at            DateTime                @updatedAt @db.DateTime(0)
+  event_id              Int
+  slot_task             Json
+  feedback_organization feedback_organization[]
+  event                 event                   @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_ibfk_1")
+  task_assign           task_assign[]
+  task_skill_category   task_skill_category[]
+  task_tracking         task_tracking[]
+  user_apply_task       user_apply_task[]
+
+  @@index([event_id, type], map: "TASK_index_0")
+}
+
+model task_assign {
+  task_id    Int
+  user_id    Int
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+  slot_task  Json
+  task       task     @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
+  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+
+  @@id([task_id, user_id])
+  @@unique([task_id, user_id], map: "TASK_ASSIGN_index_0")
+  @@index([user_id], map: "user_id")
+}
+
+model task_preset {
+  id                        Int                        @id @default(autoincrement())
+  name                      String                     @db.VarChar(75)
+  status                    task_preset_status
+  type                      task_preset_type
+  number_of_volunteer       Int
+  taskpreset_skill_category taskpreset_skill_category[]
+
+  @@index([name, type], map: "TASK_PRESET_index_0")
+}
+
+model task_skill_category {
+  task_id             Int
+  skill_CATEGORY_NAME String         @db.VarChar(100)
+  task                task           @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_skill_category_ibfk_1")
+  skill_category      skill_category @relation(fields: [skill_CATEGORY_NAME], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "task_skill_category_ibfk_2")
+
+  @@id([task_id, skill_CATEGORY_NAME])
+  @@index([task_id, skill_CATEGORY_NAME], map: "TASK_SKILL_CATEGORY_index_0")
+  @@index([skill_CATEGORY_NAME], map: "skill_CATEGORY_NAME")
+}
+
+model task_tracking {
+  id          Int                @id @default(autoincrement())
+  description String?            @db.MediumText
+  type        task_tracking_type
+  file        String?            @db.VarChar(255)
+  created_at  DateTime           @default(now()) @db.DateTime(0)
+  updated_at  DateTime           @updatedAt @db.DateTime(0)
+  task_id     Int
+  user_id     Int
+  task        task               @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_tracking_ibfk_1")
+  user        user               @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_tracking_ibfk_2")
+
+  @@index([task_id, user_id], map: "TASK_TRACKING_index_0")
+  @@index([user_id], map: "user_id")
+}
+
+model taskpreset_skill_category {
+  taskpreset_id  Int
+  skill_CATEGORY String         @db.VarChar(100)
+  task_preset    task_preset    @relation(fields: [taskpreset_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "taskpreset_skill_category_ibfk_1")
+  skill_category skill_category @relation(fields: [skill_CATEGORY], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "taskpreset_skill_category_ibfk_2")
+
+  @@id([taskpreset_id, skill_CATEGORY])
+  @@index([skill_CATEGORY], map: "skill_CATEGORY")
+}
+
+model user {
+  id                    Int                     @id @default(autoincrement())
+  mail                  String                  @unique(map: "mail") @db.VarChar(100)
+  password              String                  @db.VarChar(255)
+  role                  user_role
+  refreshToken          String?                 @db.VarChar(255)
+  created_at            DateTime                @default(now()) @db.DateTime(0)
+  updated_at            DateTime                @updatedAt @db.DateTime(0)
+  feedback_organization feedback_organization[]
+  organization          organization[]
+  profil                profil[]
+  task_assign           task_assign[]
+  task_tracking         task_tracking[]
+  user_apply_task       user_apply_task[]
+  user_skill            user_skill[]
+
+  @@index([mail], map: "USER_index_0")
+}
+
+model user_apply_task {
+  id         Int                   @id @default(autoincrement())
+  task_id    Int
+  user_id    Int
+  state      user_apply_task_state
+  slot_task  Json
+  created_at DateTime              @default(now()) @db.DateTime(0)
+  updated_at DateTime              @updatedAt @db.DateTime(0)
+  task       task                  @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
+  user       user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
+
+  @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
+  @@index([task_id], map: "task_id")
+}
+
+model user_skill {
+  id         Int      @id @unique(map: "id") @default(autoincrement())
+  user_id    Int
+  skill_name String   @db.VarChar(100)
+  level      Int
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_skill_ibfk_1")
+  skill      skill    @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: NoAction, map: "user_skill_ibfk_2")
+
+  @@unique([user_id, skill_name], map: "USER_SKILL_index_0")
+  @@index([skill_name], map: "skill_name")
+}
+
+enum task_preset_status {
+  done
+  in_progress
+  canceled
+}
+
+enum task_tracking_type {
+  finish
+  canceled
+}
+
+enum task_status {
+  in_progress
+  done
+  canceled
+}
+
+enum user_role {
+  organisator
+  volunteer
+  admin
+}
+
+enum user_apply_task_state {
+  accept
+  in_progress
+  denied
+}
+
+enum task_type {
+  before
+  during
+  after
+}
+
+enum task_preset_type {
+  before
+  after
+  during
+}
+
+enum event_status {
+  end
+  pending
+  in_progress
+}

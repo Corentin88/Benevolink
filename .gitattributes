@@ -1,0 +1,23 @@
+# Normalisation des fins de ligne : LF dans le dépôt et dans les copies de travail
+* text=auto eol=lf
+
+# Scripts Windows : CRLF requis
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Fichiers binaires
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+
+# Fichiers de verrouillage : pas de diff ligne à ligne dans les revues
+package-lock.json -diff linguist-generated=true

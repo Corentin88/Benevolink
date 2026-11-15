@@ -1,0 +1,91 @@
+import { BrowserRouter, Route, Routes } from "react-router";
+
+import HomePage from "./pages/HomePage";
+import EvenementPage from "./pages/EvenementPage";
+import Login from "./pages/Login";
+import ChooseSignup from "./pages/ChooseSignUp";
+import SignUp from "./pages/SignUp";
+import NotFoundPage from "./pages/base/NotFoundPage";
+
+import ProfilClub from "./pages/ProfileClub";
+import CreateEvenement from "./pages/CreateEvenement";
+import CreateClub from "./pages/CreateClubPage";
+import ClubList from "./pages/ClubList";
+
+import ProfileMain from "./pages/profileVolunteer/ProfileMain";
+import ProfileSkills from "./pages/profileVolunteer/ProfileSkills";
+import ProfileHistory from "./pages/profileVolunteer/ProfileHistory";
+import ProfileLayout from "./pages/profileVolunteer/ProfileLayout";
+import CreateProfilVolunteer from "./pages/CreateProfilVolunteer";
+
+import GeoCodingLocation from "./pages/geoLocalisation/GeoCodingLocation";
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+import PrivateRoute from "./services/utils/PrivatesRoute";
+import NotificationsPage from "./pages/NotificationPage";
+import FeedbackPage from "./pages/feedbackOrganisator/FeedbackPage";
+import ConditionsPage from "./pages/ConditionsPage";
+import AppLayout from "./AppLayout";
+import AdminPage from "./pages/admin/AdminPage";
+
+const queryClient = new QueryClient();
+const App = () => {
+  return (
+    <BrowserRouter>
+      <QueryClientProvider client={queryClient}>
+
+          <Routes>
+             <Route element={<PrivateRoute allowedRoles={["admin"]} />}>
+                <Route path="/admin" element={<AdminPage />} />
+              </Route>
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/choose-signup" element={<ChooseSignup />} />
+              <Route path="/auth/signup" element={<SignUp />} />
+              <Route path="/club/:id" element={<ProfilClub />} />
+              <Route path="/geo-localisation" element={<GeoCodingLocation />} />
+              <Route path="/event/:id" element={<EvenementPage />} />
+              <Route path="/conditions" element={<ConditionsPage />} />
+              <Route path="/404" element={<NotFoundPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+
+              <Route
+                element={
+                  <PrivateRoute allowedRoles={["organisator", "admin"]} />
+                }
+              >
+                <Route path="/club/create" element={<CreateClub />} />
+                <Route path="/club/:id/edit" element={<CreateClub />} />
+                <Route
+                  path="/club/list/:organisatorId"
+                  element={<ClubList />}
+                />
+                <Route path="/event/create" element={<CreateEvenement />} />
+                <Route path="/event/:id/edit" element={<CreateEvenement />} />
+                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route path="/feedback/:eventId" element={<FeedbackPage />} />
+              </Route>
+
+              <Route element={<PrivateRoute allowedRoles={["volunteer"]} />}>
+                <Route
+                  path="/profile-benevole/create"
+                  element={<CreateProfilVolunteer />}
+                />
+                <Route path="/profile-benevole" element={<ProfileLayout />}>
+                  <Route index element={<ProfileMain />} />
+                  <Route path="ProfileMain" element={<ProfileMain />} />
+                  <Route path="ProfileSkills" element={<ProfileSkills />} />
+                  <Route path="ProfileHistory" element={<ProfileHistory />} />
+                </Route>
+              </Route>
+
+            </Route>
+          </Routes>
+      </QueryClientProvider>
+    </BrowserRouter>
+  );
+};
+
+export default App;

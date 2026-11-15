@@ -1,0 +1,167 @@
+import { Link, useNavigate, useLocation } from "react-router";
+import { useForm } from "react-hook-form";
+import { useState } from "react";
+import AuthFields from "../components/Authfields";
+import ProfilForm from "../components/Profilform";
+import type { SignupData } from "../interfaces/User";
+import { useSignup } from "../services/hooks/use-auth.service";
+
+const SignUp = () => {
+  const navigate = useNavigate();
+  const signup = useSignup();
+  const location = useLocation();
+  const role = (location.state as { role: "volunteer" | "organisator" })?.role; //récupère le rôle depuis l'état de la navigation, par défaut "volunteer"
+
+  const [step, setStep] = useState<1 | 2>(1); //on commence à l'étape 1 et on ne peut avoir que 2 étapes
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  const {
+    register, //fonction pour enregistrer les champs du formulaire
+    handleSubmit, //fonction pour soumettre le formulaire
+    setValue,
+    trigger, //permet de valider les champs, si étape 1 valide, on passe à étape 2
+    control,// objet nécessaire pour useWatch de Authfields
+    formState: { errors },
+  } = useForm<SignupData>({ mode: "onChange" }); // Validation en temps réel (onChange)
+
+  //fonction qui valide l'étape 1 et passe à l'étape 2
+  const goToStep2 = async () => {
+    const isValid = await trigger([
+      "mail",
+      "password",
+      "confirmPassword",
+      "acceptTerms",
+    ]);
+    if (isValid) setStep(2);
+  };
+
+  //fonction pour gérer la soumission du formulaire
+  const onSubmit = async (data: SignupData) => {
+    const { confirmPassword, acceptTerms, ...userData } = data;
+    const user = {
+      ...userData,
+      role
+    };
+
+    try {
+
+      await signup.mutateAsync(user);
+
+      if (role === "organisator") {
+        setIsModalOpen(true);
+        setTimeout(() => {
+          navigate(`/login`);
+        }, 3000);
+      }
+      else {
+        setIsModalOpen(true);
+        setTimeout(() => {
+          navigate("/login");
+        }, 3000);
+      }
+
+    } catch (error) {
+      ;
+    }
+  };
+
+  const modalText = role === "organisator"
+    ? "Compte créé avec succès. Vous allez devoir créer votre première association."
+    : "Bienvenue parmi les bénévoles. Ce n’est que le début d’une grande aventure.";
+
+  const titleText = role === "organisator"
+    ? "Inscription organisateur"
+    : "Inscription bénévole";
+
+  return (
+    <>
+
+      <form onSubmit={handleSubmit(onSubmit)} className="w-full">
+        {/* Étape 1 */}
+        {step === 1 && (
+          <div className="flex flex-col items-center justify-start px-4 py-24 md:py-24">
+            <h1 className="text-2xl md:text-3xl font-bold text-black mb-24 md:mb-12 text-center">
+              {titleText}
+            </h1>
+
+            <div
+              className="w-full max-w-xs md:max-w-sm space-y-6"
+            >
+
+              <AuthFields
+                register={register}
+                errors={errors}
+                control={control}
+              />
+
+              <div className="flex flex-col items-center ">
+                <button
+                  type="button"
+                  onClick={goToStep2}
+                  className="rounded-md w-full  mt-4 bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 transition"
+                >
+                  Continuer
+                </button>
+                <p className="text-sm text-black mt-2">
+                  Dejà un compte ?{" "}
+                  <Link to="/login" className="text-green-600 hover:underline">
+                    Se connecter
+                  </Link>
+                </p>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* Étape 2 */}
+        {step === 2 && (
+          <div className="flex flex-col items-center justify-center pb-24">
+            <div className="md:w-4xl w-full flex flex-col justify-center">
+              <ProfilForm
+                register={register}
+                errors={errors}
+                requireIdentity={true}
+                setValue={setValue}
+                showAddress={role === "volunteer"}
+              />
+
+              <div className="flex gap-2 mt-4">
+                <button
+                  type="button"
+                  className="rounded-md w-1/2 bg-gray-200 text-black py-2 hover:bg-gray-400 transition"
+                  onClick={() => setStep(1)}
+                >
+                  Retour
+                </button>
+
+                <button
+                  type="submit"
+                  className="rounded-md w-1/2 bg-black text-white py-2 hover:bg-gray-700 transition"
+                >
+                  Continuer
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      </form>
+
+      {isModalOpen && (
+        <dialog className="modal modal-open">
+          <div className="modal-box bg-green-600">
+            <h3 className="font-bold text-lg text-white text-center">
+              Inscription réussie
+            </h3>
+            <p className="py-4 text-white text-center">
+              {modalText}
+            </p>
+          </div>
+        </dialog>
+      )}
+    </>
+  );
+};
+
+export default SignUp;

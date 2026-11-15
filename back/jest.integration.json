@@ -1,0 +1,19 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "src",
+  "testRegex": ".*\\.integration\\.spec\\.ts$",
+  "transform": {
+    "^.+\\.(t|j)s$": ["ts-jest", {
+      "tsconfig": "./tsconfig.jest.json"
+    }]
+  },
+  "testEnvironment": "node",
+  "moduleNameMapper": {
+    "^prisma/(.*)$": "<rootDir>/../prisma/$1",
+    "^src/(.*)$": "<rootDir>/$1",
+    "^(\\.{1,2}/.*)\\.js$": "$1"
+  },
+  "transformIgnorePatterns": [
+    "node_modules/(?!(@prisma)/)"
+  ]
+}

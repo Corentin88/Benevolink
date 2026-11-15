@@ -1,0 +1,15 @@
+# Historique Git
+.git
+
+# Dépendances et compilation
+node_modules
+dist
+dist-ssr
+
+# Variables d'environnement
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
