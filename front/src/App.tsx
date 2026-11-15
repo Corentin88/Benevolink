@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import HomePage from "./pages/HomePage";
 import EvenementPage from "./pages/EvenementPage";
@@ -11,6 +11,8 @@ import ProfilClub from "./pages/ProfileClub";
 import CreateEvenement from "./pages/CreateEvenement";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
+import ClubManagePage from "./pages/ClubManagePage";
+import InvitationsPage from "./pages/InvitationsPage";
 
 import ProfileMain from "./pages/profileVolunteer/ProfileMain";
 import ProfileSkills from "./pages/profileVolunteer/ProfileSkills";
@@ -68,15 +70,23 @@ const App = () => {
                 }
               >
                 <Route path="/club/create" element={<CreateClub />} />
-                <Route path="/club/:id/edit" element={<CreateClub />} />
-                <Route
-                  path="/club/list/:organisatorId"
-                  element={<ClubList />}
-                />
                 <Route path="/event/create" element={<CreateEvenement />} />
                 <Route path="/event/:id/edit" element={<CreateEvenement />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/feedback/:eventId" element={<FeedbackPage />} />
+              </Route>
+
+              {/* Tout utilisateur connecté : un gestionnaire invité peut être bénévole.
+                  Les droits réels (propriétaire / gestionnaire) sont vérifiés par l'API. */}
+              <Route element={<PrivateRoute />}>
+                <Route path="/mes-associations" element={<ClubList />} />
+                <Route
+                  path="/club/list/:organisatorId"
+                  element={<Navigate to="/mes-associations" replace />}
+                />
+                <Route path="/club/:id/edit" element={<CreateClub />} />
+                <Route path="/club/:id/gestion" element={<ClubManagePage />} />
+                <Route path="/invitations" element={<InvitationsPage />} />
               </Route>
 
               <Route element={<PrivateRoute allowedRoles={["volunteer"]} />}>

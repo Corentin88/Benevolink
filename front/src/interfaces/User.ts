@@ -42,7 +42,6 @@ export interface UserDetails extends UserSummary {
   organization: {
     id: number;
     name: string;
-    is_public: boolean;
     _count: { event: number };
     event: { id: number; name: string; start: string; end: string; status: string }[];
   }[];

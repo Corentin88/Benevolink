@@ -17,6 +17,7 @@ import {
   CalendarSearch,
   History,
   LayoutDashboard,
+  Mail,
   Map as MapIcon,
   ShieldCheck,
   Sparkles,
@@ -37,7 +38,7 @@ export interface NavItem {
 }
 
 export interface NavSection {
-  space: UserSpace | "public";
+  space: UserSpace | "public" | "account";
   title: string;
   items: NavItem[];
 }
@@ -72,7 +73,7 @@ export const PUBLIC_NAV: NavItem[] = [
 ];
 
 /** Liens propres à chaque espace (menu compte + menu mobile). */
-export function getSpaceNav(space: UserSpace, user: SessionUser): NavItem[] {
+export function getSpaceNav(space: UserSpace): NavItem[] {
   switch (space) {
     case "volunteer":
       return [
@@ -82,9 +83,7 @@ export function getSpaceNav(space: UserSpace, user: SessionUser): NavItem[] {
       ];
     case "organizer":
       return [
-        ...(user?.id
-          ? [{ label: "Mes associations", to: `/club/list/${user.id}`, icon: Building2 }]
-          : []),
+        { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
         { label: "Notifications", to: "/notifications", icon: BellRing },
       ];
@@ -99,20 +98,40 @@ export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem |
     case "volunteer":
       return { label: "Mon espace", to: "/profile-benevole/ProfileMain", icon: UserRound };
     case "organizer":
-      return user?.id
-        ? { label: "Mes associations", to: `/club/list/${user.id}`, icon: Building2 }
-        : null;
+      return user?.id ? { label: "Mes associations", to: "/mes-associations", icon: Building2 } : null;
     case "admin":
       return { label: "Administration", to: "/admin", icon: ShieldCheck };
   }
 }
 
+/**
+ * Liens communs à tout utilisateur connecté, quel que soit son espace :
+ * invitations à gérer une association et transferts de propriété reçus.
+ * « Mes associations » y figure aussi lorsque l'espace organisateur ne le
+ * propose pas déjà (gestionnaire invité ayant le rôle bénévole).
+ */
+export function getAccountNav(user: SessionUser): NavItem[] {
+  if (!user?.id) return [];
+  const spaces = getUserSpaces(user);
+  return [
+    ...(spaces.includes("organizer")
+      ? []
+      : [{ label: "Mes associations", to: "/mes-associations", icon: Building2 }]),
+    { label: "Invitations", to: "/invitations", icon: Mail },
+  ];
+}
+
 export function getNavSections(user: SessionUser): NavSection[] {
-  return getUserSpaces(user).map((space) => ({
+  const sections: NavSection[] = getUserSpaces(user).map((space) => ({
     space,
     title: SPACE_LABELS[space],
-    items: getSpaceNav(space, user),
+    items: getSpaceNav(space),
   }));
+  const accountItems = getAccountNav(user);
+  if (accountItems.length > 0) {
+    sections.push({ space: "account", title: "Mon compte", items: accountItems });
+  }
+  return sections;
 }
 
 /** Navigation de l'espace d'administration (AdminLayout). */

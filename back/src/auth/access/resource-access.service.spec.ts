@@ -1,11 +1,17 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { user_role } from 'prisma/generated/prisma/enums';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 import { ResourceAccessService, AuthUser } from './resource-access.service';
 
 const OWNER: AuthUser = { userId: 1, role: user_role.organisator };
 const OTHER_ORGANISATOR: AuthUser = { userId: 2, role: user_role.organisator };
 const VOLUNTEER: AuthUser = { userId: 3, role: user_role.volunteer };
 const ADMIN: AuthUser = { userId: 99, role: user_role.admin };
+// Gestionnaire invité : peut avoir le rôle volunteer
+const MANAGER: AuthUser = { userId: 4, role: user_role.volunteer };
 
 describe('ResourceAccessService', () => {
   let prisma: {
@@ -72,11 +78,17 @@ describe('ResourceAccessService', () => {
   describe('canViewEvent / assertCanViewEvent', () => {
     const draft = {
       is_publish: false,
-      organization: { user_id: OWNER.userId },
+      organization: {
+        user_id: OWNER.userId,
+        status: organization_status.active,
+      },
     };
     const published = {
       is_publish: true,
-      organization: { user_id: OWNER.userId },
+      organization: {
+        user_id: OWNER.userId,
+        status: organization_status.active,
+      },
     };
 
     it('un événement publié est visible par tous, y compris anonymes', () => {
@@ -166,6 +178,119 @@ describe('ResourceAccessService', () => {
       await expect(service.assertCanManageEvent(5, OWNER)).rejects.toThrow(
         NotFoundException,
       );
+    });
+  });
+  describe('gestionnaires (jalon 2a)', () => {
+    const withManager = {
+      id: 10,
+      user_id: OWNER.userId,
+      status: organization_status.active,
+      organization_manager: [{ user_id: MANAGER.userId }],
+    };
+    const withoutManagerRow = {
+      ...withManager,
+      organization_manager: [],
+    };
+
+    it('isOrganizationManager : propriétaire ou gestionnaire', () => {
+      expect(service.isOrganizationManager(withManager, OWNER)).toBe(true);
+      expect(service.isOrganizationManager(withManager, MANAGER)).toBe(true);
+      expect(service.isOrganizationManager(withManager, VOLUNTEER)).toBe(false);
+      expect(service.isOrganizationOwner(withManager, MANAGER)).toBe(false);
+    });
+
+    it('un gestionnaire (même volunteer) peut gérer l’association et ses événements', async () => {
+      prisma.organization.findUnique.mockResolvedValue(withManager);
+      await expect(
+        service.assertCanManageOrganization(10, MANAGER),
+      ).resolves.toBeDefined();
+      prisma.event.findUnique.mockResolvedValue({
+        id: 5,
+        organization_id: 10,
+        organization: withManager,
+      });
+      await expect(
+        service.assertCanManageEvent(5, MANAGER),
+      ).resolves.toBeDefined();
+    });
+
+    it('filtre les gestionnaires sur l’utilisateur courant', async () => {
+      prisma.organization.findUnique.mockResolvedValue(withoutManagerRow);
+      await expect(
+        service.assertCanManageOrganization(10, MANAGER),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.organization.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            organization_manager: expect.objectContaining({
+              where: { user_id: MANAGER.userId },
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('assertOrganizationOwner refuse un gestionnaire et un admin', async () => {
+      prisma.organization.findUnique.mockResolvedValue(withManager);
+      await expect(
+        service.assertOrganizationOwner(10, OWNER),
+      ).resolves.toBeDefined();
+      await expect(
+        service.assertOrganizationOwner(10, MANAGER),
+      ).rejects.toThrow(ForbiddenException);
+      await expect(service.assertOrganizationOwner(10, ADMIN)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('assertOrganizationMember refuse un non-membre', async () => {
+      prisma.organization.findUnique.mockResolvedValue(withManager);
+      await expect(
+        service.assertOrganizationMember(10, MANAGER),
+      ).resolves.toBeDefined();
+      await expect(
+        service.assertOrganizationMember(10, VOLUNTEER),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('statut de l’association', () => {
+    it.each([organization_status.archived, organization_status.suspended])(
+      'assertOrganizationActive : 409 si %s',
+      async (status) => {
+        prisma.organization.findUnique.mockResolvedValue({ id: 10, status });
+        await expect(service.assertOrganizationActive(10)).rejects.toThrow(
+          ConflictException,
+        );
+      },
+    );
+
+    it('assertOrganizationActive : passe si active, 404 si inexistante', async () => {
+      prisma.organization.findUnique.mockResolvedValue({
+        id: 10,
+        status: organization_status.active,
+      });
+      await expect(service.assertOrganizationActive(10)).resolves.toBeDefined();
+      prisma.organization.findUnique.mockResolvedValue(null);
+      await expect(service.assertOrganizationActive(10)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('un événement publié d’une association suspendue n’est visible que de ses membres et des admins', () => {
+      const event = {
+        is_publish: true,
+        organization: {
+          user_id: OWNER.userId,
+          status: organization_status.suspended,
+          organization_manager: [{ user_id: MANAGER.userId }],
+        },
+      };
+      expect(service.canViewEvent(event, undefined)).toBe(false);
+      expect(service.canViewEvent(event, VOLUNTEER)).toBe(false);
+      expect(service.canViewEvent(event, OWNER)).toBe(true);
+      expect(service.canViewEvent(event, MANAGER)).toBe(true);
+      expect(service.canViewEvent(event, ADMIN)).toBe(true);
     });
   });
 });

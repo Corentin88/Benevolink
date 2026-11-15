@@ -41,7 +41,12 @@ const baseEvent = (
   organization:
     ownerId === null
       ? null
-      : { user_id: ownerId, name: 'Club', is_public: true },
+      : {
+          user_id: ownerId,
+          name: 'Club',
+          status: 'active',
+          organization_manager: [],
+        },
   task: [],
   address: null,
   media_association: [],
@@ -49,10 +54,20 @@ const baseEvent = (
 });
 
 // 1 : publié — 2 : brouillon de l'association 10 — 3 : brouillon sans association
+// 4 : publié, mais association suspendue
 const EVENTS = {
   1: baseEvent(1, true, OWNER_ID),
   2: baseEvent(2, false, OWNER_ID),
   3: baseEvent(3, false, null),
+  4: {
+    ...baseEvent(4, true, OWNER_ID),
+    organization: {
+      user_id: OWNER_ID,
+      name: 'Club',
+      status: 'suspended',
+      organization_manager: [],
+    },
+  },
 };
 // Tâche 100 → événement publié 1 ; tâche 200 → brouillon 2
 const TASKS = { 100: { id: 100, event_id: 1 }, 200: { id: 200, event_id: 2 } };
@@ -177,6 +192,34 @@ describe('Visibilité des brouillons (HTTP)', () => {
       },
     );
 
+    it.each(AUDIENCES_REFUSED)(
+      'événement publié d’une association suspendue introuvable (404) pour un %s',
+      async (_label, headers) => {
+        await request(app.getHttpServer())
+          .get('/event/4')
+          .set(headers())
+          .expect(404);
+      },
+    );
+
+    it('événement d’une association suspendue visible par son propriétaire et un admin', async () => {
+      await request(app.getHttpServer())
+        .get('/event/4')
+        .set(as(OWNER_ID, user_role.organisator))
+        .expect(200);
+      await request(app.getHttpServer())
+        .get('/event/4')
+        .set(as(99, user_role.admin))
+        .expect(200);
+    });
+
+    it('la réponse ne contient pas la ligne gestionnaire interne', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/event/1')
+        .expect(200);
+      expect(res.body.organization).not.toHaveProperty('organization_manager');
+    });
+
     it('même réponse pour un brouillon et un événement inexistant', async () => {
       const draft = await request(app.getHttpServer()).get('/event/2');
       const missing = await request(app.getHttpServer()).get('/event/9999');
@@ -192,11 +235,25 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it.each([
       ['GET /event?page=1', '/event?page=1'],
       ['GET /event/map', '/event/map'],
-    ])('%s ne retient que les événements publiés', async (_label, url) => {
-      await request(app.getHttpServer()).get(url).expect(200);
-      expect(whereClauses().length).toBeGreaterThan(0);
-      whereClauses().forEach((where) => expect(where.is_publish).toBe(true));
-    });
+    ])(
+      '%s ne retient que les événements publiés d’associations actives',
+      async (_label, url) => {
+        await request(app.getHttpServer()).get(url).expect(200);
+        expect(whereClauses().length).toBeGreaterThan(0);
+        whereClauses().forEach((where) => {
+          expect(where.is_publish).toBe(true);
+          // Association active, ou événement sans association (création admin)
+          expect(where.AND).toEqual([
+            {
+              OR: [
+                { organization_id: null },
+                { organization: { status: 'active' } },
+              ],
+            },
+          ]);
+        });
+      },
+    );
 
     it.each(AUDIENCES_REFUSED.slice(0, 2))(
       'GET /event/homePage (%s) ne retient que les événements publiés',

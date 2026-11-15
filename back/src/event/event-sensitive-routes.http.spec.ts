@@ -95,8 +95,15 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       delete: jest.fn(),
     },
     organization: {
+      // Association 10 : active (gérée par OWNER) — association 11 : suspendue (gérée par OWNER)
       findUnique: jest.fn(({ where }) =>
-        Promise.resolve(where.id === 10 ? { id: 10, user_id: OWNER_ID } : null),
+        Promise.resolve(
+          where.id === 10
+            ? { id: 10, user_id: OWNER_ID, status: 'active' }
+            : where.id === 11
+              ? { id: 11, user_id: OWNER_ID, status: 'suspended' }
+              : null,
+        ),
       ),
     },
   };
@@ -284,6 +291,15 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       expect(media_association.create).toEqual([
         { title: 'Affiche', url: 'https://example.org/a.png' },
       ]);
+    });
+
+    it('association suspendue → 409 (aucun événement créé)', async () => {
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send({ ...validEvent(), organization_id: 11 })
+        .expect(409);
+      expect(prisma.event.create).not.toHaveBeenCalled();
     });
 
     it('association d’un autre organisateur → 403', async () => {

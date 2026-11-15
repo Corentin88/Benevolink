@@ -12,13 +12,42 @@ import { ClubService } from 'src/club/club.service';
 import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
 import { SkillCategoryService } from 'src/skill_category/skill_category.service';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
-import { user_role } from 'prisma/generated/prisma/enums';
+import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import { TaskService } from 'src/task/task.service';
 import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
+
+/**
+ * Champs de l'association masqués dans les réponses « événement » (identifiants internes,
+ * données de modération).
+ */
+const ORGANIZATION_PUBLIC_OMIT = {
+  address_id: true,
+  id: true,
+  description: true,
+  suspension_reason: true,
+  suspended_at: true,
+  archived_at: true,
+} as const;
+
+/**
+ * Filtre Prisma : seuls les événements d'associations actives sont exposés publiquement.
+ * Les événements sans association (création admin) restent visibles. Encapsulé dans
+ * `AND` pour ne pas écraser un éventuel `OR` de la requête qui l'intègre.
+ */
+const ACTIVE_ORGANIZATION = {
+  AND: [
+    {
+      OR: [
+        { organization_id: null },
+        { organization: { status: organization_status.active } },
+      ],
+    },
+  ],
+} satisfies Prisma.eventWhereInput;
 
 @Injectable()
 export class EventService {
@@ -52,6 +81,8 @@ export class EventService {
         organization_id,
         user,
       );
+      // Jalon 2a : pas de nouvel événement pour une association archivée ou suspendue (409)
+      await this.resourceAccess.assertOrganizationActive(organization_id);
     } else if (!this.resourceAccess.isAdmin(user)) {
       throw new BadRequestException(
         "L'association de l'événement est obligatoire",
@@ -176,13 +207,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         media_association: {
           select: {
             title: true,
@@ -222,6 +247,7 @@ export class EventService {
           in: ['pending', 'in_progress'],
         },
         is_publish: true,
+        ...ACTIVE_ORGANIZATION,
       },
       include: {
         task: {
@@ -238,13 +264,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         address: {
           omit: {
             created_at: true,
@@ -290,6 +310,7 @@ export class EventService {
           in: ['pending', 'in_progress'],
         },
         is_publish: true,
+        ...ACTIVE_ORGANIZATION,
       },
     });
 
@@ -300,6 +321,7 @@ export class EventService {
       where: {
         status: { in: ['pending', 'in_progress'] },
         is_publish: true,
+        ...ACTIVE_ORGANIZATION,
         // On ne garde que ceux qui ont des coordonnées GPS
         address: {
           latitude: { not: null },
@@ -327,9 +349,7 @@ export class EventService {
           },
           omit: { event_id: true, created_at: true, updated_at: true },
         },
-        organization: {
-          omit: { address_id: true, id: true, description: true },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
       },
     });
 
@@ -384,13 +404,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         address: {
           omit: {
             created_at: true,
@@ -465,13 +479,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         address: {
           omit: {
             created_at: true,
@@ -527,6 +535,7 @@ export class EventService {
           lte: in15Days,
         },
         is_publish: true,
+        ...ACTIVE_ORGANIZATION,
       },
       include: {
         task: {
@@ -543,13 +552,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         address: {
           omit: {
             created_at: true,
@@ -599,6 +602,7 @@ export class EventService {
           lte: in60Days,
         },
         is_publish: true,
+        ...ACTIVE_ORGANIZATION,
       },
       include: {
         task: {
@@ -615,13 +619,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         address: {
           omit: {
             created_at: true,
@@ -718,10 +716,13 @@ export class EventService {
           },
         },
         organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
+          omit: ORGANIZATION_PUBLIC_OMIT,
+          // Ligne gestionnaire de l'utilisateur courant uniquement (contrôle de visibilité)
+          include: {
+            organization_manager: {
+              where: { user_id: user?.userId ?? -1 },
+              select: { user_id: true },
+            },
           },
         },
         address: {
@@ -745,10 +746,13 @@ export class EventService {
         },
       },
     });
-    // Brouillon non autorisé : même réponse qu'un événement inexistant
+    // Brouillon ou association non active non autorisés : même réponse qu'un événement inexistant
     if (!EventById || !this.resourceAccess.canViewEvent(EventById, user)) {
       throw new NotFoundException('Event not found');
     }
+    const { organization: organizationWithAccess, ...eventData } = EventById;
+    const { organization_manager: _managerRows, ...organizationData } =
+      organizationWithAccess ?? { organization_manager: [] };
 
     let numberOfVolunteer = 0;
     let maxVolunteer = 0;
@@ -759,10 +763,11 @@ export class EventService {
     });
 
     return {
-      ...EventById,
+      ...eventData,
+      organization: organizationWithAccess ? organizationData : null,
       maxVolunteer: maxVolunteer,
       numberOfVolunteer: numberOfVolunteer,
-      organization_name: EventById.organization?.name,
+      organization_name: organizationWithAccess?.name,
     };
   }
 
@@ -795,6 +800,8 @@ export class EventService {
         organization_id,
         user,
       );
+      // Pas de rattachement à une association archivée ou suspendue (409), comme à la création
+      await this.resourceAccess.assertOrganizationActive(organization_id);
     }
 
     if (isPublish) {
@@ -976,13 +983,7 @@ export class EventService {
             updated_at: true,
           },
         },
-        organization: {
-          omit: {
-            address_id: true,
-            id: true,
-            description: true,
-          },
-        },
+        organization: { omit: ORGANIZATION_PUBLIC_OMIT },
         media_association: {
           select: {
             title: true,

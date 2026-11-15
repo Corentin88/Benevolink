@@ -26,10 +26,12 @@ const Login = () => {
       setFormError("");
       const response = await signin.mutateAsync(data);
       const user = response.user;
-      if (user.role === "organisator" && user.id) {
-        const clubs = await ClubApi.getClubByOrganisator(user.id);
-        if (clubs.length === 0){
-         return navigate(`/club/list/${user.id}`);
+      // Un organisateur sans association est guidé vers « Mes associations »
+      if (user.role === "organisator") {
+        // Un échec de cette vérification ne doit pas faire échouer la connexion
+        const clubs = await ClubApi.getMine().catch(() => null);
+        if (clubs && clubs.length === 0) {
+          return navigate("/mes-associations");
         }
       }
       navigate("/");

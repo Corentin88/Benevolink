@@ -7,6 +7,7 @@ import { DomainService } from '../domain/domain.service';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { user_role } from 'prisma/generated/prisma/client';
+import { ResourceAccessService } from 'src/auth/access/resource-access.service';
 
 // ============================================================
 // MOCKS
@@ -52,6 +53,7 @@ describe('ClubService (intégration)', () => {
         PrismaService, // VRAI Prisma → vraie base de données de test
         AddressService, // VRAI AddressService
         DomainService, // VRAI DomainService
+        ResourceAccessService, // VRAI contrôle des droits
 
         // On utilise la CLASSE comme token (et non une string)
         // C'est comme ça que NestJS identifie ses providers
@@ -138,7 +140,6 @@ describe('ClubService (intégration)', () => {
         {
           name: 'Club Intégration Test',
           description: 'Description du club pour le test intégration',
-          is_public: true,
           domains: ['Sport'],
           address: {
             street: 'Rue du Test',
@@ -157,7 +158,8 @@ describe('ClubService (intégration)', () => {
 
       // Le club a bien été créé
       expect(result.name).toBe('Club Intégration Test');
-      expect(result.is_public).toBe(true);
+      expect(result.status).toBe('active');
+      expect(result.verification).toBe('unverified');
 
       // L'adresse a bien été créée et liée au club
       expect(result.address).toBeDefined();
@@ -231,11 +233,14 @@ describe('ClubService (intégration)', () => {
 
   // ============================================================
   // TEST 4 — Archiver un club (soft delete)
-  // remove() met is_public à false au lieu de supprimer
+  // remove() archive (status = archived) au lieu de supprimer
   // ============================================================
   describe('remove()', () => {
-    it('devrait archiver le club (is_public = false) sans le supprimer', async () => {
-      await clubService.remove(testClubId, testUserId, user_role.organisator);
+    it('devrait archiver le club (status = archived) sans le supprimer', async () => {
+      await clubService.remove(testClubId, {
+        userId: testUserId,
+        role: user_role.organisator,
+      });
 
       // On vérifie directement en base que le club existe encore
       const clubEnBase = await prisma.organization.findUnique({
@@ -244,11 +249,12 @@ describe('ClubService (intégration)', () => {
 
       // ── Correction du rouge TypeScript ────────────────────
       // clubEnBase peut être null si le club n'existe pas
-      // On vérifie d'abord qu'il existe, puis on accède à is_public
+      // On vérifie d'abord qu'il existe, puis on accède à status
       expect(clubEnBase).not.toBeNull(); // le club existe toujours ✅
 
       if (clubEnBase) {
-        expect(clubEnBase.is_public).toBe(false); // mais il est archivé ✅
+        expect(clubEnBase.status).toBe('archived'); // mais il est archivé ✅
+        expect(clubEnBase.archived_at).not.toBeNull();
       }
     });
   });

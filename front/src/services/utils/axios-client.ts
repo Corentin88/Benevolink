@@ -2,6 +2,17 @@ import axios, { type AxiosInstance } from "axios";
 import { useAuthStore }              from "../../store/auth.store";
 import { AuthApi }                   from "../api/auth.api";
 
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /**
+     * Désactive la redirection automatique vers /404 : à utiliser pour les actions
+     * de gestion, dont le 404 (« aucun transfert en attente », « invitation introuvable »…)
+     * doit être affiché dans l'écran courant plutôt que de quitter la page.
+     */
+    skipNotFoundRedirect?: boolean;
+  }
+}
+
 function axiosClient(): AxiosInstance {
   const api = axios.create({
     baseURL:         `${import.meta.env.VITE_API_URL}/`,
@@ -102,7 +113,7 @@ function axiosClient(): AxiosInstance {
       //   return Promise.reject(error);
       // }
       // gestion page 404
-      if (error.response?.status === 404) {
+      if (error.response?.status === 404 && !error.config?.skipNotFoundRedirect) {
         window.location.href = "/404";
         return Promise.reject(error);
       }

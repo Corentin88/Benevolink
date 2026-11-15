@@ -4,6 +4,7 @@ import SectionHeader from "../../components/ui/SectionHeader";
 import StatCard from "../../components/ui/StatCard";
 import Card from "../../components/ui/Card";
 import Badge from "../../components/ui/Badge";
+import { ClubStatusBadge } from "../../components/ClubBadges";
 import LoadingState from "../../components/ui/LoadingState";
 import { useGetUsers } from "../../services/hooks/use-user.service";
 import { useAdminClubs } from "../../services/hooks/use-club.service";
@@ -25,7 +26,9 @@ const AdminDashboardPage = () => {
   const userList = users.data ?? [];
   const clubList = clubs.data ?? [];
   const countByRole = (role: (typeof ROLES)[number]) => userList.filter((u) => u.role === role).length;
-  const publicClubs = clubList.filter((club) => club.is_public).length;
+  const countByStatus = (status: "active" | "archived" | "suspended") =>
+    clubList.filter((club) => club.status === status).length;
+  const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
   const recentUsers = [...userList]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
@@ -53,7 +56,14 @@ const AdminDashboardPage = () => {
           label="Associations"
           icon={Building2}
           value={clubs.data ? clubList.length : undefined}
-          detail={clubs.data && `${publicClubs} active${publicClubs > 1 ? "s" : ""} · ${clubList.length - publicClubs} désactivée${clubList.length - publicClubs > 1 ? "s" : ""}`}
+          detail={
+            clubs.data &&
+            [
+              plural(countByStatus("active"), "active"),
+              plural(countByStatus("archived"), "archivée"),
+              plural(countByStatus("suspended"), "suspendue"),
+            ].join(" · ")
+          }
         />
         <StatCard
           label="Domaines d'activité"
@@ -130,9 +140,7 @@ const AdminDashboardPage = () => {
                       {club.address.city} · créée le {formatDate(club.created_at)}
                     </p>
                   </div>
-                  <Badge tone={club.is_public ? "brand" : "neutral"} dot>
-                    {club.is_public ? "Active" : "Désactivée"}
-                  </Badge>
+                  <ClubStatusBadge status={club.status} />
                 </li>
               ))}
             </ul>

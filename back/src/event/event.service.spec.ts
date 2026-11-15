@@ -10,8 +10,12 @@ const OWNER: AuthUser = { userId: 1, role: user_role.organisator };
 const OTHER_ORGANISATOR: AuthUser = { userId: 2, role: user_role.organisator };
 const ADMIN: AuthUser = { userId: 99, role: user_role.admin };
 
-const OWNED_ORG = { id: 10, user_id: OWNER.userId };
-const FOREIGN_ORG = { id: 20, user_id: OTHER_ORGANISATOR.userId };
+const OWNED_ORG = { id: 10, user_id: OWNER.userId, status: 'active' };
+const FOREIGN_ORG = {
+  id: 20,
+  user_id: OTHER_ORGANISATOR.userId,
+  status: 'active',
+};
 
 const address = {
   num: '1',

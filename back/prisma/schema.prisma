@@ -15,8 +15,8 @@ model address {
   city         String         @db.VarChar(100)
   postal_code  String         @db.VarChar(20)
   country      String         @db.VarChar(50)
-  latitude     Float?          @db.Float
-  longitude    Float?          @db.Float
+  latitude     Float?         @db.Float
+  longitude    Float?         @db.Float
   created_at   DateTime       @default(now()) @db.DateTime(0)
   updated_at   DateTime       @updatedAt @db.DateTime(0)
   event        event[]
@@ -47,17 +47,17 @@ model domain_organization {
 
 model event {
   id                Int                 @id @default(autoincrement())
-  name              String?              @db.VarChar(100)
-  description       String?              @db.MediumText
-  start             DateTime?            @db.DateTime(0)
-  end               DateTime?            @db.DateTime(0)
+  name              String?             @db.VarChar(100)
+  description       String?             @db.MediumText
+  start             DateTime?           @db.DateTime(0)
+  end               DateTime?           @db.DateTime(0)
   address_id        Int
   is_publish        Boolean
   status            event_status
   created_at        DateTime            @default(now()) @db.DateTime(0)
   updated_at        DateTime            @updatedAt @db.DateTime(0)
   organization_id   Int?
-  organization      organization?        @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  organization      organization?       @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
   address           address             @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
   event_domain      event_domain[]
   media_association media_association[]
@@ -110,23 +110,84 @@ model media_association {
 }
 
 model organization {
-  id                  Int                   @id @default(autoincrement())
-  name                String                @db.VarChar(255)
-  address_id          Int
-  description         String                @db.MediumText
-  user_id             Int
-  created_at          DateTime              @default(now()) @db.DateTime(0)
-  updated_at          DateTime              @updatedAt @db.DateTime(0)
-  is_public           Boolean
-  domain_organization domain_organization[]
-  event               event[]
-  media_association   media_association[]
-  user                user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_1")
-  address             address               @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_2")
+  id                              Int                               @id @default(autoincrement())
+  name                            String                            @db.VarChar(255)
+  address_id                      Int
+  description                     String                            @db.MediumText
+  user_id                         Int
+  created_at                      DateTime                          @default(now()) @db.DateTime(0)
+  updated_at                      DateTime                          @updatedAt @db.DateTime(0)
+  /// Cycle de vie : active (visible), archived (masquée par son propriétaire), suspended (bloquée par un admin)
+  status                          organization_status               @default(active)
+  verification                    organization_verification         @default(unverified)
+  verified_at                     DateTime?                         @db.DateTime(0)
+  archived_at                     DateTime?                         @db.DateTime(0)
+  suspended_at                    DateTime?                         @db.DateTime(0)
+  suspension_reason               String?                           @db.Text
+  domain_organization             domain_organization[]
+  event                           event[]
+  media_association               media_association[]
+  /// Propriétaire unique de l'association
+  user                            user                              @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_1")
+  address                         address                           @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_2")
+  organization_manager            organization_manager[]
+  organization_invitation         organization_invitation[]
+  organization_ownership_transfer organization_ownership_transfer[]
 
   @@index([name, user_id], map: "CLUB_index_0")
   @@index([address_id], map: "address_id")
   @@index([user_id], map: "user_id")
+  @@index([status])
+}
+
+/// Gestionnaires d'une association (le propriétaire est organization.user_id, jamais présent ici)
+model organization_manager {
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  user_id         Int
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([organization_id, user_id])
+  @@index([user_id])
+}
+
+/// Invitation d'un gestionnaire par e-mail (acceptée dans l'application par l'utilisateur connecté de même e-mail)
+model organization_invitation {
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  mail            String       @db.VarChar(100)
+  invited_by_id   Int
+  expires_at      DateTime     @db.DateTime(0)
+  accepted_at     DateTime?    @db.DateTime(0)
+  declined_at     DateTime?    @db.DateTime(0)
+  revoked_at      DateTime?    @db.DateTime(0)
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  invited_by      user         @relation("organization_invitation_invited_by", fields: [invited_by_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id])
+  @@index([mail])
+  @@index([invited_by_id])
+}
+
+/// Demandes de transfert de propriété (sert aussi de journal)
+model organization_ownership_transfer {
+  id              Int                       @id @default(autoincrement())
+  organization_id Int
+  from_user_id    Int
+  to_user_id      Int
+  status          ownership_transfer_status @default(pending)
+  created_at      DateTime                  @default(now()) @db.DateTime(0)
+  decided_at      DateTime?                 @db.DateTime(0)
+  organization    organization              @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  from_user       user                      @relation("organization_transfer_from", fields: [from_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  to_user         user                      @relation("organization_transfer_to", fields: [to_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, status])
+  @@index([from_user_id])
+  @@index([to_user_id, status])
 }
 
 model profil {
@@ -211,8 +272,8 @@ model task_assign {
 }
 
 model task_preset {
-  id                        Int                        @id @default(autoincrement())
-  name                      String                     @db.VarChar(75)
+  id                        Int                         @id @default(autoincrement())
+  name                      String                      @db.VarChar(75)
   status                    task_preset_status
   type                      task_preset_type
   number_of_volunteer       Int
@@ -259,20 +320,24 @@ model taskpreset_skill_category {
 }
 
 model user {
-  id                    Int                     @id @default(autoincrement())
-  mail                  String                  @unique(map: "mail") @db.VarChar(100)
-  password              String                  @db.VarChar(255)
-  role                  user_role
-  refreshToken          String?                 @db.VarChar(255)
-  created_at            DateTime                @default(now()) @db.DateTime(0)
-  updated_at            DateTime                @updatedAt @db.DateTime(0)
-  feedback_organization feedback_organization[]
-  organization          organization[]
-  profil                profil[]
-  task_assign           task_assign[]
-  task_tracking         task_tracking[]
-  user_apply_task       user_apply_task[]
-  user_skill            user_skill[]
+  id                              Int                               @id @default(autoincrement())
+  mail                            String                            @unique(map: "mail") @db.VarChar(100)
+  password                        String                            @db.VarChar(255)
+  role                            user_role
+  refreshToken                    String?                           @db.VarChar(255)
+  created_at                      DateTime                          @default(now()) @db.DateTime(0)
+  updated_at                      DateTime                          @updatedAt @db.DateTime(0)
+  feedback_organization           feedback_organization[]
+  organization                    organization[]
+  profil                          profil[]
+  task_assign                     task_assign[]
+  task_tracking                   task_tracking[]
+  user_apply_task                 user_apply_task[]
+  user_skill                      user_skill[]
+  organization_manager            organization_manager[]
+  organization_invitations_sent   organization_invitation[]         @relation("organization_invitation_invited_by")
+  organization_transfers_sent     organization_ownership_transfer[] @relation("organization_transfer_from")
+  organization_transfers_received organization_ownership_transfer[] @relation("organization_transfer_to")
 
   @@index([mail], map: "USER_index_0")
 }
@@ -351,4 +416,22 @@ enum event_status {
   end
   pending
   in_progress
+}
+
+enum organization_status {
+  active
+  archived
+  suspended
+}
+
+enum organization_verification {
+  unverified
+  verified
+}
+
+enum ownership_transfer_status {
+  pending
+  accepted
+  declined
+  cancelled
 }

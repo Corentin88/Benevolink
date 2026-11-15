@@ -1,10 +1,11 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
-import { user_role } from 'prisma/generated/prisma/enums';
+import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 
 /** Utilisateur authentifié tel que placé dans `req.user` par l'AuthGuard. */
 export interface AuthUser {
@@ -12,40 +13,80 @@ export interface AuthUser {
   role: user_role;
 }
 
-/** Données minimales d'une association nécessaires au contrôle des droits. */
+/**
+ * Données minimales d'une association nécessaires au contrôle des droits.
+ * `organization_manager` : lignes de gestionnaires (idéalement filtrées sur l'utilisateur courant,
+ * cf. `organizationAccessSelect`).
+ */
 export interface OrganizationAccessInfo {
   user_id: number;
+  organization_manager?: { user_id: number }[];
 }
 
 /** Données minimales d'un événement nécessaires au contrôle de visibilité. */
 export interface EventAccessInfo {
   is_publish: boolean;
-  organization: OrganizationAccessInfo | null;
+  organization:
+    | (OrganizationAccessInfo & { status: organization_status })
+    | null;
 }
+
+/** Rôle d'un utilisateur dans une association. */
+export type OrganizationMemberRole = 'owner' | 'manager';
 
 /**
  * Contrôles d'autorisation centralisés sur les ressources rattachées à une association.
  *
- * Modèle de droits actuel (schéma Prisma) : une association a UN seul propriétaire
- * (`organization.user_id`) — c'est la même règle que ClubService.findOneByOwner.
- * Un admin peut tout gérer. Le jour où plusieurs gestionnaires par association seront
- * modélisés, seule la méthode `isOrganizationManager` (et les `select` associés) devra évoluer.
+ * Modèle de droits (jalon 2a) :
+ *  - propriétaire unique : `organization.user_id` ;
+ *  - gestionnaires : table `organization_manager` (le propriétaire n'y figure jamais) ;
+ *  - « gérer » l'association (modifier, gérer ses événements) = propriétaire OU gestionnaire ;
+ *  - actions réservées au propriétaire (inviter, archiver, transférer) : `assertOrganizationOwner` ;
+ *  - un admin peut tout gérer.
  */
 @Injectable()
 export class ResourceAccessService {
   constructor(private readonly prismaService: PrismaService) {}
 
+  /**
+   * `select` Prisma des données d'accès d'une association, gestionnaires filtrés sur
+   * l'utilisateur courant (aucune liste de membres chargée inutilement).
+   */
+  static organizationAccessSelect(user: AuthUser | undefined) {
+    return {
+      user_id: true,
+      status: true,
+      organization_manager: {
+        where: { user_id: user?.userId ?? -1 },
+        select: { user_id: true },
+      },
+    } as const;
+  }
+
   isAdmin(user: AuthUser | undefined): boolean {
     return user?.role === user_role.admin;
   }
 
-  /** Point d'extension unique : l'utilisateur gère-t-il cette association ? */
-  isOrganizationManager(
+  isOrganizationOwner(
     organization: OrganizationAccessInfo | null | undefined,
     user: AuthUser | undefined,
   ): boolean {
     if (!user?.userId || !organization) return false;
     return organization.user_id === user.userId;
+  }
+
+  /** Propriétaire OU gestionnaire de l'association. */
+  isOrganizationManager(
+    organization: OrganizationAccessInfo | null | undefined,
+    user: AuthUser | undefined,
+  ): boolean {
+    if (!user?.userId || !organization) return false;
+    return (
+      this.isOrganizationOwner(organization, user) ||
+      (organization.organization_manager ?? []).some(
+        (m) => m.user_id === user.userId,
+      )
+    );
   }
 
   canManage(
@@ -56,30 +97,118 @@ export class ResourceAccessService {
   }
 
   /**
-   * Un événement publié est visible par tous ; un brouillon uniquement par
-   * un admin ou un gestionnaire de l'association qui le porte.
+   * Un événement publié d'une association active est visible par tous ; sinon uniquement
+   * par un admin ou un membre (propriétaire/gestionnaire) de l'association qui le porte.
    */
   canViewEvent(event: EventAccessInfo, user: AuthUser | undefined): boolean {
-    return event.is_publish || this.canManage(event.organization, user);
+    const organizationActive =
+      !event.organization ||
+      event.organization.status === organization_status.active;
+    return (
+      (event.is_publish && organizationActive) ||
+      this.canManage(event.organization, user)
+    );
   }
 
-  /** Vérifie que l'utilisateur peut gérer l'association. */
+  /** Rôle de l'utilisateur dans l'association, ou null s'il n'en est pas membre. */
+  async getOrganizationRole(
+    organizationId: number,
+    userId: number,
+  ): Promise<OrganizationMemberRole | null> {
+    const organization = await this.prismaService.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        user_id: true,
+        organization_manager: {
+          where: { user_id: userId },
+          select: { user_id: true },
+        },
+      },
+    });
+    if (!organization) return null;
+    if (organization.user_id === userId) return 'owner';
+    return organization.organization_manager.length > 0 ? 'manager' : null;
+  }
+
+  /** Charge l'association avec les données d'accès ; 404 si elle n'existe pas. */
+  private async loadOrganization(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
+    if (!Number.isInteger(organizationId))
+      throw new NotFoundException('Association introuvable');
+    const organization = await this.prismaService.organization.findUnique({
+      where: { id: organizationId },
+      select: {
+        id: true,
+        ...ResourceAccessService.organizationAccessSelect(user),
+      },
+    });
+    if (!organization) throw new NotFoundException('Association introuvable');
+    return organization;
+  }
+
+  /** Vérifie que l'utilisateur peut gérer l'association (propriétaire, gestionnaire ou admin). */
   async assertCanManageOrganization(
     organizationId: number,
     user: AuthUser | undefined,
   ) {
     if (!user?.userId) throw new ForbiddenException('Authentification requise');
+    const organization = await this.loadOrganization(organizationId, user);
+    if (!this.canManage(organization, user)) {
+      throw new ForbiddenException('Vous ne gérez pas cette association');
+    }
+    return organization;
+  }
+
+  /**
+   * Vérifie que l'utilisateur est membre (propriétaire ou gestionnaire) de l'association.
+   * Contrairement à `assertCanManageOrganization`, un admin non membre est refusé.
+   */
+  async assertOrganizationMember(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
+    if (!user?.userId) throw new ForbiddenException('Authentification requise');
+    const organization = await this.loadOrganization(organizationId, user);
+    if (!this.isOrganizationManager(organization, user)) {
+      throw new ForbiddenException(
+        "Vous n'êtes pas membre de cette association",
+      );
+    }
+    return organization;
+  }
+
+  /** Vérifie que l'utilisateur est le propriétaire de l'association (admin exclu). */
+  async assertOrganizationOwner(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
+    if (!user?.userId) throw new ForbiddenException('Authentification requise');
+    const organization = await this.loadOrganization(organizationId, user);
+    if (!this.isOrganizationOwner(organization, user)) {
+      throw new ForbiddenException(
+        "Action réservée au propriétaire de l'association",
+      );
+    }
+    return organization;
+  }
+
+  /** 409 si l'association n'est pas active (archivée ou suspendue) ; 404 si inexistante. */
+  async assertOrganizationActive(organizationId: number) {
     if (!Number.isInteger(organizationId))
       throw new NotFoundException('Association introuvable');
-
     const organization = await this.prismaService.organization.findUnique({
       where: { id: organizationId },
-      select: { id: true, user_id: true },
+      select: { id: true, status: true },
     });
     if (!organization) throw new NotFoundException('Association introuvable');
-
-    if (!this.canManage(organization, user)) {
-      throw new ForbiddenException('Cette association ne vous appartient pas');
+    if (organization.status !== organization_status.active) {
+      throw new ConflictException(
+        organization.status === organization_status.suspended
+          ? 'Cette association est suspendue'
+          : 'Cette association est archivée',
+      );
     }
     return organization;
   }
@@ -98,7 +227,9 @@ export class ResourceAccessService {
       select: {
         id: true,
         organization_id: true,
-        organization: { select: { user_id: true } },
+        organization: {
+          select: ResourceAccessService.organizationAccessSelect(user),
+        },
       },
     });
     if (!event) throw new NotFoundException('Événement introuvable');
@@ -112,7 +243,7 @@ export class ResourceAccessService {
   }
 
   /**
-   * Vérifie que l'événement est consultable. Un brouillon non autorisé renvoie 404
+   * Vérifie que l'événement est consultable. Un événement non visible renvoie 404
    * (comme un événement inexistant) pour ne pas révéler son existence.
    */
   async assertCanViewEvent(eventId: number, user: AuthUser | undefined) {
@@ -124,7 +255,9 @@ export class ResourceAccessService {
       select: {
         id: true,
         is_publish: true,
-        organization: { select: { user_id: true } },
+        organization: {
+          select: ResourceAccessService.organizationAccessSelect(user),
+        },
       },
     });
     if (!event || !this.canViewEvent(event, user))

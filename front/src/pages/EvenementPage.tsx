@@ -11,7 +11,7 @@ import { useOneEvent } from "../services/hooks/use-event.service";
 import type { IEvent } from "../interfaces/Event";
 import { useTaskOneEventVolunteer } from "../services/hooks/use-task.service";
 import { useEffect } from "react";
-import { useClubByOrganisatorId } from "../services/hooks/use-club.service";
+import { useMyClubs } from "../services/hooks/use-club.service";
 
 const EvenementPage = () => {
     const user = useAuthStore((state) => state.user);
@@ -20,7 +20,7 @@ const EvenementPage = () => {
     const EventId = params.id ? Number(params.id) : null;
     const { data: event, isLoading, isError } = useOneEvent(EventId ?? 0);
     const { data: userTasks = [] } = useTaskOneEventVolunteer(EventId ?? 0)
-    const { data: userClub = [] } = useClubByOrganisatorId(user?.id ?? 0)
+    const { data: userClub = [] } = useMyClubs(!!user)
 
     let isAuth: boolean = false;
     let isBene: boolean = false;

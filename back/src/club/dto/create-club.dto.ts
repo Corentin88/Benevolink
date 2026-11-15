@@ -21,9 +21,13 @@ export class CreateClubDto {
   @IsString()
   @IsNotEmpty()
   description: string;
+  /**
+   * @deprecated Remplacé par `organization.status` (jalon 2a). Encore accepté pour
+   * compatibilité avec le front actuel, mais ignoré par le service.
+   */
   @IsBoolean()
-  @IsNotEmpty()
-  is_public: boolean;
+  @IsOptional()
+  is_public?: boolean;
   @IsArray()
   @IsOptional()
   @IsString({ each: true })
