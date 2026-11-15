@@ -1,5 +1,8 @@
 import { useForm } from "react-hook-form";
-import { X } from "lucide-react";
+import { useId } from "react";
+import Modal from "../../../../components/ui/Modal";
+import { ModalBody, ModalFooter, ModalHeader } from "../../../../components/ui/ModalSections";
+import Button from "../../../../components/ui/Button";
 import ProfilForm from "../../../../components/Profilform";
 import type { UserDetails } from "../../../../interfaces/User";
 import { ProfileApi } from "../../../../services/api/Profile.api";
@@ -81,30 +84,14 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
     }
   };
 
-  const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target === e.currentTarget) onClose();
-  };
+  const titleId = useId();
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 h-screen"
-      onClick={handleBackdropClick}
-    >
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-
-        {/* En-tête */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900">Modifier l'utilisateur</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{user.mail}</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700 transition">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Modal isOpen onClose={onClose} labelledBy={titleId} size="xl" flush dismissible={!isSubmitting}>
+        <ModalHeader titleId={titleId} title="Modifier l'utilisateur" subtitle={user.mail} onClose={onClose} />
 
         {/* Corps scrollable */}
-        <div className="overflow-y-auto flex-1 p-4 space-y-4">
+        <ModalBody className="space-y-4">
 
           {/* Profil (prénom, nom, photo, adresse...) */}
           <ProfilForm
@@ -117,8 +104,8 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
           />
 
           {/* ── Section credentials (email + mot de passe) ── */}
-          <div className="bg-white rounded-2xl shadow p-6 space-y-4">
-            <h3 className="text-sm font-semibold text-gray-700 border-b pb-2">
+          <div className="bg-surface rounded-2xl border border-line p-5 space-y-4">
+            <h3 className="text-sm font-semibold text-ink border-b border-line pb-2">
               Email et mot de passe
             </h3>
 
@@ -130,7 +117,7 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
               <input
                 type="email"
                 placeholder="Nouvel email"
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-black transition"
+                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                 {...register("mail")}
               />
             </div>
@@ -144,7 +131,7 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
                 type="password"
                 // placeholder explique que c'est optionnel
                 placeholder="Laisser vide pour ne pas changer"
-                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-black transition"
+                className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                 {...register("password")}
               />
               <p className="text-xs text-gray-400">
@@ -153,27 +140,17 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
             </div>
           </div>
 
-        </div>
+        </ModalBody>
 
         {/* Pied de page */}
-        <div className="flex gap-3 px-6 py-4 border-t border-gray-100">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition"
-          >
+        <ModalFooter>
+          <Button variant="secondary" fullWidth onClick={onClose} disabled={isSubmitting}>
             Annuler
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit(onSubmit)}
-            disabled={isSubmitting}
-            className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-sm font-medium hover:bg-green-700 transition disabled:opacity-50"
-          >
+          </Button>
+          <Button fullWidth onClick={handleSubmit(onSubmit)} loading={isSubmitting}>
             {isSubmitting ? "Enregistrement…" : "Enregistrer"}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </ModalFooter>
+    </Modal>
   );
 }

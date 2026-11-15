@@ -10,7 +10,7 @@ import { AddressService } from '../address/address.service';
 import { DomainService } from '../domain/domain.service';
 import { organization, user_role } from 'prisma/generated/prisma/client';
 import { UserService } from '../user/user.service';
-import { ClubResponse } from './interfaces/clubResponse';
+import { AdminClubSummary, ClubResponse } from './interfaces/clubResponse';
 
 @Injectable()
 export class ClubService {
@@ -79,8 +79,21 @@ export class ClubService {
     return club;
   }
   //tout les clubs
-  async findAll(): Promise<organization[]> {
-    return this.prismaService.organization.findMany();
+  // Liste d'administration (route réservée aux admins) : uniquement les champs
+  // utiles à la supervision, sans description ni données personnelles du profil.
+  async findAll(): Promise<AdminClubSummary[]> {
+    return this.prismaService.organization.findMany({
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        is_public: true,
+        created_at: true,
+        address: { select: { city: true, postal_code: true } },
+        user: { select: { id: true, mail: true } },
+        _count: { select: { event: true } },
+      },
+    });
   }
 
   //tout les clubs d'un utilisateur

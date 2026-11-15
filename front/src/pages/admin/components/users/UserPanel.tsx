@@ -1,31 +1,23 @@
-import { X, Mail, Phone, MapPin, Building2, CalendarDays } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { X, Mail, Phone, MapPin, Building2, CalendarDays, Pencil, Trash2, UserRound } from "lucide-react";
 import {
   useGetUserDetails,
   useUpdateUserRole,
-  useDeleteUser,           // ← on utilise le hook au lieu de ProfileApi.deleteUser
+  useDeleteUser,
 } from "../../../../services/hooks/use-user.service";
-import { useState } from "react";
 import EditUserModal from "./Editusermodal";
 import DeleteModal from "../../../../components/DeleteModal";
-import { usePagination } from "../../../../services/hooks/use-pagination"; // ← nouveau hook
-import PaginationButtons from "../shared/Paginationbuttons";                        // ← nouveau composant
+import { usePagination } from "../../../../services/hooks/use-pagination";
+import PaginationButtons from "../shared/Paginationbuttons";
+import Badge from "../../../../components/ui/Badge";
+import Button from "../../../../components/ui/Button";
+import LoadingState from "../../../../components/ui/LoadingState";
+import FilterChips from "../../../../components/ui/FilterChips";
+import { ROLE_LABELS, ROLE_TONES, ROLES } from "../../../../config/roles";
 
-// Styles et labels pour les badges de rôle
-const ROLE_STYLES = {
-  admin: "bg-red-100 text-red-700",
-  organisator: "bg-blue-100 text-blue-700",
-  volunteer: "bg-green-100 text-green-700",
-};
-
-const ROLE_LABELS = {
-  admin: "Admin",
-  organisator: "Organisateur",
-  volunteer: "Bénévole",
-};
+type ItemFilter = "events" | "feedbacks" | "organisations";
 
 // Onglets disponibles selon le rôle de l'utilisateur
-// Un bénévole a des événements et des feedbacks
-// Un organisateur a des événements et des associations
 const ROLE_FILTERS: Record<string, ItemFilter[]> = {
   volunteer: ["events", "feedbacks"],
   organisator: ["events", "organisations"],
@@ -35,10 +27,13 @@ const ITEM_LABELS: Record<ItemFilter, string> = {
   events: "Événements",
   feedbacks: "Feedbacks",
   organisations: "Associations",
-  tasks: "Tâches",
 };
 
-type ItemFilter = "events" | "feedbacks" | "organisations" | "tasks";
+const formatDate = (iso: string) => new Date(iso).toLocaleDateString("fr-FR");
+
+const SubTitle = ({ children }: { children: React.ReactNode }) => (
+  <h3 className="text-xs font-semibold text-ink-subtle uppercase tracking-wide mb-3">{children}</h3>
+);
 
 interface UserPanelProps {
   userId: number | null; // null = panneau fermé
@@ -48,12 +43,14 @@ interface UserPanelProps {
 
 const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
   const { data: user, isLoading, refetch } = useGetUserDetails(userId);
-  const { mutate: updateRole } = useUpdateUserRole();
-  const { mutate: deleteUser } = useDeleteUser(); // ← hook au lieu de ProfileApi
+  const { mutate: updateRole, isPending: isUpdatingRole } = useUpdateUserRole();
+  const { mutate: deleteUser, isPending: isDeleting } = useDeleteUser();
+  const titleId = useId();
 
   const [itemFilter, setItemFilter] = useState<ItemFilter>("events");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const isOpen = userId !== null;
 
   // Quand on change d'utilisateur, on remet les onglets à zéro
   const [prevUserId, setPrevUserId] = useState(userId);
@@ -62,14 +59,26 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
     setItemFilter("events");
   }
 
-  // ─── Pagination pour chaque onglet via le hook usePagination ─────────────
-  // Avant : 3 blocs useState + slice copiés-collés. Maintenant : 3 appels au hook.
+  // Échap ferme le panneau (sauf si une modale est ouverte par-dessus)
+  useEffect(() => {
+    if (!isOpen || isEditModalOpen || isDeleteModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isEditModalOpen, isDeleteModalOpen, onClose]);
+
+  // Événements créés par un organisateur : à plat, toutes associations confondues
+  const createdEvents = (user?.organization ?? []).flatMap((org) =>
+    org.event.map((event) => ({ ...event, organizationName: org.name })),
+  );
 
   const eventsPagination = usePagination(user?.task_assign ?? [], 5);
+  const createdEventsPagination = usePagination(createdEvents, 5);
   const feedbacksPagination = usePagination(user?.feedback_organization ?? [], 5);
   const orgsPagination = usePagination(user?.organization ?? [], 5);
 
-  // ─── Suppression via hook (plus de ProfileApi.deleteUser) ────────────────
   const handleDelete = () => {
     if (!user) return;
     deleteUser(user.id, {
@@ -80,182 +89,151 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
     });
   };
 
+  const profil = user?.profil?.[0];
+
   return (
     <>
       {/* Fond semi-transparent derrière le panneau */}
-      {userId && (
-        <div className="fixed inset-0 bg-black/20 z-40" onClick={onClose} />
-      )}
+      {isOpen && <div className="fixed inset-0 bg-black/20 z-40" onClick={onClose} aria-hidden="true" />}
 
-      {/* Panneau latéral — slide depuis la droite */}
-      <div
-        className={`
-          fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl z-50
-          transform transition-transform duration-300 ease-in-out overflow-y-auto
-          ${userId ? "translate-x-0" : "translate-x-full"}
-        `}
+      {/* Panneau latéral — glisse depuis la droite */}
+      <aside
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby={titleId}
+        inert={!isOpen}
+        className={`fixed top-0 right-0 h-full w-full max-w-md bg-surface shadow-2xl z-50 border-l border-line
+          transform transition-transform duration-300 ease-in-out overflow-y-auto ds-motion
+          ${isOpen ? "translate-x-0" : "translate-x-full"}`}
       >
-        {/* En-tête du panneau */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 sticky top-0 bg-white">
-          <h2 className="text-base font-semibold text-gray-900">
-            Détail utilisateur
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line sticky top-0 bg-surface z-10">
+          <h2 id={titleId} className="text-base font-semibold text-ink">
+            Détail de l'utilisateur
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-gray-400 hover:text-gray-700 rounded hover:bg-gray-100 transition"
+            aria-label="Fermer le détail"
+            className="p-1.5 rounded-lg text-ink-subtle hover:text-ink hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Contenu */}
         <div className="p-5 space-y-6">
-          {isLoading && (
-            <div className="text-sm text-gray-400 text-center py-8">
-              Chargement…
-            </div>
-          )}
+          {isLoading && <LoadingState className="py-10" />}
 
           {user && (
             <>
-              {/* ── Section identité ─────────────────────────────────── */}
+              {/* ── Identité ── */}
               <section>
                 <div className="flex items-center gap-4 mb-4">
-                  <img
-                    src={
-                      user.profil?.[0]?.profil_picture ??
-                      "https://static.vecteezy.com/ti/vecteur-libre/p1/2583163-don-charity-volunteer-help-social-avatar-heart-in-thest-silhouette-style-icon-gratuit-vectoriel.jpg"
-                    }
-                    className="w-14 h-14 rounded-full object-cover border"
-                    alt="Photo de profil"
-                  />
-                  <div>
-                    <p className="font-semibold text-gray-900">
-                      {user.profil?.[0]?.first_name} {user.profil?.[0]?.last_name}
+                  {profil?.profil_picture ? (
+                    <img src={profil.profil_picture} className="w-14 h-14 rounded-full object-cover" alt="" />
+                  ) : (
+                    <span className="w-14 h-14 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
+                      <UserRound className="w-7 h-7" />
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink truncate">
+                      {profil ? `${profil.first_name} ${profil.last_name}` : "Sans profil"}
                     </p>
-                    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${ROLE_STYLES[user.role]}`}>
-                      {ROLE_LABELS[user.role]}
-                    </span>
+                    <Badge tone={ROLE_TONES[user.role]}>{ROLE_LABELS[user.role]}</Badge>
                   </div>
                 </div>
 
-                {/* Infos de contact */}
-                <div className="space-y-2 text-sm text-gray-600">
-                  <div className="flex items-center gap-2">
-                    <Mail className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span>{user.mail}</span>
-                  </div>
-                  {user.profil?.[0]?.phone_number && (
-                    <div className="flex items-center gap-2">
-                      <Phone className="w-4 h-4 text-gray-400 shrink-0" />
-                      <span>{user.profil[0].phone_number}</span>
-                    </div>
+                <ul className="space-y-2 text-sm text-ink-muted">
+                  <li className="flex items-center gap-2 min-w-0">
+                    <Mail className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                    <span className="truncate">{user.mail}</span>
+                  </li>
+                  {profil?.phone_number && (
+                    <li className="flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                      <span>{profil.phone_number}</span>
+                    </li>
                   )}
-                  {user.profil?.[0]?.address?.city && (
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-gray-400 shrink-0" />
+                  {profil?.address?.city && (
+                    <li className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
                       <span>
-                        {user.profil[0].address?.city}
-                        {user.profil[0].address?.postal_code &&
-                          ` (${user.profil[0].address.postal_code})`}
+                        {profil.address.city}
+                        {profil.address.postal_code && ` (${profil.address.postal_code})`}
                       </span>
-                    </div>
+                    </li>
                   )}
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="w-4 h-4 text-gray-400 shrink-0" />
-                    <span>
-                      Inscrit le{" "}
-                      {new Date(user.created_at).toLocaleDateString("fr-FR")}
-                    </span>
-                  </div>
-                </div>
+                  <li className="flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                    <span>Inscrit le {formatDate(user.created_at)}</span>
+                  </li>
+                </ul>
 
-                {/* Boutons d'action */}
                 <div className="flex gap-2 mt-4">
-                  <button
-                    className="bg-green-500 text-white px-4 py-2 rounded-lg text-sm"
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Pencil className="w-3.5 h-3.5" aria-hidden="true" />}
                     onClick={() => setIsEditModalOpen(true)}
                   >
-                    Éditer
-                  </button>
-                  <button
-                    className="bg-red-500 text-white px-4 py-2 rounded-lg text-sm"
+                    Modifier
+                  </Button>
+                  <Button
+                    variant="danger-soft"
+                    size="sm"
+                    icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
                     onClick={() => setIsDeleteModalOpen(true)}
                   >
                     Supprimer
-                  </button>
+                  </Button>
                 </div>
               </section>
 
-              <hr className="border-gray-100" />
+              <hr className="border-line" />
 
-              {/* ── Section changement de rôle ───────────────────────── */}
+              {/* ── Rôle ── */}
               <section>
-                <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-                  Rôle
-                </h3>
-                <div className="flex gap-2">
-                  {(["volunteer", "organisator", "admin"] as const).map((role) => (
-                    <button
-                      key={role}
-                      onClick={() => updateRole({ id: user.id, role })}
-                      className={`
-                        flex-1 py-2 rounded-lg text-xs font-medium border transition
-                        ${
-                          user.role === role
-                            ? `${ROLE_STYLES[role]} border-transparent`
-                            : "bg-white text-gray-500 border-gray-200 hover:border-gray-400"
-                        }
-                      `}
-                    >
-                      {ROLE_LABELS[role]}
-                    </button>
-                  ))}
-                </div>
+                <SubTitle>Rôle</SubTitle>
+                <FilterChips
+                  label="Rôle du compte"
+                  value={user.role}
+                  onChange={(role) => {
+                    if (role !== user.role && !isUpdatingRole) updateRole({ id: user.id, role });
+                  }}
+                  options={ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
+                />
               </section>
 
-              <hr className="border-gray-100" />
+              <hr className="border-line" />
 
-              {/* ── Sélecteur d'onglet (selon le rôle) ──────────────── */}
-              <div className="flex gap-2">
-                {(ROLE_FILTERS[user.role] ?? []).map((filter) => (
-                  <button
-                    key={filter}
-                    onClick={() => setItemFilter(filter)}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
-                      itemFilter === filter
-                        ? "bg-green-600 text-white"
-                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
-                    }`}
-                  >
-                    {ITEM_LABELS[filter]}
-                  </button>
-                ))}
-              </div>
+              {/* ── Activité ── */}
+              {(ROLE_FILTERS[user.role] ?? []).length > 0 && (
+                <FilterChips
+                  label="Type d'activité"
+                  value={itemFilter}
+                  onChange={setItemFilter}
+                  options={(ROLE_FILTERS[user.role] ?? []).map((filter) => ({
+                    value: filter,
+                    label: ITEM_LABELS[filter],
+                  }))}
+                />
+              )}
 
-              {/* ── Onglet : Événements ──────────────────────────────── */}
               {itemFilter === "events" && (
                 <section>
-                  {/* Événements participés (bénévole) */}
                   {user.task_assign?.length > 0 && (
                     <>
-                      <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-                        Événements participés ({user.task_assign.length})
-                      </h3>
+                      <SubTitle>Événements participés ({user.task_assign.length})</SubTitle>
                       <ul className="space-y-2">
                         {eventsPagination.paginatedItems.map((assign, index) => (
-                          <li key={index} className="bg-gray-50 rounded-lg px-3 py-2">
-                            <p className="text-sm font-medium text-gray-800">
-                              {assign.task.event.name}
-                            </p>
-                            <p className="text-xs text-gray-400">
-                              Tâche : {assign.task.name} ·{" "}
-                              {new Date(assign.task.event.start).toLocaleDateString("fr-FR")}
+                          <li key={index} className="bg-surface-muted rounded-xl px-3 py-2">
+                            <p className="text-sm font-medium text-ink">{assign.task.event.name}</p>
+                            <p className="text-xs text-ink-subtle">
+                              Tâche : {assign.task.name} · {formatDate(assign.task.event.start)}
                             </p>
                           </li>
                         ))}
                       </ul>
-                      {/* PaginationButtons remplace le bloc Array.from répété */}
                       <PaginationButtons
                         page={eventsPagination.page}
                         totalPages={eventsPagination.totalPages}
@@ -264,24 +242,48 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                     </>
                   )}
 
-                  {/* Événements créés (organisateur) */}
-                  {user.organization?.length > 0 && (
+                  {createdEvents.length > 0 && (
                     <>
-                      <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3 mt-4">
-                        Événements créés ({user.organization.length})
-                      </h3>
+                      <SubTitle>Événements créés ({createdEvents.length})</SubTitle>
                       <ul className="space-y-2">
-                        {orgsPagination.paginatedItems.map((org, index) => (
-                          <li key={index} className="bg-gray-50 rounded-lg px-3 py-2">
-                            <div className="flex justify-between">
-                              <p className="text-sm font-medium text-gray-800">
-                                {org.event[0]?.name}{" "}
-                                <span className="text-xs text-gray-400">{org.name}</span>
-                              </p>
-                              <p className="text-xs text-gray-400">
-                                {org._count?.event} tâche{org._count?.event > 1 ? "s" : ""}
-                              </p>
-                            </div>
+                        {createdEventsPagination.paginatedItems.map((event) => (
+                          <li key={event.id} className="bg-surface-muted rounded-xl px-3 py-2">
+                            <p className="text-sm font-medium text-ink">{event.name}</p>
+                            <p className="text-xs text-ink-subtle">
+                              {event.organizationName} · {formatDate(event.start)}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                      <PaginationButtons
+                        page={createdEventsPagination.page}
+                        totalPages={createdEventsPagination.totalPages}
+                        onPageChange={createdEventsPagination.setPage}
+                      />
+                    </>
+                  )}
+
+                  {!user.task_assign?.length && createdEvents.length === 0 && (
+                    <p className="text-sm text-ink-subtle text-center py-4">Aucune activité enregistrée</p>
+                  )}
+                </section>
+              )}
+
+              {itemFilter === "organisations" && (
+                <section>
+                  <SubTitle>Associations ({user.organization?.length ?? 0})</SubTitle>
+                  {user.organization?.length ? (
+                    <>
+                      <ul className="space-y-2">
+                        {orgsPagination.paginatedItems.map((org) => (
+                          <li key={org.id} className="flex items-center justify-between gap-2 bg-surface-muted rounded-xl px-3 py-2">
+                            <span className="flex items-center gap-2 min-w-0">
+                              <Building2 className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                              <span className="text-sm text-ink truncate">{org.name}</span>
+                            </span>
+                            <span className="text-xs text-ink-subtle shrink-0">
+                              {org._count.event} événement{org._count.event > 1 ? "s" : ""}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -291,85 +293,46 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                         onPageChange={orgsPagination.setPage}
                       />
                     </>
-                  )}
-
-                  {/* Aucune activité */}
-                  {!user.task_assign?.length && !user.organization?.length && (
-                    <p className="text-sm text-gray-400 text-center py-4">
-                      Aucune activité enregistrée
-                    </p>
+                  ) : (
+                    <p className="text-sm text-ink-subtle text-center py-4">Aucune association</p>
                   )}
                 </section>
               )}
 
-              {/* ── Onglet : Associations (organisateur) ─────────────── */}
-              {itemFilter === "organisations" && user.organization?.length > 0 && (
+              {itemFilter === "feedbacks" && (
                 <section>
-                  <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-                    Associations créées ({user.organization.length})
-                  </h3>
-                  <ul className="space-y-2">
-                    {orgsPagination.paginatedItems.map((org) => (
-                      <li
-                        key={org.id}
-                        className="flex items-center justify-between bg-gray-50 rounded-lg px-3 py-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Building2 className="w-4 h-4 text-gray-400" />
-                          <span className="text-sm text-gray-800">{org.name}</span>
-                        </div>
-                        <span className="text-xs text-gray-400">
-                          {org._count.event} événement{org._count.event > 1 ? "s" : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <PaginationButtons
-                    page={orgsPagination.page}
-                    totalPages={orgsPagination.totalPages}
-                    onPageChange={orgsPagination.setPage}
-                  />
-                </section>
-              )}
-
-              {/* ── Onglet : Feedbacks (bénévole) ────────────────────── */}
-              {itemFilter === "feedbacks" && user.feedback_organization?.length > 0 && (
-                <section>
-                  <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
-                    Feedbacks reçus ({user.feedback_organization.length})
-                  </h3>
-                  <ul className="space-y-2">
-                    {feedbacksPagination.paginatedItems.map((fb, index) => (
-                      <li key={index} className="bg-gray-50 rounded-lg px-3 py-2">
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm text-gray-800">{fb.task.name}</p>
-                          <span
-                            className={`text-xs font-medium ${
-                              fb.recommendation ? "text-green-600" : "text-gray-400"
-                            }`}
-                          >
-                            {fb.recommendation ? "★ Recommandé" : "Non recommandé"}
-                          </span>
-                        </div>
-                        {fb.description && (
-                          <p className="text-xs text-gray-500 mt-1">{fb.description}</p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <PaginationButtons
-                    page={feedbacksPagination.page}
-                    totalPages={feedbacksPagination.totalPages}
-                    onPageChange={feedbacksPagination.setPage}
-                  />
+                  <SubTitle>Feedbacks reçus ({user.feedback_organization?.length ?? 0})</SubTitle>
+                  {user.feedback_organization?.length ? (
+                    <>
+                      <ul className="space-y-2">
+                        {feedbacksPagination.paginatedItems.map((fb, index) => (
+                          <li key={index} className="bg-surface-muted rounded-xl px-3 py-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm text-ink">{fb.task.name}</p>
+                              <Badge tone={fb.recommendation ? "brand" : "neutral"}>
+                                {fb.recommendation ? "★ Recommandé" : "Non recommandé"}
+                              </Badge>
+                            </div>
+                            {fb.description && <p className="text-xs text-ink-muted mt-1">{fb.description}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                      <PaginationButtons
+                        page={feedbacksPagination.page}
+                        totalPages={feedbacksPagination.totalPages}
+                        onPageChange={feedbacksPagination.setPage}
+                      />
+                    </>
+                  ) : (
+                    <p className="text-sm text-ink-subtle text-center py-4">Aucun feedback</p>
+                  )}
                 </section>
               )}
             </>
           )}
         </div>
-      </div>
+      </aside>
 
-      {/* ── Modales ──────────────────────────────────────────────────────── */}
       {isEditModalOpen && user && (
         <EditUserModal
           user={user}
@@ -381,15 +344,14 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
         />
       )}
 
-      {isDeleteModalOpen && (
-        <DeleteModal
-          isOpen={isDeleteModalOpen}
-          title="Supprimer le compte"
-          message="Êtes-vous sûr ? Cette action est irréversible et supprimera toutes ses données."
-          onConfirm={handleDelete}
-          onCancel={() => setIsDeleteModalOpen(false)}
-        />
-      )}
+      <DeleteModal
+        isOpen={isDeleteModalOpen}
+        title="Supprimer le compte"
+        message="Êtes-vous sûr ? Cette action est irréversible et supprimera toutes ses données."
+        loading={isDeleting}
+        onConfirm={handleDelete}
+        onCancel={() => setIsDeleteModalOpen(false)}
+      />
     </>
   );
 };

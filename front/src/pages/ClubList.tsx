@@ -1,19 +1,19 @@
-import { Plus } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
 import { useState } from "react";
 import { Navigate, useParams } from "react-router";
 import ClubCard from "../components/ClubCard";
 import DeleteModal from "../components/DeleteModal";
-import EmptyState from "../components/EmptyState";
+import PageHeader from "../components/Header";
+import UiEmptyState from "../components/ui/EmptyState";
+import LoadingState from "../components/ui/LoadingState";
+import { buttonClasses } from "../components/ui/button.styles";
 import {
   useClubByOrganisatorId,
   useDeleteClub,
 } from "../services/hooks/use-club.service";
 import { useAuthStore } from "../store/auth.store";
-import PageHeader from "../components/Header";
 
 const ClubList = () => {
-  // const { clubs, deleteClub } = useClubs();
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [clubToDelete, setClubToDelete] = useState<number | null>(null);
   // Récupère l'ID de l'organisateur depuis les paramètres de la route
   const { organisatorId } = useParams();
@@ -21,62 +21,35 @@ const ClubList = () => {
   const { data: clubList, isLoading } = useClubByOrganisatorId(
     Number(organisatorId),
   );
-  // Fonction pour supprimer un club
-  const { mutate: deleteClub } = useDeleteClub();
+  // Suppression d'un club (isPending : affiche le spinner dans la confirmation)
+  const { mutate: deleteClub, isPending: isDeleting } = useDeleteClub();
 
   // on vérifie si l'utilisateur est connecté
   const user = useAuthStore((state) => state.user);
 
-  if (isLoading) {
-    return <div>Chargement...</div>;
-  }
   // on le redirige vers la page de sa liste de clubs
-  if (!clubList && user) {
+  if (!isLoading && !clubList && user) {
     return <Navigate to={`/club/list/${user.id}`} />;
   }
 
-  const handleDeleteClick = (clubId: number) => {
-    setClubToDelete(clubId);
-    setShowDeleteModal(true);
-  };
-
   const confirmDelete = () => {
-    if (clubToDelete !== null) {
-      deleteClub(clubToDelete);
-      setShowDeleteModal(false);
-      setClubToDelete(null);
-    }
+    if (clubToDelete === null) return;
+    // La modale reste ouverte (spinner) jusqu'à la réponse de l'API
+    deleteClub(clubToDelete, {
+      onSuccess: () => setClubToDelete(null),
+    });
   };
 
-  const cancelDelete = () => {
-    setShowDeleteModal(false);
-    setClubToDelete(null);
-  };
+  const count = clubList?.length ?? 0;
+  const subtitle = isLoading
+    ? "Gérez vos associations et créez-en de nouvelles"
+    : `${count} association${count > 1 ? "s" : ""} · Gérez vos associations et créez-en de nouvelles`;
 
   return (
-    <div className="bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
-      {/* Header */}
-      {/* <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-        <BackButton fallbackTo="/" label="Retour au profil" />
-        <div>
-          <h1 className="text-3xl md:text-4xl font-bold text-black">
-            Mes associations
-          </h1>
-          <p className="text-gray-600 mt-2">
-            Gérez vos associations et créez-en de nouvelles
-          </p>
-        </div>
-        <Link
-          to="/Club/create"
-          className="flex items-center gap-2 bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition font-medium shadow-md"
-        >
-          <Plus className="w-5 h-5" />
-          Créer une association
-        </Link>
-      </div> */}
+    <div className="min-h-full">
       <PageHeader
         title="Mes associations"
-        subtitle="Gérez vos associations et créez-en de nouvelles"
+        subtitle={subtitle}
         maxWidth="max-w-7xl"
         backButton={{
           fallbackTo: "/",
@@ -84,39 +57,53 @@ const ClubList = () => {
         }}
         action={{
           label: "Créer une association",
-          to: "/Club/create",
-          className: "flex items-center justify-center gap-2 bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition font-medium shadow-md",
-          icon: <Plus className="w-5 h-5" />,
+          to: "/club/create",
+          className: buttonClasses({
+            variant: "primary",
+            size: "lg",
+            className: "mt-3 sm:mt-0 shadow-card",
+          }),
+          icon: <Plus className="w-5 h-5" aria-hidden="true" />,
         }}
       />
-      <div className="max-w-7xl mx-auto">
-        {/* Content */}
-        {clubList?.length === 0 ? (
-          <EmptyState
-            title="Aucune association"
-            description="Vous n'avez pas encore créé d'association. Commencez dès maintenant !"
-            warningMessage="Pour créer des événements vous devez d'abord créer une association."
-            buttonText="Créer ma première association"
-            buttonLink="/Club/create"
-          />
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 m-2  ">
-            {clubList?.map((club) => (
-              <ClubCard
-                key={club.id}
-                club={club}
-                onDelete={handleDeleteClick}
-              />
-            ))}
-          </div>
-        )}
-      </div>
 
-      {/* Delete Modal */}
+      <section
+        aria-label="Liste de mes associations"
+        className="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8"
+      >
+        {isLoading ? (
+          <LoadingState label="Chargement de vos associations…" />
+        ) : count === 0 ? (
+          <div className="max-w-2xl mx-auto">
+            <UiEmptyState
+              icon={<Building2 className="w-8 h-8" />}
+              title="Aucune association"
+              description="Vous n'avez pas encore créé d'association. Commencez dès maintenant !"
+              hint="Pour créer des événements, vous devez d'abord créer une association."
+              action={{
+                label: "Créer ma première association",
+                to: "/club/create",
+                icon: <Plus className="w-5 h-5" aria-hidden="true" />,
+              }}
+            />
+          </div>
+        ) : (
+          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {clubList?.map((club) => (
+              <li key={club.id}>
+                <ClubCard club={club} onDelete={setClubToDelete} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Confirmation de suppression */}
       <DeleteModal
-        isOpen={showDeleteModal}
+        isOpen={clubToDelete !== null}
+        loading={isDeleting}
         onConfirm={confirmDelete}
-        onCancel={cancelDelete}
+        onCancel={() => setClubToDelete(null)}
       />
     </div>
   );

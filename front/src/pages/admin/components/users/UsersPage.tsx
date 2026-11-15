@@ -1,179 +1,121 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
-import {
-  useGetUsers,
-  useDeleteUser,
-} from "../../../../services/hooks/use-user.service";
+import { ChevronRight, Plus, UserRound } from "lucide-react";
+import { useGetUsers } from "../../../../services/hooks/use-user.service";
 import UserPanel from "./UserPanel";
-import DeleteModal from "../../../../components/DeleteModal";
 import CreateUserModal from "./Createusermodal";
+import SectionHeader from "../../../../components/ui/SectionHeader";
+import SearchField from "../../../../components/ui/SearchField";
+import FilterChips from "../../../../components/ui/FilterChips";
+import Button from "../../../../components/ui/Button";
+import Badge from "../../../../components/ui/Badge";
+import LoadingState from "../../../../components/ui/LoadingState";
+import UiEmptyState from "../../../../components/ui/EmptyState";
+import { ROLE_LABELS, ROLE_TONES, ROLES, type UserRole } from "../../../../config/roles";
 
-// Labels et styles pour les rôles
-const ROLE_STYLES = {
-  admin: "bg-red-100 text-red-700",
-  organisator: "bg-blue-100 text-blue-700",
-  volunteer: "bg-green-100 text-green-700",
-};
-
-const ROLE_LABELS = {
-  admin: "Admin",
-  organisator: "Organisateur",
-  volunteer: "Bénévole",
-};
-
-type RoleFilter = "all" | "volunteer" | "organisator" | "admin";
+type RoleFilter = "all" | UserRole;
 
 const UsersPage = () => {
-  const { data: users = [], isLoading, refetch: refetchUsers } = useGetUsers();
-  const { mutate: deleteUser } = useDeleteUser();
+  const { data: users = [], isLoading, isError, refetch: refetchUsers } = useGetUsers();
   // Quel user est sélectionné pour le panneau (null = fermé)
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
-  const [userToDelete, setUserToDelete] = useState<number | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   // Filtre par recherche ET par rôle
+  const query = search.trim().toLowerCase();
   const filtered = users.filter((user) => {
-    const profil = user.profil;
-    const fullName =
-      `${profil?.[0]?.first_name ?? ""} ${profil?.[0]?.last_name ?? ""}`.toLowerCase();
-    const matchSearch =
-      fullName.includes(search.toLowerCase()) ||
-      user.mail.toLowerCase().includes(search.toLowerCase());
-
+    const profil = user.profil?.[0];
+    const fullName = `${profil?.first_name ?? ""} ${profil?.last_name ?? ""}`.toLowerCase();
+    const matchSearch = !query || fullName.includes(query) || user.mail.toLowerCase().includes(query);
     const matchRole = roleFilter === "all" || user.role === roleFilter;
-
     return matchSearch && matchRole;
   });
 
-  const confirmDelete = () => {
-    if (!userToDelete) return;
-    deleteUser(userToDelete, {
-      onSuccess: () => {
-        setUserToDelete(null);
-        // Ferme le panneau si on supprime le user affiché
-        if (selectedUserId === userToDelete) setSelectedUserId(null);
-      },
-    });
-  };
-
   return (
-    // "pr-0 md:pr-[420px]" : sur desktop, laisse de la place pour le panneau
-    <div
-      className={`transition-all duration-300 ${selectedUserId ? "md:pr-[420px]" : ""}`}
-    >
-      {/* En-tête */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-xl font-bold text-gray-900">Utilisateurs</h2>
-          <p className="text-sm text-gray-500 mt-0.5">
-            {users.length} utilisateur{users.length > 1 ? "s" : ""} au total
-          </p>
-        </div>
-        <button
-          onClick={() => setIsCreateModalOpen(true)}
-          className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700 transition"
-        >
-          + Créer un compte
-        </button>
-      </div>
+    // Sur desktop, laisse de la place pour le panneau latéral ouvert
+    <div className={`transition-[padding] duration-300 ${selectedUserId ? "md:pr-[420px]" : ""}`}>
+      <SectionHeader
+        title="Utilisateurs"
+        description={`${users.length} utilisateur${users.length > 1 ? "s" : ""} au total`}
+        actions={
+          <Button icon={<Plus className="w-4 h-4" aria-hidden="true" />} onClick={() => setIsCreateModalOpen(true)}>
+            Créer un compte
+          </Button>
+        }
+      />
 
-      {/* Recherche */}
-      <div className="relative mb-4">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Rechercher par nom ou email…"
+      <div className="flex flex-col gap-3 mb-5">
+        <SearchField
+          label="Rechercher un utilisateur"
+          placeholder="Rechercher par nom ou e-mail…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full border border-gray-200 rounded-lg pl-9 pr-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-green-500"
+          onChange={setSearch}
+        />
+        <FilterChips
+          label="Filtrer par rôle"
+          value={roleFilter}
+          onChange={setRoleFilter}
+          options={[
+            { value: "all", label: "Tous", count: users.length },
+            ...ROLES.map((role) => ({
+              value: role,
+              label: ROLE_LABELS[role],
+              count: users.filter((u) => u.role === role).length,
+            })),
+          ]}
         />
       </div>
 
-      {/* Filtre par rôle */}
-      <div className="flex gap-2 mb-4">
-        {(["all", "volunteer", "organisator", "admin"] as RoleFilter[]).map(
-          (role) => (
-            <button
-              key={role}
-              onClick={() => setRoleFilter(role)}
-              className={`
-              px-3 py-1.5 rounded-lg text-xs font-medium border transition
-              ${
-                roleFilter === role
-                  ? "bg-gray-900 text-white border-gray-900"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-gray-400"
-              }
-            `}
-            >
-              {role === "all" ? "Tous" : ROLE_LABELS[role]}
-              {/* Compteur par rôle */}
-              <span className="ml-1.5 opacity-60">
-                {role === "all"
-                  ? users.length
-                  : users.filter((u) => u.role === role).length}
-              </span>
-            </button>
-          ),
-        )}
-      </div>
-
-      {/* Liste */}
       {isLoading ? (
-        <div className="text-sm text-gray-400 text-center py-8">
-          Chargement…
-        </div>
+        <LoadingState label="Chargement des utilisateurs…" />
+      ) : isError ? (
+        <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+          Impossible de charger les utilisateurs.
+        </p>
       ) : filtered.length === 0 ? (
-        <div className="text-sm text-gray-400 py-8 text-center border border-dashed border-gray-200 rounded-lg">
-          Aucun utilisateur trouvé
-        </div>
+        <UiEmptyState
+          icon={<UserRound className="w-8 h-8" />}
+          title="Aucun utilisateur trouvé"
+          description="Modifiez la recherche ou le filtre de rôle."
+        />
       ) : (
         <ul className="space-y-2">
           {filtered.map((user) => {
-            const profil = user.profil;
-            const profilData = profil?.[0];
+            const profilData = user.profil?.[0];
             const isSelected = selectedUserId === user.id;
+            const name = profilData ? `${profilData.first_name} ${profilData.last_name}` : "Sans profil";
 
             return (
-              <li
-                key={user.id}
-                // Clic sur la ligne → ouvre le panneau
-                onClick={() => setSelectedUserId(isSelected ? null : user.id)}
-                className={`
-                  flex items-center gap-3 px-4 py-3 rounded-lg border cursor-pointer transition
-                  ${
+              <li key={user.id}>
+                {/* Ligne cliquable → ouvre le panneau de détail */}
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={`${name}, ${ROLE_LABELS[user.role]} — afficher le détail`}
+                  onClick={() => setSelectedUserId(isSelected ? null : user.id)}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl border text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                     isSelected
-                      ? "bg-green-50 border-green-300"
-                      : "bg-white border-gray-100 hover:border-gray-300"
-                  }
-                `}
-              >
-                {/* Avatar */}
-                <img
-                  src={
-                    profilData?.profil_picture ??
-                    "https://static.vecteezy.com/ti/vecteur-libre/p1/2583163-don-charity-volunteer-help-social-avatar-heart-in-thest-silhouette-style-icon-gratuit-vectoriel.jpg"
-                  }
-                  className="w-9 h-9 rounded-full object-cover border shrink-0"
-                />
-
-                {/* Nom + email */}
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">
-                    {profilData
-                      ? `${profilData.first_name} ${profilData.last_name}`
-                      : "Sans profil"}
-                  </p>
-                  <p className="text-xs text-gray-400 truncate">{user.mail}</p>
-                </div>
-
-                {/* Badge rôle */}
-                <span
-                  className={`text-xs font-medium px-2 py-0.5 rounded-full shrink-0 ${ROLE_STYLES[user.role]}`}
+                      ? "bg-brand-50 border-brand-200"
+                      : "bg-surface border-line hover:border-line-strong hover:shadow-card"
+                  }`}
                 >
-                  {ROLE_LABELS[user.role]}
-                </span>
+                  {profilData?.profil_picture ? (
+                    <img src={profilData.profil_picture} alt="" className="w-10 h-10 rounded-full object-cover shrink-0" />
+                  ) : (
+                    <span className="w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0" aria-hidden="true">
+                      <UserRound className="w-5 h-5" />
+                    </span>
+                  )}
+
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-medium text-ink truncate">{name}</span>
+                    <span className="block text-xs text-ink-subtle truncate">{user.mail}</span>
+                  </span>
+
+                  <Badge tone={ROLE_TONES[user.role]}>{ROLE_LABELS[user.role]}</Badge>
+                  <ChevronRight className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+                </button>
               </li>
             );
           })}
@@ -185,20 +127,11 @@ const UsersPage = () => {
         userId={selectedUserId}
         onClose={() => setSelectedUserId(null)}
         onDelete={() => {
-          // TODO: Implémenter la logique de suppression
           setSelectedUserId(null);
           refetchUsers();
         }}
       />
 
-      {/* Modale de suppression */}
-      <DeleteModal
-        isOpen={!!userToDelete}
-        title="Supprimer l'utilisateur"
-        message="Êtes-vous sûr ? Cette action est irréversible et supprimera toutes ses données."
-        onConfirm={confirmDelete}
-        onCancel={() => setUserToDelete(null)}
-      />
       {isCreateModalOpen && (
         <CreateUserModal
           onClose={() => setIsCreateModalOpen(false)}
