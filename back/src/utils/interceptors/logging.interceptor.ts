@@ -82,6 +82,8 @@ export class LoggingInterceptor implements NestInterceptor {
   }
 
   private log(data: any) {
+    // Émission vers ms-logs (NATS) uniquement si explicitement activée
+    if (process.env.NATS_LOGS_ENABLED !== 'true') return;
     this.natsService.emit('log.created', {
       timestamp: new Date(),
       ...data,
