@@ -55,7 +55,7 @@ export function usePatchEvent(id: number) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload:any) => EventApi.patchEvent(payload, id),
+    mutationFn: (payload: unknown) => EventApi.patchEvent(payload, id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["events"] });
       queryClient.invalidateQueries({ queryKey: ["event", id] });

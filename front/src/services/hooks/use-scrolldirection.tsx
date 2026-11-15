@@ -46,7 +46,8 @@ const useScrollDirection = () => {
     return () => el.removeEventListener("scroll", handleScroll);
 
 
-  }, [lastScrollY, mainRef, mainRef?.current]); // On écoute les changements de lastScrollY, mainRef et mainRef?.current, ce qui permet de détecter les changements de scroll
+  // mainRef est enregistré par AppLayout après le montage : <main> est alors déjà présent dans le DOM.
+  }, [lastScrollY, mainRef]);
 
   return scrollDirection;
 };

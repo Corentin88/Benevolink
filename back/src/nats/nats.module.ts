@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { NatsService } from './nats.service';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 
@@ -17,5 +17,4 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
   providers: [NatsService],
   exports: [NatsService],
 })
-
 export class NatsModule {}

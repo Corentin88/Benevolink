@@ -1,16 +1,26 @@
-import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { CreateFeedbackOrganizationDto } from './dto/create-feedback_organization.dto';
 import { feedback_organization } from 'prisma/generated/prisma/client';
-import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
-import { AuthUser, ResourceAccessService } from 'src/auth/access/resource-access.service';
+import {
+  AuthUser,
+  ResourceAccessService,
+} from 'src/auth/access/resource-access.service';
 
 @Injectable()
 export class FeedbackOrganizationService {
+  constructor(
+    private prismaService: PrismaService,
+    private resourceAccess: ResourceAccessService,
+  ) {}
 
-  constructor(private prismaService: PrismaService, private resourceAccess: ResourceAccessService) { }
-
-  async create(createDto: CreateFeedbackOrganizationDto): Promise<feedback_organization> {
+  async create(
+    createDto: CreateFeedbackOrganizationDto,
+  ): Promise<feedback_organization> {
     return this.prismaService.feedback_organization.create({
       data: {
         recommendation: createDto.recommendation,
@@ -21,7 +31,11 @@ export class FeedbackOrganizationService {
     });
   }
 
-  async createMany(eventId: number, createDtos: CreateFeedbackOrganizationDto[], user: AuthUser): Promise<feedback_organization[]> {
+  async createMany(
+    eventId: number,
+    createDtos: CreateFeedbackOrganizationDto[],
+    user: AuthUser,
+  ): Promise<feedback_organization[]> {
     // S6 : l'utilisateur doit gérer l'association de l'événement
     await this.resourceAccess.assertCanManageEvent(eventId, user);
 
@@ -29,9 +43,13 @@ export class FeedbackOrganizationService {
 
     // Pas deux évaluations du même bénévole pour la même tâche dans un même envoi
     const pairKey = (taskId: number, userId: number) => `${taskId}:${userId}`;
-    const requestedPairs = new Set(createDtos.map((dto) => pairKey(dto.task_id, dto.user_id)));
+    const requestedPairs = new Set(
+      createDtos.map((dto) => pairKey(dto.task_id, dto.user_id)),
+    );
     if (requestedPairs.size !== createDtos.length) {
-      throw new BadRequestException('Évaluations en double pour un même bénévole et une même tâche');
+      throw new BadRequestException(
+        'Évaluations en double pour un même bénévole et une même tâche',
+      );
     }
 
     // Chaque évaluation doit viser un bénévole réellement assigné à une tâche de CET événement
@@ -42,10 +60,16 @@ export class FeedbackOrganizationService {
       },
       select: { task_id: true, user_id: true },
     });
-    const allowedPairs = new Set(assignments.map((a) => pairKey(a.task_id, a.user_id)));
-    const invalid = createDtos.filter((dto) => !allowedPairs.has(pairKey(dto.task_id, dto.user_id)));
+    const allowedPairs = new Set(
+      assignments.map((a) => pairKey(a.task_id, a.user_id)),
+    );
+    const invalid = createDtos.filter(
+      (dto) => !allowedPairs.has(pairKey(dto.task_id, dto.user_id)),
+    );
     if (invalid.length > 0) {
-      throw new ForbiddenException("Évaluation impossible : bénévole non assigné à une tâche de cet événement");
+      throw new ForbiddenException(
+        'Évaluation impossible : bénévole non assigné à une tâche de cet événement',
+      );
     }
 
     // Création atomique : tout ou rien
@@ -71,7 +95,7 @@ export class FeedbackOrganizationService {
   }
 
   // Récupère les notifications pour un organisateur
-  async getNotifications(organizatorId: number, Images?: CreateMediaAssociationDto[]) {
+  async getNotifications(organizatorId: number) {
     const clubs = await this.prismaService.organization.findMany({
       where: { user_id: organizatorId },
       select: { id: true },
@@ -80,7 +104,6 @@ export class FeedbackOrganizationService {
     if (clubs.length === 0) return []; // Si l'organisateur n'a pas de clubs, retourner un tableau vide
 
     const clubIds = clubs.map((club) => club.id); // création d'un tableau d'IDs des clubs de l'organisateur
-
 
     const events = await this.prismaService.event.findMany({
       where: {
@@ -94,7 +117,7 @@ export class FeedbackOrganizationService {
         end: true,
         organization: {
           select: {
-            name: true
+            name: true,
           },
         },
         media_association: {
@@ -122,7 +145,9 @@ export class FeedbackOrganizationService {
         let feedbackDone = 0;
         // On parcourt chaque tâche de l'événement
         for (const task of event.task) {
-          const doneIds = new Set(task.feedback_organization.map((feedback) => feedback.user_id)); // Set sert à éviter les doublons, un feedback par bénévole et par tâche
+          const doneIds = new Set(
+            task.feedback_organization.map((feedback) => feedback.user_id),
+          ); // Set sert à éviter les doublons, un feedback par bénévole et par tâche
 
           // On parcourt chaque assignation de la tâche
           for (const assign of task.task_assign) {
@@ -153,7 +178,6 @@ export class FeedbackOrganizationService {
   async getFeedbackPageData(eventId: number, user: AuthUser) {
     // Contrôle centralisé : 404 si l'événement n'existe pas, 403 si l'association n'est pas gérée par l'utilisateur
     await this.resourceAccess.assertCanManageEvent(eventId, user);
-
 
     const event = await this.prismaService.event.findUnique({
       where: { id: eventId },
@@ -192,9 +216,10 @@ export class FeedbackOrganizationService {
     // Récupération des données des bénévoles pour chaque tâche
     const tasksWithFeedback = await Promise.all(
       event.task.map(async (task) => {
-
         const existingFeedbacks = await this.findAllByTask(task.id);
-        const feedbackUserIds = new Set(existingFeedbacks.map((feedback) => feedback.user_id));
+        const feedbackUserIds = new Set(
+          existingFeedbacks.map((feedback) => feedback.user_id),
+        );
 
         const volunteers = task.task_assign.map((assign) => ({
           id: assign.user.id,
@@ -205,7 +230,7 @@ export class FeedbackOrganizationService {
         }));
 
         return { id: task.id, name: task.name, volunteers };
-      })
+      }),
     );
 
     return {

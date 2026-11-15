@@ -22,11 +22,11 @@ const menuItems = [
 
 const AdminPage = () => {
   const user = useAuthStore((state) => state.user);
+  const [activeSection, setActiveSection] = useState("users");
 
   if (user?.role !== "admin") {
     return <Navigate to={`/404`} />;
   }
-  const [activeSection, setActiveSection] = useState("users");
   const renderContent = () => {
     switch (activeSection) {
       case "domains":

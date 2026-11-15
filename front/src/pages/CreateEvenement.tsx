@@ -42,7 +42,7 @@ const CreateEvenement = () => {
   const createEvent = useCreateEvent();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
-  const Club = useClubByOrganisatorId(user?.id!);
+  const Club = useClubByOrganisatorId(user?.id ?? 0);
   const { data: TablePreset } = useTablePreset();
   const { data: domainList = [] } = useGetDomain();
 
@@ -438,7 +438,7 @@ const CreateEvenement = () => {
                           </div>
                           <div className=" flex">
                             <button
-                              className={` btn btn-xs btn-error self-center ${false ? "hidden" : ""} `}
+                              className=" btn btn-xs btn-error self-center  "
                               type="button"
                               onClick={() => removeTask(index)}
                             >

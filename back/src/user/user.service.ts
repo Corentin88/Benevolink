@@ -1,4 +1,10 @@
-import { ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { AdminUpdateCredentialsDto } from './dto/update-user.dto';
 import { PrismaService } from 'prisma/prisma.service';
@@ -12,15 +18,15 @@ export type SafeUser = Omit<user, 'password' | 'refreshToken'>;
 
 @Injectable()
 export class UserService {
-
   constructor(
     private readonly prismaService: PrismaService,
     private addressService: AddressService,
     @Inject(forwardRef(() => AuthService))
-    private readonly authService: AuthService) { }
+    private readonly authService: AuthService,
+  ) {}
 
   async countByEmail(mail: string): Promise<number> {
-    return this.prismaService.user.count({ where: { mail } })
+    return this.prismaService.user.count({ where: { mail } });
   }
 
   async create(body: CreateUserDto): Promise<SafeUser> {
@@ -61,7 +67,7 @@ export class UserService {
   }
 
   async findByEmailOrThrow(mail: string): Promise<user | null> {
-    return this.prismaService.user.findUnique({ where: { mail } })
+    return this.prismaService.user.findUnique({ where: { mail } });
   }
 
   findAll() {
@@ -76,23 +82,26 @@ export class UserService {
             first_name: true,
             last_name: true,
             profil_picture: true,
-          }
-        }
-      }
+          },
+        },
+      },
     });
   }
 
   async findOne(id: number) {
-    const user = await this.prismaService.user.findUnique({ where: { id } })
-    if (!user) throw new NotFoundException('User not found')
-    return user
+    const user = await this.prismaService.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 
   /** Version expurgée (sans hash du mot de passe ni refresh token) destinée aux réponses API. */
   async findOnePublic(id: number): Promise<SafeUser> {
-    const user = await this.prismaService.user.findUnique({ where: { id }, omit: SAFE_USER_OMIT })
-    if (!user) throw new NotFoundException('User not found')
-    return user
+    const user = await this.prismaService.user.findUnique({
+      where: { id },
+      omit: SAFE_USER_OMIT,
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 
   /** Usage interne (AuthService) : enregistre ou efface le hash du refresh token. */
@@ -101,32 +110,36 @@ export class UserService {
       where: { id },
       data: { refreshToken: hashedToken },
       select: { id: true },
-    })
+    });
   }
 
   /**
    * Modification de l'e-mail et/ou du mot de passe par un admin.
    * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
    */
-  async updateCredentials(id: number, dto: AdminUpdateCredentialsDto): Promise<SafeUser> {
-    const current = await this.findOne(id)
-    const data: { mail?: string; password?: string; refreshToken?: null } = {}
+  async updateCredentials(
+    id: number,
+    dto: AdminUpdateCredentialsDto,
+  ): Promise<SafeUser> {
+    const current = await this.findOne(id);
+    const data: { mail?: string; password?: string; refreshToken?: null } = {};
 
     if (dto.mail !== undefined && dto.mail !== current.mail) {
-      if (await this.countByEmail(dto.mail)) throw new ConflictException('Email already exists')
-      data.mail = dto.mail
+      if (await this.countByEmail(dto.mail))
+        throw new ConflictException('Email already exists');
+      data.mail = dto.mail;
     }
 
     if (dto.password) {
-      data.password = await this.authService.hash(dto.password)
-      data.refreshToken = null
+      data.password = await this.authService.hash(dto.password);
+      data.refreshToken = null;
     }
 
     return this.prismaService.user.update({
       where: { id },
       data,
       omit: SAFE_USER_OMIT,
-    })
+    });
   }
 
   async remove(id: number): Promise<void> {
@@ -139,37 +152,37 @@ export class UserService {
 
     // 1. Feedbacks liés aux tâches de ce user
     await this.prismaService.feedback_organization.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 2. Assignations de tâches
     await this.prismaService.task_assign.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 3. Candidatures de tâches
     await this.prismaService.user_apply_task.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 4. Suivi de tâches
     await this.prismaService.task_tracking.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 5. Compétences du user
     await this.prismaService.user_skill.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 6. Profil (et son adresse sera orpheline mais pas bloquante)
     await this.prismaService.profil.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 7. Enfin, le user lui-même
     await this.prismaService.user.delete({
-      where: { id }
+      where: { id },
     });
   }
   // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
@@ -203,10 +216,10 @@ export class UserService {
                 street: true,
                 city: true,
                 postal_code: true,
-                country: true
-              }
-            }
-          }
+                country: true,
+              },
+            },
+          },
         },
         organization: {
           select: {
@@ -214,8 +227,8 @@ export class UserService {
             name: true,
             _count: {
               select: {
-                event: true
-              }
+                event: true,
+              },
             },
             event: {
               select: {
@@ -223,10 +236,10 @@ export class UserService {
                 name: true,
                 start: true,
                 end: true,
-                status: true
-              }
-            }
-          }
+                status: true,
+              },
+            },
+          },
         },
         task_assign: {
           select: {
@@ -239,30 +252,30 @@ export class UserService {
                     name: true,
                     start: true,
                     end: true,
-                    status: true
-                  }
-                }
-              }
-            }
+                    status: true,
+                  },
+                },
+              },
+            },
           },
           take: 10,
           orderBy: {
-            created_at: 'desc'
-          }
+            created_at: 'desc',
+          },
         },
         feedback_organization: {
           select: {
             recommendation: true,
             description: true,
             created_at: true,
-            task: { select: { name: true } }
+            task: { select: { name: true } },
           },
           take: 10,
-          orderBy: { created_at: 'desc' }
-        }
-      }
-    })
-    if (!user) throw new NotFoundException('User not found')
-    return user
+          orderBy: { created_at: 'desc' },
+        },
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 }

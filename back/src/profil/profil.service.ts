@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { CreateProfilDto } from './dto/create-profil.dto';
 import { UpdateProfilDto } from './dto/update-profil.dto';
 import { PrismaService } from 'prisma/prisma.service';
@@ -7,12 +11,12 @@ import { AddressService } from 'src/address/address.service';
 
 @Injectable()
 export class ProfilService {
-
-  constructor(private prismaService: PrismaService, private addressService: AddressService) { }
-
+  constructor(
+    private prismaService: PrismaService,
+    private addressService: AddressService,
+  ) {}
 
   async create(userId: number, createProfilDto: CreateProfilDto) {
-
     // Vérifie si le profil existe déjà
     const existing = await this.prismaService.profil.findUnique({
       where: { user_id: userId },
@@ -34,8 +38,8 @@ export class ProfilService {
         ...profilData, // Données du profil
         user: { connect: { id: userId } }, // Lien avec l'utilisateur
         ...(addressId && {
-          address: { connect: { id: addressId } } // Lien avec l'adresse si elle existe
-        })
+          address: { connect: { id: addressId } }, // Lien avec l'adresse si elle existe
+        }),
       },
       include: { address: true },
     });
@@ -43,14 +47,14 @@ export class ProfilService {
 
   async findAll(): Promise<profil[]> {
     return this.prismaService.profil.findMany({
-      include: { address: true }
+      include: { address: true },
     });
   }
 
   async findOneByOwnerId(userId: number): Promise<profil> {
     const profil = await this.prismaService.profil.findUnique({
       where: { user_id: userId },
-      include: { address: true }
+      include: { address: true },
     });
     if (!profil) {
       throw new NotFoundException('Profil not found');
@@ -61,15 +65,18 @@ export class ProfilService {
     return profil;
   }
 
-  async update(userId: number, updateProfilDto: UpdateProfilDto): Promise<profil> {
+  async update(
+    userId: number,
+    updateProfilDto: UpdateProfilDto,
+  ): Promise<profil> {
     const profil = await this.findOneByOwnerId(userId);
 
     const { address, ...profilData } = updateProfilDto;
 
     if (address) {
       if (profil.address_id) {
-        const { id, ...addressData } = address as any;
-        await this.addressService.update(profil.address_id, addressData);
+        // AddressService.update ignore tout id transmis : seule l'adresse du profil est modifiée
+        await this.addressService.update(profil.address_id, address);
       }
     }
 
@@ -81,5 +88,4 @@ export class ProfilService {
       include: { address: true },
     });
   }
-
 }

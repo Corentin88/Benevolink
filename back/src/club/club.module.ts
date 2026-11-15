@@ -7,7 +7,7 @@ import { MediaAssociationModule } from '../media_association/media_association.m
 import { UserModule } from '../user/user.module';
 
 @Module({
-  imports: [AddressModule,DomainModule,MediaAssociationModule,UserModule],
+  imports: [AddressModule, DomainModule, MediaAssociationModule, UserModule],
   controllers: [ClubController],
   providers: [ClubService],
   exports: [ClubService],

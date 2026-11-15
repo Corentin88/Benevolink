@@ -22,8 +22,11 @@ export interface AccessTokenPayload {
 export class SessionService {
   constructor(private readonly prismaService: PrismaService) {}
 
-  async isActive(payload: Partial<AccessTokenPayload> | null | undefined): Promise<boolean> {
-    if (!payload || !Number.isInteger(payload.userId) || !payload.role) return false;
+  async isActive(
+    payload: Partial<AccessTokenPayload> | null | undefined,
+  ): Promise<boolean> {
+    if (!payload || !Number.isInteger(payload.userId) || !payload.role)
+      return false;
 
     const account = await this.prismaService.user.findUnique({
       where: { id: payload.userId },

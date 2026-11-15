@@ -34,7 +34,7 @@ const Login = () => {
       }
       navigate("/");
     }
-    catch (error) {
+    catch {
       setFormError("Email ou mot de passe incorrect");
       return;
     }

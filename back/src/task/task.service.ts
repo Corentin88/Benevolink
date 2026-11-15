@@ -5,9 +5,9 @@ import { PrismaService } from 'prisma/prisma.service';
 
 @Injectable()
 export class TaskService {
-  constructor(private prismaService: PrismaService) { }
+  constructor(private prismaService: PrismaService) {}
 
-  create(createTaskDto: CreateTaskDto) {
+  create(_createTaskDto: CreateTaskDto) {
     return 'This action adds a new task';
   }
 
@@ -19,15 +19,15 @@ export class TaskService {
     return this.prismaService.task.findMany({
       where: {
         status: {
-          in: ["in_progress"]
-        }
-      }
+          in: ['in_progress'],
+        },
+      },
     });
   }
 
   async findEventUserTask(userId: number, eventId: number) {
     if (userId === undefined || userId === 0) {
-      return []
+      return [];
     }
     return this.prismaService.task.findMany({
       where: {
@@ -35,41 +35,41 @@ export class TaskService {
         task_assign: {
           some: {
             user_id: userId,
-          }
-        }
+          },
+        },
       },
       include: {
         task_skill_category: {
           omit: {
-            task_id: true
-          }
-        }
-      }
-    })
+            task_id: true,
+          },
+        },
+      },
+    });
   }
 
   async findOne(id: number) {
     return this.prismaService.task.findUnique({
-      where: { id }
+      where: { id },
     });
   }
 
-  async findAllTaskOneEvent(eventId:number){
+  async findAllTaskOneEvent(eventId: number) {
     return this.prismaService.task.findMany({
-    where: {
+      where: {
         event_id: eventId,
       },
       include: {
         task_skill_category: {
           omit: {
-            task_id: true
-          }
+            task_id: true,
+          },
         },
-      }
-    })
+      },
+    });
   }
 
-  update(id: number, updateTaskDto: UpdateTaskDto) {
+  update(id: number, _updateTaskDto: UpdateTaskDto) {
     return `This action updates a #${id} task`;
   }
 

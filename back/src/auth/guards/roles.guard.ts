@@ -8,11 +8,15 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../../utils/decorators/roles.decorators';
 import { user_role } from 'prisma/generated/prisma/client';
-import { IS_PUBLIC_KEY, PUBLIC_ALLOWED_ROLES_KEY } from 'src/utils/decorators/public-decorators';
+import type { OptionalAuthRequest } from '../authenticated-request';
+import {
+  IS_PUBLIC_KEY,
+  PUBLIC_ALLOWED_ROLES_KEY,
+} from 'src/utils/decorators/public-decorators';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) { }
+  constructor(private reflector: Reflector) {}
 
   // roles.guard.ts
   canActivate(context: ExecutionContext): boolean {
@@ -21,17 +25,17 @@ export class RolesGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
 
-    const isPublic = this.reflector.getAllAndOverride<boolean>(
-      IS_PUBLIC_KEY,
-      [context.getHandler(), context.getClass()],
-    );
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
 
     const publicAllowedRoles = this.reflector.getAllAndOverride<user_role[]>(
       PUBLIC_ALLOWED_ROLES_KEY,
       [context.getHandler(), context.getClass()],
     );
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<OptionalAuthRequest>();
     const user = request.user as { role?: user_role } | undefined;
 
     // Route publique SANS restriction de rôles

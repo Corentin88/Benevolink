@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { user_role } from 'prisma/generated/prisma/enums';
 
@@ -36,12 +40,18 @@ export class ResourceAccessService {
   }
 
   /** Point d'extension unique : l'utilisateur gère-t-il cette association ? */
-  isOrganizationManager(organization: OrganizationAccessInfo | null | undefined, user: AuthUser | undefined): boolean {
+  isOrganizationManager(
+    organization: OrganizationAccessInfo | null | undefined,
+    user: AuthUser | undefined,
+  ): boolean {
     if (!user?.userId || !organization) return false;
     return organization.user_id === user.userId;
   }
 
-  canManage(organization: OrganizationAccessInfo | null | undefined, user: AuthUser | undefined): boolean {
+  canManage(
+    organization: OrganizationAccessInfo | null | undefined,
+    user: AuthUser | undefined,
+  ): boolean {
     return this.isAdmin(user) || this.isOrganizationManager(organization, user);
   }
 
@@ -54,9 +64,13 @@ export class ResourceAccessService {
   }
 
   /** Vérifie que l'utilisateur peut gérer l'association. */
-  async assertCanManageOrganization(organizationId: number, user: AuthUser | undefined) {
+  async assertCanManageOrganization(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
     if (!user?.userId) throw new ForbiddenException('Authentification requise');
-    if (!Number.isInteger(organizationId)) throw new NotFoundException('Association introuvable');
+    if (!Number.isInteger(organizationId))
+      throw new NotFoundException('Association introuvable');
 
     const organization = await this.prismaService.organization.findUnique({
       where: { id: organizationId },
@@ -65,7 +79,7 @@ export class ResourceAccessService {
     if (!organization) throw new NotFoundException('Association introuvable');
 
     if (!this.canManage(organization, user)) {
-      throw new ForbiddenException("Cette association ne vous appartient pas");
+      throw new ForbiddenException('Cette association ne vous appartient pas');
     }
     return organization;
   }
@@ -76,16 +90,23 @@ export class ResourceAccessService {
    */
   async assertCanManageEvent(eventId: number, user: AuthUser | undefined) {
     if (!user?.userId) throw new ForbiddenException('Authentification requise');
-    if (!Number.isInteger(eventId)) throw new NotFoundException('Événement introuvable');
+    if (!Number.isInteger(eventId))
+      throw new NotFoundException('Événement introuvable');
 
     const event = await this.prismaService.event.findUnique({
       where: { id: eventId },
-      select: { id: true, organization_id: true, organization: { select: { user_id: true } } },
+      select: {
+        id: true,
+        organization_id: true,
+        organization: { select: { user_id: true } },
+      },
     });
     if (!event) throw new NotFoundException('Événement introuvable');
 
     if (!this.canManage(event.organization, user)) {
-      throw new ForbiddenException("Cet événement n'appartient pas à l'une de vos associations");
+      throw new ForbiddenException(
+        "Cet événement n'appartient pas à l'une de vos associations",
+      );
     }
     return event;
   }
@@ -95,13 +116,19 @@ export class ResourceAccessService {
    * (comme un événement inexistant) pour ne pas révéler son existence.
    */
   async assertCanViewEvent(eventId: number, user: AuthUser | undefined) {
-    if (!Number.isInteger(eventId)) throw new NotFoundException('Événement introuvable');
+    if (!Number.isInteger(eventId))
+      throw new NotFoundException('Événement introuvable');
 
     const event = await this.prismaService.event.findUnique({
       where: { id: eventId },
-      select: { id: true, is_publish: true, organization: { select: { user_id: true } } },
+      select: {
+        id: true,
+        is_publish: true,
+        organization: { select: { user_id: true } },
+      },
     });
-    if (!event || !this.canViewEvent(event, user)) throw new NotFoundException('Événement introuvable');
+    if (!event || !this.canViewEvent(event, user))
+      throw new NotFoundException('Événement introuvable');
     return event;
   }
 }

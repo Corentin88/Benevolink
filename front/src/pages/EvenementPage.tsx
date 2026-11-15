@@ -20,10 +20,10 @@ const EvenementPage = () => {
     const EventId = params.id ? Number(params.id) : null;
     const { data: event, isLoading, isError } = useOneEvent(EventId ?? 0);
     const { data: userTasks = [] } = useTaskOneEventVolunteer(EventId ?? 0)
-    const { data: userClub = [] } = useClubByOrganisatorId(user?.id!)
+    const { data: userClub = [] } = useClubByOrganisatorId(user?.id ?? 0)
 
-    let isAuth: Boolean = false;
-    let isBene: Boolean = false;
+    let isAuth: boolean = false;
+    let isBene: boolean = false;
 
     switch (user?.role) {
         case "organisator":
@@ -44,7 +44,7 @@ const EvenementPage = () => {
         if (EventId === null || Number.isNaN(EventId)) {
             navigate("/404");
         }
-    }, [EventId]);
+    }, [EventId, navigate]);
 
     useEffect(() => {
         if (!isLoading && event === undefined) return

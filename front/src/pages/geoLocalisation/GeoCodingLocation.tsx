@@ -16,7 +16,7 @@ const customIcon = new Icon({
 });
 
 // Icône cluster personnalisée — couleur selon le nombre d'events
-const createClusterIcon = (cluster: any) => {
+const createClusterIcon = (cluster: { getChildCount(): number }) => {
   const count = cluster.getChildCount();
 
   let size = 40;

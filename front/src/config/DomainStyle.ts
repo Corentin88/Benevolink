@@ -17,7 +17,7 @@ function getColorFromName(name: string): string {
   return FALLBACK_COLORS[sum % FALLBACK_COLORS.length];
 }
 
-export const getDomainStyle = (domain?: string | any): string => {
+export const getDomainStyle = (domain?: string | { name: string }): string => {
   if (!domain) return "bg-gray-300 text-black";
   // Si on reçoit un objet { name: "Sport" } par erreur, on extrait le nom
   const name = typeof domain === "string" ? domain : domain.name;

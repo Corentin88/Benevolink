@@ -18,7 +18,7 @@ const ProfileMain = () => {
     try {
       const data = await ProfileApi.getMyProfile();
       setProfile(data);
-    } catch (error) {
+    } catch {
       setProfile(null);
     } finally {
       setLoading(false);

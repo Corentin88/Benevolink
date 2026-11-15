@@ -7,6 +7,6 @@ import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
   imports: [ResourceAccessModule],
   controllers: [TaskController],
   providers: [TaskService],
-  exports: [TaskService]
+  exports: [TaskService],
 })
 export class TaskModule {}

@@ -1,10 +1,66 @@
 import { Menu, UserRoundPen, CircleUser } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
 import { useAuthStore } from "../store/auth.store";
 import { useLogout, useRefreshToken } from "../services/hooks/use-auth.service";
 import { useLocation } from "react-router";
 import useScrollDirection from "../services/hooks/use-scrolldirection";
+
+// Sous-composants déclarés hors de NavigationBar : recréés à chaque rendu, ils perdaient leur état.
+function ProfileDropdown({ logout }: { logout: () => void }) {
+  return (
+    <div className="dropdown dropdown-end">
+      <label
+        data-cy="profile-dropdown"
+        tabIndex={0}
+        className="btn btn-ghost btn-circle"
+      >
+        <CircleUser />
+      </label>
+
+      <div className="menu dropdown-content bg-navbarFond/70 rounded-box mt-3 w-56 p-3 shadow">
+        <Link
+          to="/Profile-benevole/ProfileMain"
+          className="btn btn-neutral w-full"
+        >
+          Mon profil
+        </Link>
+
+        <button
+          data-cy="logout-button"
+          className="btn btn-error w-full"
+          onClick={logout}
+        >
+          Déconnexion
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EventDropdown({ onNavigate }: { onNavigate: () => void }) {
+  return (
+    <div className="dropdown dropdown-end">
+      <label tabIndex={0} className="btn btn-ghost">
+        Événements
+      </label>
+
+      <div className="menu dropdown-content bg-navbarFond/70 rounded-box mt-3 w-56 p-3 shadow">
+        <Link
+          to="/Event/create"
+          className="btn btn-neutral w-full"
+          onClick={onNavigate}
+        >
+          Créer un événement
+        </Link>
+
+        <Link to="/" className="btn btn-neutral w-full">
+          Mes événements créés
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 const NavigationBar = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -17,28 +73,25 @@ const NavigationBar = () => {
     setOpenEvents(false);
     setOpenProfile(false);
   };
-  const accessToken = useAuthStore((state) => {
-    return state.accessToken;
-  });
-  const { refetch, isLoading, isError } = useRefreshToken();
-
-
-  useEffect(() => {
-    if (!!accessToken && !isLoading) {
-      refetch(); // déclenche le rafraîchissement
-    }
-  }, [accessToken]);
+  // Restauration de session au chargement : la requête « refresh » ne s'exécute que sans jeton
+  // (option `enabled` de useRefreshToken). Le renouvellement d'un jeton expiré est géré par
+  // l'intercepteur Axios (401 → refresh → rejeu). Ne pas relancer de refresh ici à chaque
+  // changement d'accessToken : chaque refresh émet un nouveau jeton, ce qui bouclait.
+  const { isLoading } = useRefreshToken();
 
   const location = useLocation();
 
-  useEffect(() => {
-    closeMenus();
-  }, [location]);
-  useEffect(() => {
-    if (scrollDirection === "down") {
-      closeMenus();
-    }
-  }, [scrollDirection]);
+  // Ferme les menus lors d'un changement de page ou quand la navbar se masque au défilement.
+  // Ajustement pendant le rendu (recommandé par React) plutôt qu'un setState dans un effet.
+  const [prevLocation, setPrevLocation] = useState(location);
+  const [prevScrollDirection, setPrevScrollDirection] = useState(scrollDirection);
+  if (location !== prevLocation || scrollDirection !== prevScrollDirection) {
+    const shouldClose =
+      location !== prevLocation || scrollDirection === "down";
+    setPrevLocation(location);
+    setPrevScrollDirection(scrollDirection);
+    if (shouldClose) closeMenus();
+  }
   const { user } = useAuthStore();
   const { mutate: logout } = useLogout();
 
@@ -49,64 +102,6 @@ const NavigationBar = () => {
   // Pendant le rafraîchissement, on affiche un loader
   if (isLoading) {
     return <div>Chargement...</div>;
-  }
-  // Si le token est invalide ou qu'il n'y a toujours pas de token après refresh
-  if (isError || !accessToken) {
-  }
-
-  function ProfileDropdown({ logout }: { logout: () => void }) {
-    return (
-      <div className="dropdown dropdown-end">
-        <label
-          data-cy="profile-dropdown"
-          tabIndex={0}
-          className="btn btn-ghost btn-circle"
-        >
-          <CircleUser />
-        </label>
-
-        <div className="menu dropdown-content bg-navbarFond/70 rounded-box mt-3 w-56 p-3 shadow">
-          <Link
-            to="/Profile-benevole/ProfileMain"
-            className="btn btn-neutral w-full"
-          >
-            Mon profil
-          </Link>
-
-          <button
-            data-cy="logout-button"
-            className="btn btn-error w-full"
-            onClick={logout}
-          >
-            Déconnexion
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  function EventDropdown() {
-    return (
-      <div className="dropdown dropdown-end">
-        <label tabIndex={0} className="btn btn-ghost">
-          Événements
-        </label>
-
-        <div className="menu dropdown-content bg-navbarFond/70 rounded-box mt-3 w-56 p-3 shadow">
-          <Link
-            to="/Event/create"
-            className="btn btn-neutral w-full"
-            onClick={closeMenus}
-          >
-            Créer un événement
-          </Link>
-
-          <Link to="/" className="btn btn-neutral w-full">
-            Mes événements créés
-          </Link>
-        </div>
-      </div>
-    );
   }
 
   return (
@@ -166,7 +161,7 @@ const NavigationBar = () => {
 
           {user?.role === "organisator" && (
             <div className="hidden lg:flex gap-2">
-              <EventDropdown />
+              <EventDropdown onNavigate={closeMenus} />
 
               <ProfileDropdown logout={logoutHandler} />
             </div>

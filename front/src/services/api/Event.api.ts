@@ -10,11 +10,16 @@ export interface HomePageResponse {
     page: number
 }
 
-function mapDomains(events: any[]): IEvent[] {
+// L'API renvoie les domaines sous forme de chaînes ou d'objets event_domain selon la route
+type RawEvent = Omit<IEvent, "event_domain"> & {
+    event_domain: (string | { domain_name: string })[]
+}
+
+function mapDomains(events: RawEvent[]): IEvent[] {
     return events.map(event => ({
         ...event,
         event_domain: event.event_domain
-            .map((domain: any) => typeof domain === "string" ? domain : domain.domain_name)
+            .map((domain) => typeof domain === "string" ? domain : domain.domain_name)
 
     }))
 }
@@ -59,7 +64,7 @@ export class EventApi {
         return Event
     }
 
-    static async patchEvent(body:any, id:number){
+    static async patchEvent(body: unknown, id:number){
         const {data} = await api.patch(`event/${id}`, body)
         return data
     }

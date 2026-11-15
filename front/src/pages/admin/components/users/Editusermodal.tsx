@@ -1,6 +1,7 @@
 import { useForm } from "react-hook-form";
 import { X } from "lucide-react";
 import ProfilForm from "../../../../components/Profilform";
+import type { UserDetails } from "../../../../interfaces/User";
 import { ProfileApi } from "../../../../services/api/Profile.api";
 
 interface EditUserFormValues {
@@ -24,7 +25,7 @@ interface EditUserFormValues {
 }
 
 interface EditUserModalProps {
-  user: any;
+  user: UserDetails;
   onClose: () => void;
   onSuccess: () => void;
 }

@@ -9,7 +9,13 @@ import { TaskModule } from 'src/task/task.module';
 import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 
 @Module({
-  imports: [ DomainModule, ClubModule, SkillCategoryModule, TaskModule, ResourceAccessModule ],
+  imports: [
+    DomainModule,
+    ClubModule,
+    SkillCategoryModule,
+    TaskModule,
+    ResourceAccessModule,
+  ],
   controllers: [EventController],
   providers: [EventService, GeocodingService],
 })
