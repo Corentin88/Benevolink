@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateClubDto } from './dto/create-club.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
 import { PrismaService } from 'prisma/prisma.service';
@@ -6,13 +10,18 @@ import { AddressService } from '../address/address.service';
 import { DomainService } from '../domain/domain.service';
 import { organization, user_role } from 'prisma/generated/prisma/client';
 import { UserService } from '../user/user.service';
-import { ClubResponse } from './interfaces/clubResponse';
+import { AdminClubSummary, ClubResponse } from './interfaces/clubResponse';
 
 @Injectable()
 export class ClubService {
-  constructor(private prismaService: PrismaService, private addressService: AddressService, private domainService: DomainService, private userService: UserService) { }
+  constructor(
+    private prismaService: PrismaService,
+    private addressService: AddressService,
+    private domainService: DomainService,
+    private userService: UserService,
+  ) {}
   async create(createClubDto: CreateClubDto, userId: number) {
-    console.log("USER ID:", userId);
+    console.log('USER ID:', userId);
     //address de CreateAddressDto, tableau de domain, ..rest(le reste de CreateClubDto)
 
     const { address, domains, media, ...rest } = createClubDto;
@@ -22,23 +31,22 @@ export class ClubService {
     //vérification des domaines existants, sinon 'Autre'
     const clubDomains = domains && domains.length > 0 ? domains : ['Autre'];
     for (const domain of clubDomains) {
-      const d = await this.domainService.findOne(domain);
+      await this.domainService.findOne(domain); // lève NotFoundException si le domaine n'existe pas
     }
-    const DEFAULT_CLUB_IMAGE_URL = "https://www.bing.com/th/id/OIP.hhG7Yv-MdGWW_ZPqs18FlAHaCl?w=417&h=211&c=8&rs=1&qlt=90&o=6&dpr=1.2&pid=3.1&rm=2"
+    const DEFAULT_CLUB_IMAGE_URL =
+      'https://www.bing.com/th/id/OIP.hhG7Yv-MdGWW_ZPqs18FlAHaCl?w=417&h=211&c=8&rs=1&qlt=90&o=6&dpr=1.2&pid=3.1&rm=2';
     //Gestion du média par défaut
     const mediaUrls =
-      media && media.length > 0
-        ? media
-        : [DEFAULT_CLUB_IMAGE_URL];
+      media && media.length > 0 ? media : [DEFAULT_CLUB_IMAGE_URL];
     //création du club
 
     const club = await this.prismaService.organization.create({
       data: {
         ...rest,
-        user: { connect: { id: userId } },//association de l'utilisateur, connect sert à lier l'utilisateur à l'organization
-        address: { connect: { id: createdAddress.id } },//association de l'address, connect sert à lier l'address à l'organization
+        user: { connect: { id: userId } }, //association de l'utilisateur, connect sert à lier l'utilisateur à l'organization
+        address: { connect: { id: createdAddress.id } }, //association de l'address, connect sert à lier l'address à l'organization
         domain_organization: {
-          create: clubDomains.map((domain) => ({ domain_name: domain })),//association des domaines(domain_organization)
+          create: clubDomains.map((domain) => ({ domain_name: domain })), //association des domaines(domain_organization)
         },
         media_association: {
           create: mediaUrls.map((url, index) => ({
@@ -47,7 +55,8 @@ export class ClubService {
           })),
         },
       },
-      select: { // Sélection des champs spécifiques
+      select: {
+        // Sélection des champs spécifiques
         id: true,
         name: true,
         description: true,
@@ -65,13 +74,26 @@ export class ClubService {
         address: true,
         domain_organization: true,
         media_association: true,
-      }
-    })
+      },
+    });
     return club;
   }
   //tout les clubs
-  async findAll(): Promise<organization[]> {
-    return this.prismaService.organization.findMany();
+  // Liste d'administration (route réservée aux admins) : uniquement les champs
+  // utiles à la supervision, sans description ni données personnelles du profil.
+  async findAll(): Promise<AdminClubSummary[]> {
+    return this.prismaService.organization.findMany({
+      orderBy: { created_at: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        is_public: true,
+        created_at: true,
+        address: { select: { city: true, postal_code: true } },
+        user: { select: { id: true, mail: true } },
+        _count: { select: { event: true } },
+      },
+    });
   }
 
   //tout les clubs d'un utilisateur
@@ -79,7 +101,7 @@ export class ClubService {
     const clubs = await this.prismaService.organization.findMany({
       where: {
         user_id: userId,
-        is_public: true
+        is_public: true,
       },
       select: {
         id: true,
@@ -95,44 +117,45 @@ export class ClubService {
             city: true,
             postal_code: true,
             country: true,
-
-          }
+          },
         },
         domain_organization: {
           select: {
-            domain_name: true
-          }
+            domain_name: true,
+          },
         },
         media_association: {
           where: {
-            event_id: null
+            event_id: null,
           },
           select: {
             id: true,
             title: true,
-            url: true
-          }
-        }
-      }
-
+            url: true,
+          },
+        },
+      },
     });
     return clubs.map((club) => {
       const { domain_organization, media_association, ...rest } = club;
       return {
-
         ...rest,
         domains: domain_organization.map((domain) => domain.domain_name),
         medias: media_association,
-      }
+      };
     });
   }
   //tout les clubs public
   async findAllIsPublicTrue(): Promise<organization[]> {
-    return this.prismaService.organization.findMany({ where: { is_public: true } });
+    return this.prismaService.organization.findMany({
+      where: { is_public: true },
+    });
   }
   //tout les clubs non public
   async findAllIsPublicFalse(): Promise<organization[]> {
-    return this.prismaService.organization.findMany({ where: { is_public: false } });
+    return this.prismaService.organization.findMany({
+      where: { is_public: false },
+    });
   }
   async findOne(id: number): Promise<ClubResponse> {
     const club = await this.prismaService.organization.findUnique({
@@ -158,8 +181,8 @@ export class ClubService {
         //domaines
         domain_organization: {
           select: {
-            domain_name: true
-          }
+            domain_name: true,
+          },
         },
         //médias
         media_association: {
@@ -170,10 +193,10 @@ export class ClubService {
           select: {
             id: true,
             title: true,
-            url: true
+            url: true,
           },
           orderBy: {
-            id: 'asc'
+            id: 'asc',
           },
           take: 1, //prend la première image
         },
@@ -199,56 +222,70 @@ export class ClubService {
   async findOneByOwner(id: number, userId: number, userRole: user_role) {
     const club = await this.prismaService.organization.findUnique({
       where: { id },
-      select: { user_id: true },//on ne sélectionne que l'id de l'utilisateur
+      select: { user_id: true }, //on ne sélectionne que l'id de l'utilisateur
     });
     if (!club) {
       throw new NotFoundException('Club not found');
     }
 
     if (club.user_id !== userId && userRole !== user_role.admin) {
-      throw new ForbiddenException('You are not authorized to perform this action');
+      throw new ForbiddenException(
+        'You are not authorized to perform this action',
+      );
     }
 
     return club;
   }
 
-  async update(id: number, updateClubDto: UpdateClubDto, userId: number, userRole: user_role): Promise<organization> {
-
+  async update(
+    id: number,
+    updateClubDto: UpdateClubDto,
+    userId: number,
+    userRole: user_role,
+  ): Promise<organization> {
     await this.findOneByOwner(id, userId, userRole);
     //destructuration de updateClubDto
-    const { domains, address, media, ...clubData } = updateClubDto;//on sépare les domaines, l'address et les médias des autres données
+    const { domains, address, media, ...clubData } = updateClubDto; //on sépare les domaines, l'address et les médias des autres données
 
-    const DEFAULT_CLUB_IMAGE_URL = "https://www.bing.com/th/id/OIP.hhG7Yv-MdGWW_ZPqs18FlAHaCl?w=417&h=211&c=8&rs=1&qlt=90&o=6&dpr=1.2&pid=3.1&rm=2";
     const clubDomains = domains && domains.length > 0 ? domains : ['Autre'];
+    // On ne modifie que l'adresse rattachée au club : l'id éventuellement transmis est ignoré
+    const { id: _ignoredAddressId, ...addressData } = (address ??
+      {}) as Partial<typeof address>;
 
     return this.prismaService.organization.update({
       where: { id },
       data: {
         ...clubData,
         domain_organization: {
-          deleteMany: {},//suppression des domaines existants
-          create: clubDomains.map((domain) => ({ domain_name: domain })),//association des domaines(domain_organization)
+          deleteMany: {}, //suppression des domaines existants
+          create: clubDomains.map((domain) => ({ domain_name: domain })), //association des domaines(domain_organization)
         },
-        address: { update: address },//mise à jour de l'address
-        ...(media && media.length > 0 ? {
-          media_association: {
-            deleteMany: {},
-            create: media.map((url, index) => ({
-              title: `Image ${index + 1} du club`,
-              url,
-            })),
-          },
-        } : {}),
+        ...(address ? { address: { update: addressData } } : {}), //mise à jour de l'address
+        ...(media && media.length > 0
+          ? {
+              media_association: {
+                deleteMany: {},
+                create: media.map((url, index) => ({
+                  title: `Image ${index + 1} du club`,
+                  url,
+                })),
+              },
+            }
+          : {}),
       },
     });
   }
 
-  async remove(id: number, userId: number, userRole: user_role): Promise<organization> {
+  async remove(
+    id: number,
+    userId: number,
+    userRole: user_role,
+  ): Promise<organization> {
     await this.findOneByOwner(id, userId, userRole);
 
     return this.prismaService.organization.update({
       where: { id },
-      data: { is_public: false },//on rend le club non public
+      data: { is_public: false }, //on rend le club non public
     });
   }
 }

@@ -60,8 +60,8 @@ const SignUp = () => {
         }, 3000);
       }
 
-    } catch (error) {
-      ;
+    } catch {
+      // Échec ignoré : aucun message n'est affiché à l'utilisateur (comportement existant)
     }
   };
 

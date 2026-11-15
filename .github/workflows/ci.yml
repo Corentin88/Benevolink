@@ -1,0 +1,199 @@
+# Intégration continue Bénévolink (monorepo : back, ms-logs, front).
+#
+# - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`, NATS, MongoDB).
+# - La seule base utilisée est une MariaDB éphémère, conteneur de service propre au job
+#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job.
+# - Tous les secrets ci-dessous sont fictifs et réservés à la CI.
+# - Actions officielles épinglées par SHA de commit (tag indiqué en commentaire).
+
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'   # Aligné sur les images Docker (node:24-alpine)
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Backend NestJS : qualité, tests unitaires et HTTP (doublures Prisma), build
+  # ---------------------------------------------------------------------------
+  back:
+    name: Back — qualité, tests unitaires, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: back
+    env:
+      # Valeur factice : `prisma generate` ne se connecte à aucune base
+      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/prisma_generate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: back/package-lock.json
+
+      - run: npm ci
+      - name: Génération du client Prisma
+        run: npx prisma generate
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier
+        run: npm run format:check
+      - name: Tests unitaires et HTTP
+        run: npx jest --ci
+      - name: Build
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # Backend : tests d'intégration Prisma sur une MariaDB éphémère
+  # ---------------------------------------------------------------------------
+  back-integration:
+    name: Back — intégration (MariaDB éphémère)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: back
+    services:
+      mariadb:
+        image: mariadb:12.1   # Même branche que la MariaDB locale (12.1.x)
+        env:
+          MARIADB_ROOT_PASSWORD: ci-root-password-not-secret
+          MARIADB_DATABASE: benevolink_test
+          MARIADB_USER: benevolink_ci
+          MARIADB_PASSWORD: ci-password-not-secret
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      DATABASE_URL: mysql://benevolink_ci:ci-password-not-secret@127.0.0.1:3306/benevolink_test
+      SECRET_KEY: ci-access-secret-not-a-real-secret
+      REFRESH_SECRET_KEY: ci-refresh-secret-not-a-real-secret
+      TIME_ACCESS_TOKEN: 30m
+      TIME_REFRESH_TOKEN: 1w
+      NATS_LOGS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: back/package-lock.json
+
+      - run: npm ci
+      - name: Génération du client Prisma
+        run: npx prisma generate
+      - name: Application des migrations versionnées
+        run: npx prisma migrate deploy
+      - name: Cohérence migrations / schema.prisma
+        # Échoue (code 2) si schema.prisma diverge du schéma produit par les migrations
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Tests d'intégration
+        # Appel direct de Jest : le script npm charge back/.env.test, absent du dépôt
+        run: npx jest --ci --config jest.integration.json --runInBand
+
+  # ---------------------------------------------------------------------------
+  # Microservice de logs (aucun test unitaire à ce jour)
+  # ---------------------------------------------------------------------------
+  ms-logs:
+    name: ms-logs — qualité, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ms-logs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ms-logs/package-lock.json
+
+      - run: npm ci
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Prettier
+        run: npm run format:check
+      - name: Build
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # Frontend React : qualité, build, Cypress sur API simulées (sans backend)
+  # ---------------------------------------------------------------------------
+  front:
+    name: Front — qualité, build, Cypress
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: front
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Cache du binaire Cypress
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/Cypress
+          key: cypress-${{ runner.os }}-${{ hashFiles('front/package-lock.json') }}
+
+      - run: npm ci
+      - name: TypeScript
+        run: npm run typecheck
+      - name: ESLint
+        run: npm run lint
+      - name: Build
+        # API à la même origine que l'application : les appels sont tous simulés
+        # par cy.intercept, ce qui évite toute requête CORS vers un backend absent.
+        env:
+          VITE_API_URL: ''
+        run: npm run build
+
+      - name: Cypress (scénarios à API simulées)
+        # Seuls les specs entièrement simulés tournent ici ; Logout.cy.ts et req.cy.ts
+        # exigent un backend réel et un compte existant.
+        run: |
+          npx vite preview --port 5173 --strictPort > "$RUNNER_TEMP/vite-preview.log" 2>&1 &
+          curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://localhost:5173/ > /dev/null
+          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts
+
+      - name: Captures Cypress en cas d'échec
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cypress-screenshots
+          path: |
+            front/cypress/screenshots
+            ${{ runner.temp }}/vite-preview.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -9,6 +9,11 @@ interface EmptyStateProps {
   buttonLink: string;
 }
 
+/**
+ * @deprecated Utiliser components/ui/EmptyState (Design System).
+ * Conservé tel quel car utilisé par la page Notifications (référence protégée) :
+ * la migrer modifierait légèrement son état vide (arrondis, icône) — à valider.
+ */
 const EmptyState = ({
   title ,
   description ,

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 
 /**
  * usePagination — hook réutilisable pour paginer n'importe quel tableau.
@@ -17,13 +17,15 @@ import { useState, useEffect } from "react";
  */
 export function usePagination<T>(items: T[] = [], itemsPerPage = 5) {
   const [page, setPage] = useState(1);
+  const [prevLength, setPrevLength] = useState(items.length);
 
   // Quand les items changent (ex: on sélectionne un autre utilisateur),
   // on revient automatiquement à la page 1 pour éviter d'être sur une
-  // page qui n'existe plus.
-  useEffect(() => {
+  // page qui n'existe plus (ajustement pendant le rendu, sans effet).
+  if (items.length !== prevLength) {
+    setPrevLength(items.length);
     setPage(1);
-  }, [items.length]);
+  }
 
   // Math.max(1, ...) garantit qu'on a au moins 1 page même si le tableau est vide,
   // ce qui évite d'afficher "page 1 sur 0".

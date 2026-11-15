@@ -1,25 +1,35 @@
-import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  forwardRef,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { AdminUpdateCredentialsDto } from './dto/update-user.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
 import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
 
+/** Champs internes jamais renvoyés par l'API. */
+export const SAFE_USER_OMIT = { password: true, refreshToken: true } as const;
+export type SafeUser = Omit<user, 'password' | 'refreshToken'>;
+
 @Injectable()
 export class UserService {
-
   constructor(
     private readonly prismaService: PrismaService,
     private addressService: AddressService,
     @Inject(forwardRef(() => AuthService))
-    private readonly authService: AuthService) { }
+    private readonly authService: AuthService,
+  ) {}
 
   async countByEmail(mail: string): Promise<number> {
-    return this.prismaService.user.count({ where: { mail } })
+    return this.prismaService.user.count({ where: { mail } });
   }
 
-  async create(body: CreateUserDto): Promise<Omit<user, 'password'>> {
+  async create(body: CreateUserDto): Promise<SafeUser> {
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
     const { password, profil, ...rest } = body;
 
@@ -29,7 +39,7 @@ export class UserService {
         ...rest,
         password: await this.authService.hash(password),
       },
-      omit: { password: true },
+      omit: SAFE_USER_OMIT,
     });
     //si le profil est fourni, on crée le profil
     if (profil) {
@@ -57,7 +67,7 @@ export class UserService {
   }
 
   async findByEmailOrThrow(mail: string): Promise<user | null> {
-    return this.prismaService.user.findUnique({ where: { mail } })
+    return this.prismaService.user.findUnique({ where: { mail } });
   }
 
   findAll() {
@@ -72,59 +82,64 @@ export class UserService {
             first_name: true,
             last_name: true,
             profil_picture: true,
-          }
-        }
-      }
+          },
+        },
+      },
     });
   }
 
   async findOne(id: number) {
-    const user = await this.prismaService.user.findUnique({ where: { id } })
-    if (!user) throw new NotFoundException('User not found')
-    return user
+    const user = await this.prismaService.user.findUnique({ where: { id } });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto) {
+  /** Version expurgée (sans hash du mot de passe ni refresh token) destinée aux réponses API. */
+  async findOnePublic(id: number): Promise<SafeUser> {
+    const user = await this.prismaService.user.findUnique({
+      where: { id },
+      omit: SAFE_USER_OMIT,
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
+  }
 
-    await this.findOne(id)
-    // On destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
-    const { password, profil, ...rest } = updateUserDto
-    const data: any = {
-      ...rest
+  /** Usage interne (AuthService) : enregistre ou efface le hash du refresh token. */
+  async setRefreshToken(id: number, hashedToken: string | null): Promise<void> {
+    await this.prismaService.user.update({
+      where: { id },
+      data: { refreshToken: hashedToken },
+      select: { id: true },
+    });
+  }
+
+  /**
+   * Modification de l'e-mail et/ou du mot de passe par un admin.
+   * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
+   */
+  async updateCredentials(
+    id: number,
+    dto: AdminUpdateCredentialsDto,
+  ): Promise<SafeUser> {
+    const current = await this.findOne(id);
+    const data: { mail?: string; password?: string; refreshToken?: null } = {};
+
+    if (dto.mail !== undefined && dto.mail !== current.mail) {
+      if (await this.countByEmail(dto.mail))
+        throw new ConflictException('Email already exists');
+      data.mail = dto.mail;
     }
 
-    if (password) {
-      data.password = await this.authService.hash(password)
-    }
-
-    if (profil) {
-
-      const { address, ...profilData } = profil
-      // On prépare les données de mise à jour pour le profil, en incluant la mise à jour de l'adresse si elle est fournie
-      data.profil = {
-        update: {
-          ...profilData,
-
-          ...(address && {
-            address: {
-              update: {
-                ...address
-              }
-            }
-          })
-        }
-      }
+    if (dto.password) {
+      data.password = await this.authService.hash(dto.password);
+      data.refreshToken = null;
     }
 
     return this.prismaService.user.update({
       where: { id },
-      data: {
-        ...rest,
-        ...(password && {
-          password: await this.authService.hash(password)
-        })
-      }
-    })
+      data,
+      omit: SAFE_USER_OMIT,
+    });
   }
 
   async remove(id: number): Promise<void> {
@@ -137,44 +152,47 @@ export class UserService {
 
     // 1. Feedbacks liés aux tâches de ce user
     await this.prismaService.feedback_organization.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 2. Assignations de tâches
     await this.prismaService.task_assign.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 3. Candidatures de tâches
     await this.prismaService.user_apply_task.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 4. Suivi de tâches
     await this.prismaService.task_tracking.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 5. Compétences du user
     await this.prismaService.user_skill.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 6. Profil (et son adresse sera orpheline mais pas bloquante)
     await this.prismaService.profil.deleteMany({
-      where: { user_id: id }
+      where: { user_id: id },
     });
 
     // 7. Enfin, le user lui-même
     await this.prismaService.user.delete({
-      where: { id }
+      where: { id },
     });
   }
-  async updateRole(id: number, role: user_role) {
+  // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
+  // le client doit rafraîchir sa session et reçoit alors un jeton portant le nouveau rôle.
+  async updateRole(id: number, role: user_role): Promise<SafeUser> {
     await this.findOne(id);
     return this.prismaService.user.update({
       where: { id },
       data: { role },
+      omit: SAFE_USER_OMIT,
     });
   }
   async findOneWithDetails(id: number) {
@@ -198,10 +216,10 @@ export class UserService {
                 street: true,
                 city: true,
                 postal_code: true,
-                country: true
-              }
-            }
-          }
+                country: true,
+              },
+            },
+          },
         },
         organization: {
           select: {
@@ -209,8 +227,8 @@ export class UserService {
             name: true,
             _count: {
               select: {
-                event: true
-              }
+                event: true,
+              },
             },
             event: {
               select: {
@@ -218,10 +236,10 @@ export class UserService {
                 name: true,
                 start: true,
                 end: true,
-                status: true
-              }
-            }
-          }
+                status: true,
+              },
+            },
+          },
         },
         task_assign: {
           select: {
@@ -234,30 +252,30 @@ export class UserService {
                     name: true,
                     start: true,
                     end: true,
-                    status: true
-                  }
-                }
-              }
-            }
+                    status: true,
+                  },
+                },
+              },
+            },
           },
           take: 10,
           orderBy: {
-            created_at: 'desc'
-          }
+            created_at: 'desc',
+          },
         },
         feedback_organization: {
           select: {
             recommendation: true,
             description: true,
             created_at: true,
-            task: { select: { name: true } }
+            task: { select: { name: true } },
           },
           take: 10,
-          orderBy: { created_at: 'desc' }
-        }
-      }
-    })
-    if (!user) throw new NotFoundException('User not found')
-    return user
+          orderBy: { created_at: 'desc' },
+        },
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    return user;
   }
 }

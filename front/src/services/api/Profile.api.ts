@@ -7,16 +7,16 @@ export class ProfileApi {
     return data;
   }
 
-  static async createProfile(body: any) {
+  static async createProfile(body: unknown) {
     const { data } = await api.post("/profil", body);
     return data;
   }
 
-  static async updateProfile(body: any) {
+  static async updateProfile(body: unknown) {
     const { data } = await api.patch("/profil/modifyProfil", body);
     return data;
   }
-  static async updateProfileByAdmin(userId: number, body: any) {
+  static async updateProfileByAdmin(userId: number, body: unknown) {
     const { data } = await api.patch(`/profil/admin/${userId}`, body);
     return data;
   }
@@ -33,7 +33,8 @@ static async createUserByAdmin(body: {
   role: "volunteer" | "organisator" | "admin";
   profil: { first_name: string; last_name: string };
 }) {
-  const { data } = await api.post("/auth/signup", body);
+  // Route administrative dédiée (protégée par le rôle admin côté serveur)
+  const { data } = await api.post("/user", body);
   return data;
 }
 }

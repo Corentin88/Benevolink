@@ -3,15 +3,14 @@ import { CreateTaskDto } from './create-task.dto';
 import { IsArray, IsInt, IsOptional } from 'class-validator';
 
 export class UpdateTaskDto extends PartialType(CreateTaskDto) {
+  @IsOptional()
+  @IsInt()
+  id?: number;
 
-    @IsOptional()
-    @IsInt()
-    id?: number;
+  @IsOptional()
+  @IsArray()
+  task_assign?: unknown[];
 
-    @IsOptional()
-    @IsArray()
-    task_assign
-
-    @IsOptional()
-    _count:{task_assign:number}
+  @IsOptional()
+  _count: { task_assign: number };
 }

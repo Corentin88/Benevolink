@@ -1,5 +1,6 @@
 // import type garantit que le code est éliminé en production, existe seulement pour la vérification de type
 import type {
+  FieldError,
   FieldErrors,
   FieldValues,
   Path,
@@ -52,8 +53,12 @@ const AddressForm = <T extends FieldValues>({
   //reduce() parcourt le tableau, acc est l'accumulateur, key est l'élément actuel
   //acc?.[key] accède à la propriété correspondante dans l'objet
   //?? {} gère le cas où nestedErrors est undefined
-  const nestedErrors =
-    prefix.split(".").reduce((acc: any, key) => acc?.[key], errors) ?? {};
+  const nestedErrors = (prefix
+    .split(".")
+    .reduce<FieldErrors | undefined>(
+      (acc, key) => acc?.[key] as FieldErrors | undefined,
+      errors,
+    ) ?? {}) as Partial<Record<string, FieldError>>;
 
   //raccourci pour gérer les erreurs de validation
   const req = (label: string) =>

@@ -9,10 +9,10 @@ interface IEventCard {
 }
 
 const EventCard = ({ Events }: IEventCard) => {
+    const navigate = useNavigate();
     if (!Events) return null
-        const navigate = useNavigate();
     return (
-        <div className="card bg-black/80  w-96 shadow-sm" onClick={() => navigate(`/event/${Events.id}`)}>
+        <div className="card bg-black/80 text-white w-96 shadow-sm" onClick={() => navigate(`/event/${Events.id}`)}>
             <figure>
                 <img className=" max-h-57"
                     src={Events.media_association[0].url}

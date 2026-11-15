@@ -16,8 +16,8 @@ const HomePage = () => {
     const { data: pageData } = usePage(page)
 
     const user = useAuthStore((state) => state.user);
-    let isOrga: Boolean = false;
-    let isAuth: Boolean = false;
+    let isOrga: boolean = false;
+    let isAuth: boolean = false;
     switch (user?.role) {
         case "organisator":
             isAuth = true
@@ -38,11 +38,14 @@ const HomePage = () => {
     const EventNeed: IEvent[] = homeData?.EventNeed ?? [];
     const YourEvent: IEvent[] = homeData?.YourEvent ?? [];
     const [CarrouselEventCard, setCarrouselCard] = useState<IEvent[]>([])
-    useEffect(() => {
+    // À chaque nouvelle réponse, le carrousel revient sur les événements à venir
+    const [prevHomeData, setPrevHomeData] = useState<typeof homeData>(undefined)
+    if (homeData !== prevHomeData) {
+        setPrevHomeData(homeData)
         if (homeData) {
             setCarrouselCard(EventUpcoming)
         }
-    }, [homeData])
+    }
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: "smooth" })
@@ -52,7 +55,7 @@ const HomePage = () => {
         if (user?.role) {
             refetch();
         }
-    }, [user?.role]);
+    }, [user?.role, refetch]);
 
     return (
         <div className="HomePage">
@@ -83,15 +86,15 @@ const HomePage = () => {
                 <button className="btn btn-neutral self-end">Rechercher</button>
             </div>
 
-            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 gap-4 ${isAuth ? "hidden" : {}}`}>
-                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventUpcoming), setTextWelcome("Événement à venir") }}>Événement à venir</button>
-                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventNeed), setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
+            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 gap-4 ${isAuth ? "hidden" : ""}`}>
+                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventUpcoming); setTextWelcome("Événement à venir") }}>Événement à venir</button>
+                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventNeed); setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
             </div>
 
-            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 join ${isAuth ? {} : "hidden"}`}>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(YourEvent), setTextWelcome(`Vos Événements ${isOrga ? "créés" : ""}`) }}>Vos Événements</button>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventUpcoming), setTextWelcome("Événement à venir") }}>Événement à venir</button>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventNeed), setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
+            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 join ${isAuth ? "" : "hidden"}`}>
+                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(YourEvent); setTextWelcome(`Vos Événements ${isOrga ? "créés" : ""}`) }}>Vos Événements</button>
+                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventUpcoming); setTextWelcome("Événement à venir") }}>Événement à venir</button>
+                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventNeed); setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
             </div>
 
             <div className=" flex flex-col justify-center items-center">

@@ -2,12 +2,9 @@ import { Module, forwardRef } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UserModule } from 'src/user/user.module';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService, ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
-import { AuthGuard } from './guards/auth.guard';
-import { RolesGuard } from './guards/roles.guard';
-
+import { SessionService } from './session.service';
 
 @Module({
   /** Si tu utilises un service dans un constructor,
@@ -15,25 +12,26 @@ import { RolesGuard } from './guards/roles.guard';
       soit le déclarer dans providers
       soit importer un module qui l’exporte
    */
-  imports: [forwardRef(() => UserModule),
+  imports: [
+    forwardRef(() => UserModule),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       global: true,
-      useFactory: (config: ConfigService) => ({ secret: config.get<string>('SECRET_KEY'), signOptions: { expiresIn: process.env.TIME_ACCESS_TOKEN as any } }),
-    }),],
+      useFactory: (config: ConfigService) => ({
+        secret: config.get<string>('SECRET_KEY'),
+        signOptions: {
+          expiresIn: process.env
+            .TIME_ACCESS_TOKEN as JwtSignOptions['expiresIn'],
+        },
+      }),
+    }),
+  ],
 
   controllers: [AuthController],
-  providers: [AuthService,{
-    provide: APP_GUARD,
-    useClass: AuthGuard,
-  },{
-    provide: APP_GUARD,
-    useClass: RolesGuard,
-  }],
-  exports: [AuthService],
+  // AuthGuard et RolesGuard sont enregistrés une seule fois, comme guards globaux, dans AppModule
+  // (un second enregistrement ici les faisait exécuter deux fois par requête).
+  providers: [AuthService, SessionService],
+  exports: [AuthService, SessionService],
 })
-
-export class AuthModule {
-
-}
+export class AuthModule {}

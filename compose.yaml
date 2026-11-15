@@ -1,0 +1,61 @@
+# Bénévolink — frontend React (nginx) + backend NestJS.
+# MariaDB n'est PAS gérée ici : le backend rejoint le réseau externe
+# `sgbd_default` et joint le conteneur partagé `db` sur son port interne 3306.
+#
+# Paramètres d'orchestration : .env à la racine (voir .env.example), facultatif.
+# Secrets backend : back/.env.docker (voir back/.env.docker.example), obligatoire.
+
+name: benevolink
+
+services:
+  backend:
+    build:
+      context: ./back
+      dockerfile: dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./back/.env.docker   # DATABASE_URL, SECRET_KEY, REFRESH_SECRET_KEY, durées des tokens
+    environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
+      MS_NAME: ${MS_NAME:-app}
+      NATS_LOGS_ENABLED: ${NATS_LOGS_ENABLED:-false}
+      NATS_URL: ${NATS_URL:-nats://host.docker.internal:4222}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-3000}:3000"
+    networks:
+      - default
+      - sgbd
+    healthcheck:
+      # Vivacité HTTP : toute réponse < 500 (y compris 401 sur une route protégée)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./front
+      dockerfile: dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-80}:80"
+    depends_on:
+      - backend
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  sgbd:
+    name: sgbd_default
+    external: true

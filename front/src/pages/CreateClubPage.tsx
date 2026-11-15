@@ -23,7 +23,7 @@ const CreateClubPage = () => {
   // gère l'ouverture de la modale d'ajout d'image
   const [isModalOpen, setIsModalOpen] = useState(false);
   // gère le nom du club créé
-  const [createdNameClub, setCreatedNameClub] = useState<String>("");
+  const [createdNameClub, setCreatedNameClub] = useState<string>("");
   // Récupère les données du club en mode édition
   const { data: club } = useClubId(clubId!);
   // Créer ou mettre à jour un club

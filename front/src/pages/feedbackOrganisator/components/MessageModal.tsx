@@ -39,6 +39,7 @@ export default function MessageModal({ target, onClose, onConfirm }: MessageModa
         <textarea
           autoFocus
           rows={4}
+          maxLength={2000} // aligné sur la validation serveur (CreateFeedbackOrganizationDto)
           placeholder="Écris ton message…"
           value={texte}
           onChange={(e) => setTexte(e.target.value)}

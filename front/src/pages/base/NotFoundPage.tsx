@@ -23,7 +23,7 @@ useEffect(() => {
     // Affiche le toast
     addToast(message, type);
   }
-}, []);
+}, [addToast]);
 
   return (
     <div className="min-h-screen flex flex-col justify-evenly md:flex-row md:justify-center bg-linear-to-b from-green-600/40 via-white/10 to-green-600/40 relative overflow-hidden">
@@ -47,7 +47,7 @@ useEffect(() => {
           Vous n’êtes pas encore des nôtres ?
         </p>
         <Link
-          to="/Choose-signup"
+          to="/choose-signup"
           className="inline-block bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 transition"
         >
           S'inscrire
@@ -57,9 +57,10 @@ useEffect(() => {
       <div className="flex items-end justify-center md:justify-end mb-4 md:mb-12">
         <img
           src="/Page404light.png"
-          alt="Page 404"
-          className="w-60 md:w-96"
-          loading="lazy"
+          alt=""
+          width={648}
+          height={648}
+          className="w-60 md:w-96 h-auto"
         />
       </div>
       <Toast />

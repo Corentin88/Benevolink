@@ -1,17 +1,17 @@
 import { Controller } from '@nestjs/common';
-import { LogsService } from './logs.service';
+import { LogsService, type LogPayload } from './logs.service';
 import { EventPattern, Payload } from '@nestjs/microservices';
 
 @Controller()
 export class LogsController {
-  constructor(private readonly logsService: LogsService) { }
+  constructor(private readonly logsService: LogsService) {}
 
-@EventPattern('log.created')
-async handleLog(@Payload() payload: any) {
-  await this.logsService.logAction(payload);
-}
+  @EventPattern('log.created')
+  async handleLog(@Payload() payload: LogPayload) {
+    await this.logsService.logAction(payload);
+  }
 
- /* @MessagePattern('Get_logs')
+  /* @MessagePattern('Get_logs')
   async getLogs(
     @Payload() payload: any
   ) {

@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, NotFoundException } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { DomainService } from './domain.service';
 import { CreateDomainDto } from './dto/create-domain.dto';
 import { UpdateDomainDto } from './dto/update-domain.dto';
@@ -10,7 +18,7 @@ import { user_role } from 'prisma/generated/prisma/client';
 @Roles(user_role.admin)
 @Controller()
 export class DomainController {
-  constructor(private readonly domainService: DomainService) { }
+  constructor(private readonly domainService: DomainService) {}
   @Public()
   @Get('domain')
   findAll(): Promise<domain[]> {
@@ -43,5 +51,4 @@ export class DomainController {
   async remove(@Param('name') name: string): Promise<domain> {
     return this.domainService.remove(name);
   }
-
 }
