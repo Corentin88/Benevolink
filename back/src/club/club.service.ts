@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CreateClubDto } from './dto/create-club.dto';
+import { DEFAULT_DOMAIN_NAME } from 'src/domain/domain.constants';
 import { UpdateClubDto } from './dto/update-club.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { AddressService } from '../address/address.service';
@@ -127,8 +128,9 @@ export class ClubService {
 
     //création de l'address pour obtenir un id
     const createdAddress = await this.addressService.create(address);
-    //vérification des domaines existants, sinon 'Autre'
-    const clubDomains = domains && domains.length > 0 ? domains : ['Autre'];
+    // Domaines existants, sinon le domaine par défaut (garanti par migration)
+    const clubDomains =
+      domains && domains.length > 0 ? domains : [DEFAULT_DOMAIN_NAME];
     for (const domain of clubDomains) {
       await this.domainService.findOne(domain); // lève NotFoundException si le domaine n'existe pas
     }
@@ -329,7 +331,8 @@ export class ClubService {
       ...clubData
     } = updateClubDto;
 
-    const clubDomains = domains && domains.length > 0 ? domains : ['Autre'];
+    const clubDomains =
+      domains && domains.length > 0 ? domains : [DEFAULT_DOMAIN_NAME];
     // On ne modifie que l'adresse rattachée au club : l'id éventuellement transmis est ignoré
     const { id: _ignoredAddressId, ...addressData } = (address ??
       {}) as Partial<typeof address>;

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ConflictException } from '@nestjs/common';
 import { DomainService } from './domain.service';
 
 const prismaMock = {
@@ -96,6 +97,35 @@ describe('domain', () => {
       expect(prismaMock.domain.delete).toHaveBeenCalledTimes(1);
       expect(prismaMock.domain.delete).toHaveBeenCalledWith({
         where: { name: 'mega Domain' },
+      });
+    });
+  });
+
+  describe('domaine par défaut « Autre » (protégé)', () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it.each(['Autre', 'autre', ' AUTRE '])(
+      'refuse de supprimer « %s » (409), sans écriture',
+      async (name) => {
+        await expect(service.remove(name)).rejects.toThrow(ConflictException);
+        expect(prismaMock.domain.delete).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuse de renommer « Autre » (409), sans écriture', async () => {
+      await expect(service.update('Autre', { name: 'Divers' })).rejects.toThrow(
+        ConflictException,
+      );
+      expect(prismaMock.domain.update).not.toHaveBeenCalled();
+    });
+
+    it('un domaine dont le nom contient « autre » reste modifiable', async () => {
+      prismaMock.domain.findUnique.mockResolvedValue({
+        name: 'Autres loisirs',
+      });
+      prismaMock.domain.delete.mockResolvedValue({ name: 'Autres loisirs' });
+      await expect(service.remove('Autres loisirs')).resolves.toEqual({
+        name: 'Autres loisirs',
       });
     });
   });

@@ -99,12 +99,7 @@ describe('ClubService (intégration)', () => {
       update: {},
       create: { name: 'Sport' },
     });
-
-    await prisma.domain.upsert({
-      where: { name: 'Autre' },
-      update: {},
-      create: { name: 'Autre' },
-    });
+    // Domaine par défaut « Autre » : garanti par la migration 20261116170000_default_domain
   });
 
   // ──────────────────────────────────────────────────────────
