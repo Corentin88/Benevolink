@@ -124,7 +124,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
   const as = (userId: number, role: user_role) => ({
     Authorization: `Bearer ${jwt.sign({ userId, role })}`,
   });
-  const owner = () => as(OWNER_ID, user_role.organisator);
+  const owner = () => as(OWNER_ID, user_role.volunteer);
 
   beforeAll(async () => {
     process.env.SECRET_KEY = SECRET;
@@ -175,7 +175,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       expect(prisma.event.findUnique).not.toHaveBeenCalled();
     });
 
-    it('403 pour un bénévole', async () => {
+    it('403 pour un bénévole qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .delete('/event/5')
         .set(as(VOLUNTEER_ID, user_role.volunteer))
@@ -185,7 +185,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     it('403 pour un organisateur qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .delete('/event/5')
-        .set(as(OTHER_ORGANISATOR_ID, user_role.organisator))
+        .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
         .expect(403);
     });
 
@@ -307,7 +307,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     it('association d’un autre organisateur → 403', async () => {
       await request(app.getHttpServer())
         .post('/event')
-        .set(as(OTHER_ORGANISATOR_ID, user_role.organisator))
+        .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
         .send(validEvent())
         .expect(403);
       expect(prisma.event.create).not.toHaveBeenCalled();
@@ -318,17 +318,17 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     it('403 pour un organisateur qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .patch('/event/5')
-        .set(as(OTHER_ORGANISATOR_ID, user_role.organisator))
+        .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
         .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
         .expect(403);
       expect(prisma.event.update).not.toHaveBeenCalled();
     });
 
-    it('403 pour un bénévole', async () => {
+    it('403 pour un bénévole qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .patch('/event/5')
         .set(as(VOLUNTEER_ID, user_role.volunteer))
-        .send({})
+        .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
         .expect(403);
     });
   });

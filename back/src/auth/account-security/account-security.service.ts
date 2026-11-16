@@ -13,7 +13,13 @@ import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import { user_token_type } from 'prisma/generated/prisma/enums';
 import { MailService } from 'src/mail/mail.service';
-import { emailVerificationMail, passwordResetMail } from 'src/mail/templates';
+import {
+  emailChangeMail,
+  emailChangeNoticeMail,
+  emailVerificationMail,
+  passwordChangedMail,
+  passwordResetMail,
+} from 'src/mail/templates';
 
 export const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 export const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
@@ -27,6 +33,21 @@ export const FORGOT_PASSWORD_MESSAGE =
 /** Routes du front qui reçoivent le jeton (`?token=`). */
 export const VERIFY_EMAIL_PATH = '/verifier-email';
 export const RESET_PASSWORD_PATH = '/reinitialiser-mot-de-passe';
+export const CONFIRM_EMAIL_CHANGE_PATH = '/confirmer-email';
+
+export const MAIL_TAKEN_MESSAGE =
+  'Cette adresse e-mail est déjà utilisée par un autre compte.';
+
+const tooManyRequests = () =>
+  new HttpException(
+    {
+      statusCode: HttpStatus.TOO_MANY_REQUESTS,
+      error: 'Too Many Requests',
+      message:
+        'Un e-mail vient déjà d’être envoyé. Patientez une minute avant de réessayer.',
+    },
+    HttpStatus.TOO_MANY_REQUESTS,
+  );
 
 /** Empreinte stockée en base : sha256 (hex) du jeton transmis par e-mail. */
 export const hashToken = (token: string) =>
@@ -55,18 +76,20 @@ export class AccountSecurityService {
     tx: Prisma.TransactionClient,
     userId: number,
     type: user_token_type,
+    newMail?: string,
   ): Promise<string> {
     const token = randomBytes(32).toString('base64url');
     const ttl =
-      type === user_token_type.email_verification
-        ? EMAIL_VERIFICATION_TTL_MS
-        : PASSWORD_RESET_TTL_MS;
+      type === user_token_type.password_reset
+        ? PASSWORD_RESET_TTL_MS
+        : EMAIL_VERIFICATION_TTL_MS;
     await tx.user_token.create({
       data: {
         user_id: userId,
         type,
         token_hash: hashToken(token),
         expires_at: new Date(Date.now() + ttl),
+        ...(newMail ? { new_mail: newMail } : {}),
       },
     });
     return token;
@@ -199,17 +222,7 @@ export class AccountSecurityService {
           created_at: { gt: new Date(Date.now() - TOKEN_COOLDOWN_MS) },
         },
       });
-      if (recent > 0) {
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.TOO_MANY_REQUESTS,
-            error: 'Too Many Requests',
-            message:
-              'Un e-mail vient déjà d’être envoyé. Patientez une minute avant de réessayer.',
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
+      if (recent > 0) throw tooManyRequests();
       await this.invalidateTokens(
         tx,
         userId,
@@ -350,6 +363,144 @@ export class AccountSecurityService {
   }
 
   // ───────────────────────────── Changement d'adresse ─────────────────────────────
+
+  /** Changement d'adresse en attente de confirmation (le plus récent valide), ou null. */
+  async getPendingEmailChange(
+    userId: number,
+  ): Promise<{ mail: string; expiresAt: Date } | null> {
+    const token = await this.prisma.user_token.findFirst({
+      where: {
+        user_id: userId,
+        type: user_token_type.email_change,
+        used_at: null,
+        expires_at: { gt: new Date() },
+      },
+      orderBy: { created_at: 'desc' },
+      select: { new_mail: true, expires_at: true },
+    });
+    return token?.new_mail
+      ? { mail: token.new_mail, expiresAt: token.expires_at }
+      : null;
+  }
+
+  /**
+   * Demande de changement d'adresse (BL-IDENT-05) : l'adresse actuelle reste active ; un lien
+   * est envoyé à la nouvelle adresse, un avertissement à l'ancienne. Le mot de passe actuel est
+   * exigé par l'appelant. 409 si l'adresse est prise, 400 si identique, 429 sous 60 s.
+   */
+  async requestEmailChange(
+    userId: number,
+    rawMail: string,
+  ): Promise<{ pendingMail: string }> {
+    const newMail = rawMail.trim();
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockUser(tx, userId);
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { mail: true },
+      });
+      if (!user) throw new NotFoundException('Utilisateur introuvable');
+      if (user.mail.toLowerCase() === newMail.toLowerCase()) {
+        throw new BadRequestException(
+          'La nouvelle adresse est identique à l’adresse actuelle.',
+        );
+      }
+      if (await tx.user.count({ where: { mail: newMail } })) {
+        throw new ConflictException(MAIL_TAKEN_MESSAGE);
+      }
+      const recent = await tx.user_token.count({
+        where: {
+          user_id: userId,
+          type: user_token_type.email_change,
+          created_at: { gt: new Date(Date.now() - TOKEN_COOLDOWN_MS) },
+        },
+      });
+      if (recent > 0) throw tooManyRequests();
+      await this.invalidateTokens(tx, userId, user_token_type.email_change);
+      const token = await this.createToken(
+        tx,
+        userId,
+        user_token_type.email_change,
+        newMail,
+      );
+      return { oldMail: user.mail, token };
+    });
+
+    const url = this.mail.appLink(CONFIRM_EMAIL_CHANGE_PATH, {
+      token: result.token,
+    });
+    void this.firstName(userId)
+      .catch(() => null)
+      .then(async (firstName) => {
+        await this.mail.send(newMail, emailChangeMail({ firstName, url }));
+        await this.mail.send(
+          result.oldMail,
+          emailChangeNoticeMail({ firstName }),
+        );
+      })
+      .catch(() => undefined);
+    return { pendingMail: newMail };
+  }
+
+  /** Annule le changement d'adresse en attente (idempotent). */
+  async cancelEmailChange(userId: number): Promise<{ cancelled: true }> {
+    await this.prisma.$transaction((tx) =>
+      this.invalidateTokens(tx, userId, user_token_type.email_change),
+    );
+    return { cancelled: true };
+  }
+
+  /**
+   * Confirme le changement d'adresse via le lien reçu à la nouvelle adresse : l'adresse est
+   * appliquée et considérée vérifiée ; tous les autres liens en attente deviennent caducs.
+   * 400 générique si le jeton est invalide ; 409 si l'adresse a été prise entre-temps.
+   */
+  async confirmEmailChange(rawToken: string): Promise<{ mail: string }> {
+    const tokenHash = hashToken(rawToken);
+    const pending = await this.prisma.user_token.findUnique({
+      where: { token_hash: tokenHash },
+      select: { type: true, new_mail: true },
+    });
+    if (pending?.type !== user_token_type.email_change || !pending.new_mail) {
+      throw new BadRequestException(INVALID_LINK_MESSAGE);
+    }
+    const newMail = pending.new_mail;
+    const applied = await this.prisma
+      .$transaction(async (tx) => {
+        const userId = await this.consumeToken(
+          tx,
+          rawToken,
+          user_token_type.email_change,
+        );
+        if (userId === null) return false;
+        await tx.user.update({
+          where: { id: userId },
+          data: { mail: newMail, email_verified_at: new Date() },
+          select: { id: true },
+        });
+        await this.invalidateMailTokens(tx, userId);
+        return true;
+      })
+      .catch((error: unknown) => {
+        // Contrainte d'unicité : adresse prise par un autre compte depuis la demande
+        if ((error as { code?: string }).code === 'P2002') {
+          throw new ConflictException(MAIL_TAKEN_MESSAGE);
+        }
+        throw error;
+      });
+    if (!applied) throw new BadRequestException(INVALID_LINK_MESSAGE);
+    return { mail: newMail };
+  }
+
+  /** Avertit le titulaire du compte d'un changement de mot de passe (non bloquant). */
+  notifyPasswordChanged(userId: number, to: string) {
+    void this.firstName(userId)
+      .catch(() => null)
+      .then((firstName) =>
+        this.mail.send(to, passwordChangedMail({ firstName })),
+      )
+      .catch(() => undefined);
+  }
 
   /**
    * À appeler dans la transaction qui change l'adresse : tous les liens envoyés à l'ancienne

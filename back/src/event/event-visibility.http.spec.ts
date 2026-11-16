@@ -84,6 +84,9 @@ describe('Visibilité des brouillons (HTTP)', () => {
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
     },
+    organization: {
+      findMany: jest.fn().mockResolvedValue([{ id: 10 }]),
+    },
   };
   const taskService = {
     findOne: jest.fn((id: number) => Promise.resolve(TASKS[id] ?? null)),
@@ -102,7 +105,7 @@ describe('Visibilité des brouillons (HTTP)', () => {
     ['bénévole', () => as(VOLUNTEER_ID, user_role.volunteer)],
     [
       'organisateur extérieur',
-      () => as(OTHER_ORGANISATOR_ID, user_role.organisator),
+      () => as(OTHER_ORGANISATOR_ID, user_role.volunteer),
     ],
   ];
 
@@ -161,14 +164,14 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it('brouillon sans association introuvable pour un organisateur', async () => {
       await request(app.getHttpServer())
         .get('/event/3')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(404);
     });
 
     it('brouillon visible par le gestionnaire de son association (édition)', async () => {
       const res = await request(app.getHttpServer())
         .get('/event/2')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
       expect(res.body.id).toBe(2);
     });
@@ -207,7 +210,7 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it('événement d’une association suspendue visible par son propriétaire et un admin', async () => {
       await request(app.getHttpServer())
         .get('/event/4')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
       await request(app.getHttpServer())
         .get('/event/4')
@@ -260,6 +263,8 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it.each(AUDIENCES_REFUSED.slice(0, 2))(
       'GET /event/homePage (%s) ne retient que les événements publiés',
       async (_label, headers) => {
+        // Compte membre d'aucune association
+        prisma.organization.findMany.mockResolvedValueOnce([]);
         await request(app.getHttpServer())
           .get('/event/homePage')
           .set(headers())
@@ -269,12 +274,22 @@ describe('Visibilité des brouillons (HTTP)', () => {
       },
     );
 
-    it('GET /event/homePage (organisateur) : seuls ses propres brouillons sont inclus', async () => {
+    it('GET /event/homePage (membre d’association) : seuls les brouillons de ses associations sont inclus', async () => {
       await request(app.getHttpServer())
         .get('/event/homePage')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
-      expect(clubService.findAllByOwner).toHaveBeenCalledWith(OWNER_ID);
+      // Associations possédées OU gérées (gestionnaire inclus)
+      expect(prisma.organization.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { user_id: OWNER_ID },
+              { organization_manager: { some: { user_id: OWNER_ID } } },
+            ],
+          },
+        }),
+      );
       whereClauses().forEach((where) => {
         // Soit une liste publique filtrée, soit « Vos événements » limité à ses associations
         expect(where.is_publish === true || where.organization_id === 10).toBe(
@@ -313,11 +328,11 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it('le gestionnaire voit les tâches de son brouillon', async () => {
       await request(app.getHttpServer())
         .get('/Task/event/2')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
       await request(app.getHttpServer())
         .get('/task/200')
-        .set(as(OWNER_ID, user_role.organisator))
+        .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
     });
 

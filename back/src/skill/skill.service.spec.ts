@@ -2,13 +2,20 @@
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { SkillService } from './skill.service';
+import { PrismaService } from 'prisma/prisma.service';
 
 describe('SkillService', () => {
   let service: SkillService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SkillService],
+      providers: [
+        SkillService,
+        {
+          provide: PrismaService,
+          useValue: { skill: { findMany: jest.fn().mockResolvedValue([]) } },
+        },
+      ],
     }).compile();
 
     service = module.get<SkillService>(SkillService);

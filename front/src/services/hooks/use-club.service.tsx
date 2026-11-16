@@ -36,6 +36,9 @@ function useInvalidateClubs(withEvents = false) {
   const queryClient = useQueryClient();
   return () => {
     queryClient.invalidateQueries({ queryKey: ["club"] });
+    // Appartenance modifiée (création, invitation, transfert) : l'espace organisateur s'ouvre
+    // ou se ferme sans reconnexion (GET /account → isOrganizer)
+    queryClient.invalidateQueries({ queryKey: ["account"] });
     if (withEvents) {
       queryClient.invalidateQueries({
         predicate: (query) => EVENT_KEY_ROOTS.includes(String(query.queryKey[0])),

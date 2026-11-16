@@ -370,7 +370,11 @@ export class EventService {
   }
   async findEventOrganizator(user: AuthUser) {
     const now = new Date();
-    const ClubTab = await this.clubService.findAllByOwner(user.userId);
+    // Associations possédées ou gérées : un gestionnaire voit aussi leurs événements
+    const ClubTab = await this.prismaService.organization.findMany({
+      where: ResourceAccessService.managedOrganizationsWhere(user.userId),
+      select: { id: true },
+    });
     const EventOrga: Awaited<
       ReturnType<EventService['findUpcomingClubEvents']>
     > = [];
@@ -681,15 +685,21 @@ export class EventService {
 
     const { Event } = await this.findAll(1);
 
-    // `role` provient de `user.role` : `user` est forcément défini dans ces deux branches
-    if (role === user_role.organisator && user) {
-      const YourEvent = await this.findEventOrganizator(user);
-      return { EventUpcoming, EventNeed, Event, YourEvent, page: 1 };
-    }
-
-    if (role === user_role.volunteer && user) {
-      const YourEvent = await this.findEventVolunteer(user);
-      return { EventUpcoming, EventNeed, Event, YourEvent, page: 1 };
+    // Compte connecté : activités cumulées (BL-IDENT-01) — missions du bénévole et, s'il gère
+    // des associations, leurs événements à venir.
+    if (role !== 'guest' && user) {
+      const [YourEvent, YourOrganizedEvent] = await Promise.all([
+        this.findEventVolunteer(user),
+        this.findEventOrganizator(user),
+      ]);
+      return {
+        EventUpcoming,
+        EventNeed,
+        Event,
+        YourEvent,
+        YourOrganizedEvent,
+        page: 1,
+      };
     }
 
     return { EventUpcoming, EventNeed, Event, page: 1 };

@@ -94,10 +94,10 @@ export class FeedbackOrganizationService {
     });
   }
 
-  // Récupère les notifications pour un organisateur
+  // Récupère les notifications des associations gérées (propriétaire ou gestionnaire)
   async getNotifications(organizatorId: number) {
     const clubs = await this.prismaService.organization.findMany({
-      where: { user_id: organizatorId },
+      where: ResourceAccessService.managedOrganizationsWhere(organizatorId),
       select: { id: true },
     });
 

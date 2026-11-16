@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { UserModule } from './user/user.module';
+import { AccountModule } from './account/account.module';
 import { ClubModule } from './club/club.module';
 import { AddressModule } from './address/address.module';
 import { DomainModule } from './domain/domain.module';
@@ -28,6 +29,7 @@ import { FeedbackOrganizationModule } from './feedback_organization/feedback_org
     PrismaModule,
     AuthModule,
     UserModule,
+    AccountModule,
     ClubModule,
     AddressModule,
     DomainModule,

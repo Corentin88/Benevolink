@@ -54,6 +54,59 @@ export function passwordResetMail(params: {
   });
 }
 
+export function emailChangeMail(params: {
+  firstName?: string | null;
+  url: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'email_change',
+    subject: 'Confirmez votre nouvelle adresse e-mail',
+    title: 'Confirmez votre nouvelle adresse',
+    paragraphs: [
+      greeting(params.firstName),
+      'Vous avez demandé à utiliser cette adresse pour votre compte Bénévolink. Elle ne remplacera l’adresse actuelle qu’après confirmation.',
+    ],
+    action: { label: 'Confirmer cette adresse', url: params.url },
+    notes: [
+      'Ce lien est valable 24 heures et ne peut être utilisé qu’une seule fois.',
+      'Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : aucun changement ne sera effectué.',
+    ],
+  });
+}
+
+export function emailChangeNoticeMail(params: {
+  firstName?: string | null;
+}): RenderedMail {
+  return renderLayout({
+    type: 'email_change_notice',
+    subject: 'Demande de changement d’adresse e-mail',
+    title: 'Changement d’adresse demandé',
+    paragraphs: [
+      greeting(params.firstName),
+      'Une demande de changement de l’adresse e-mail de votre compte Bénévolink vient d’être effectuée. Votre adresse actuelle reste active tant que la nouvelle n’est pas confirmée.',
+    ],
+    notes: [
+      'Si vous n’êtes pas à l’origine de cette demande, modifiez votre mot de passe et annulez le changement depuis les paramètres de votre compte.',
+    ],
+  });
+}
+
+export function passwordChangedMail(params: {
+  firstName?: string | null;
+}): RenderedMail {
+  return renderLayout({
+    type: 'password_changed',
+    subject: 'Votre mot de passe a été modifié',
+    title: 'Mot de passe modifié',
+    paragraphs: [
+      greeting(params.firstName),
+      'Le mot de passe de votre compte Bénévolink vient d’être modifié. Vos autres sessions ont été déconnectées.',
+    ],
+    notes: [
+      'Si vous n’êtes pas à l’origine de ce changement, utilisez « Mot de passe oublié » sur la page de connexion pour reprendre la main sur votre compte.',
+    ],
+  });
+}
 export function managerInvitationMail(params: {
   organizationName: string;
   inviter: PersonName;

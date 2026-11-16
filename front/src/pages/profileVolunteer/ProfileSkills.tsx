@@ -1,188 +1,267 @@
-import { useState } from "react";
-import { Skill } from "../../config/Skill";
-import { Category } from "../../config/Category";
-import { CategorySkills } from "../../config/CategorySkills";
+import { useEffect, useId, useState } from "react";
+import { Plus, X } from "lucide-react";
+import Alert from "../../components/ui/Alert";
+import Button from "../../components/ui/Button";
+import Card from "../../components/ui/Card";
+import LoadingState from "../../components/ui/LoadingState";
+import SectionHeader from "../../components/ui/SectionHeader";
+import {
+  MAX_DOMAINS,
+  MAX_SKILLS,
+  SKILL_LEVEL_LABELS,
+  type SkillLevel,
+  type SkillLevelInput,
+} from "../../interfaces/Account";
+import {
+  useMyDomains,
+  useMySkills,
+  useReplaceMyDomains,
+  useReplaceMySkills,
+  useSkillSuggestions,
+} from "../../services/hooks/use-account.service";
+import { useGetDomain } from "../../services/hooks/use-domain.service";
+import { getApiErrorMessage } from "../../services/utils/api-error";
 
-interface SkillBenevole {
-  skill : Skill
-  category: Category;
-  level: number;
+const normalize = (s: string) => s.trim().toLocaleLowerCase("fr");
+
+interface EditorProps {
+  initialSkills: SkillLevel[];
+  initialDomains: string[];
+  catalog: string[];
 }
 
-const ProfileSkills = () => {
-
-  const [isEditing, setIsEditing] = useState(false);
-  const [search, setSearch] = useState("");
-
-
-const [skills, setSkills] = useState<SkillBenevole[]>([
-  { skill: Skill.Accueil , category: Category.Service, level: 3 },
-  { skill: Skill.Menage, category: Category.Nettoyage, level: 3 },
-  ]);
-
-  const deleteSkill = (skill_delete: Skill) => {
-    setSkills(skills.filter(skill => skill.skill !== skill_delete));
-  };
-
-  const updateLevel = (skill_update: Skill, newLevel: number) => {
-    setSkills(skills.map(skill =>
-      skill.skill === skill_update ? { ...skill, level: newLevel } : skill
-    ));
-  };
-
-  // On filtre les compétences pour n'afficher que celles qui correspondent à la recherche et qui ne sont pas déjà ajoutées
-  // Object.values(Skill) retourne un tableau de toutes les valeurs de l'objet Skill, sans la clé.
-  const suggestions = Object.values(Skill).filter(skill =>
-    skill.toLowerCase().startsWith(search.toLowerCase()) &&
-    !skills.find(s => s.skill === skill)
+const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) => {
+  const [skills, setSkills] = useState<SkillLevelInput[]>(() =>
+    initialSkills.map((s) => ({ name: s.skill_name, level: s.level })),
   );
+  const [domains, setDomains] = useState<string[]>(initialDomains);
+  const [draftName, setDraftName] = useState("");
+  const [draftLevel, setDraftLevel] = useState(3);
+  const [query, setQuery] = useState("");
+  const [saved, setSaved] = useState(false);
+  const listId = useId();
 
-  const addSkillFromSearch = (skillAddFromSearch: { skill: Skill; category: Category; level: number }) => {
-    setSkills([
-      ...skills,
-      {
-        skill: skillAddFromSearch.skill,
-        category: skillAddFromSearch.category,
-        level: skillAddFromSearch.level,
-      }
-    ]);
-    setSearch("");
+  // Les suggestions suivent la saisie avec un léger délai
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(draftName.trim()), 250);
+    return () => clearTimeout(t);
+  }, [draftName]);
+  const { data: suggestions = [] } = useSkillSuggestions(query);
+
+  const replaceSkills = useReplaceMySkills();
+  const replaceDomains = useReplaceMyDomains();
+  const isSaving = replaceSkills.isPending || replaceDomains.isPending;
+  const error = replaceSkills.error ?? replaceDomains.error;
+
+  // Domaines enregistrés mais retirés du catalogue : restent affichés pour pouvoir les décocher
+  const domainOptions = [...new Set([...catalog, ...domains])];
+
+  const addSkill = () => {
+    const name = draftName.trim();
+    if (!name || skills.length >= MAX_SKILLS) return;
+    setSaved(false);
+    setSkills((current) => {
+      const exists = current.some((s) => normalize(s.name) === normalize(name));
+      return exists
+        ? current.map((s) => (normalize(s.name) === normalize(name) ? { ...s, level: draftLevel } : s))
+        : [...current, { name, level: draftLevel }];
+    });
+    setDraftName("");
+  };
+
+  const toggleDomain = (name: string) => {
+    setSaved(false);
+    setDomains((current) =>
+      current.includes(name) ? current.filter((d) => d !== name) : current.length >= MAX_DOMAINS ? current : [...current, name],
+    );
+  };
+
+  const save = async () => {
+    setSaved(false);
+    try {
+      await replaceSkills.mutateAsync(skills);
+      await replaceDomains.mutateAsync(domains);
+      setSaved(true);
+    } catch {
+      // Message affiché via replaceSkills.error / replaceDomains.error
+    }
   };
 
   return (
-    <div className="py-16">
-
-      <div className="max-w-7xl mx-auto px-8">
-
-        <div className="flex justify-between items-center mb-10">
-          <div className="max-w-7xl mx-auto px-8">
-
-            <h1 className="text-3xl font-bold text-black tracking-tight">
-              Gestion des compétences
-            </h1>
-          </div>
-            <button
-              className="btn bg-black text-white hover:bg-gray-800 px-8 shadow-md"
-              onClick={() => setIsEditing(!isEditing)}
+    <div className="w-full max-w-2xl space-y-5">
+      <Card elevated as="section">
+        <SectionHeader
+          as="h2"
+          className="!mb-4"
+          title="Compétences"
+          description={`Facultatif. ${skills.length}/${MAX_SKILLS} — indiquez votre niveau de 1 (débutant) à 5 (expert).`}
+        />
+        <div className="flex flex-col sm:flex-row gap-2 sm:items-end mb-4">
+          <label className="flex-1 min-w-0">
+            <span className="block text-sm font-medium text-ink mb-1">Ajouter une compétence</span>
+            <input
+              className="input input-bordered w-full bg-surface text-ink"
+              value={draftName}
+              maxLength={60}
+              list={listId}
+              placeholder="Ex. premiers secours"
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addSkill();
+                }
+              }}
+            />
+            <datalist id={listId}>
+              {suggestions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </label>
+          <label>
+            <span className="block text-sm font-medium text-ink mb-1">Niveau</span>
+            <select
+              className="select select-bordered w-full bg-surface text-ink"
+              value={draftLevel}
+              onChange={(e) => setDraftLevel(Number(e.target.value))}
             >
-              {isEditing ? "TERMINER" : "GÉRER VOS COMPÉTENCES"}
-            </button>
-          </div>
-        {/* BARRE DE RECHERCHE (MODE EDITION) */}
-        {isEditing && (
-          <div className="mb-12 relative text-black max-w-xl">
-
-          <input
-            type="text"
-            placeholder="Rechercher une compétence :"
-            className="input input-bordered w-full pr-12 text-lg bg-transparent focus:bg-transparent border border-gray-300"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-            {/* Suggestions dropdown */}
-            {search && suggestions.length > 0 && (
-              <div className="absolute w-full bg-white shadow-xl rounded-xl mt-2 border z-10">
-
-                {suggestions.map((skill, index) => {
-
-                  //object.entries retourne un tableau de paires [clé, valeur] pour chaque entrée de l'objet.
-                  //[_, skills] ignore la clé et ne garde que les compétences du tableau de chaque catégorie.
-                  const category = Object.entries(CategorySkills).find(
-                    ([_, skills]) => skills.includes(skill)
-                    //?.[0] permet de récupérer la première catégorie trouvée, ou undefined si aucune catégorie ne correspond. On cast ensuite en Category pour éviter les erreurs de type.
-                  )?.[0] as Category;
-
-                  return (
-                    <div
-                      key={index}
-                      onClick={() => addSkillFromSearch({skill, category, level: 1})}
-                      className="px-4 py-3 hover:bg-gray-100 cursor-pointer transition"
-                    >
-                      <div className="font-medium">{skill}</div>
-                      <div className="text-sm text-gray-500">
-                        {category}
-                      </div>
-                    </div>
-                  );
-                })}
-
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* LISTE DES COMPETENCES */}
-        <div className="space-y-8">
-
-          {skills.length === 0 ? (
-
-            <div className="bg-white rounded-2xl shadow-md p-12 text-center border border-gray-100">
-              <h3 className="text-xl font-semibold mb-3">
-                Aucune compétence renseignée
-              </h3>
-              <p className="text-gray-500">
-                Merci d'en ajouter pour compléter votre profil.
-              </p>
-            </div>
-
-          ) : (
-
-          skills.map(skill => (
-            <div
-              key={skill.skill}
-              className="bg-white rounded-2xl shadow-md duration-300 p-8 border border-gray-100"
-            >
-              <div className="flex justify-between items-center">
-
-                <div>
-                  <h3 className="text-xl font-semibold text-black">
-                    {skill.skill}
-                  </h3>
-                  <p className="text-sm text-gray-500">
-                    {skill.category}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-6">
-
-                  {isEditing ? (
-                    <input
-                      type="number"
-                      min={1}
-                      max={5}
-                      value={skill.level}
-                      onChange={(e) =>
-                        updateLevel(skill.skill, Number(e.target.value))
-                      }
-                    className="px-6 py-2 bg-gray-100 text-black rounded-xl font-semibold text-lg"
-                    />
-                  ) : (
-                    <div className="px-6 py-2 bg-gray-100 text-black rounded-xl font-semibold text-lg">
-                      {skill.level}
-                    </div>
-                  )}
-
-                  {isEditing && (
-                    <button
-                      onClick={() => deleteSkill(skill.skill)}
-                      className="btn btn-error rounded-xl"
-                    >
-                      ✕
-                    </button>
-                  )}
-
-                </div>
-
-              </div>
-            </div>
-          ))
-        )}
-
+              {Object.entries(SKILL_LEVEL_LABELS).map(([level, label]) => (
+                <option key={level} value={level}>
+                  {level} — {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            icon={<Plus className="w-4 h-4" aria-hidden="true" />}
+            onClick={addSkill}
+            disabled={!draftName.trim() || skills.length >= MAX_SKILLS}
+          >
+            Ajouter
+          </Button>
         </div>
 
+        {skills.length === 0 ? (
+          <p className="text-sm text-ink-muted">Aucune compétence renseignée. Vous pouvez en ajouter, ce n&apos;est pas obligatoire.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {skills.map((skill) => (
+              <li key={normalize(skill.name)} className="flex flex-wrap items-center gap-2 py-2">
+                <span className="flex-1 min-w-32 text-sm font-medium text-ink break-words">{skill.name}</span>
+                <select
+                  aria-label={`Niveau de ${skill.name}`}
+                  className="select select-bordered select-sm bg-surface text-ink"
+                  value={skill.level}
+                  onChange={(e) => {
+                    setSaved(false);
+                    setSkills((current) =>
+                      current.map((s) => (s.name === skill.name ? { ...s, level: Number(e.target.value) } : s)),
+                    );
+                  }}
+                >
+                  {Object.entries(SKILL_LEVEL_LABELS).map(([level, label]) => (
+                    <option key={level} value={level}>
+                      {level} — {label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  aria-label={`Retirer la compétence ${skill.name}`}
+                  className="ds-motion p-1.5 rounded-lg text-ink-subtle hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  onClick={() => {
+                    setSaved(false);
+                    setSkills((current) => current.filter((s) => s.name !== skill.name));
+                  }}
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card elevated as="section">
+        <SectionHeader
+          as="h2"
+          className="!mb-4"
+          title="Domaines d'intérêt"
+          description={`Facultatif. ${domains.length}/${MAX_DOMAINS} sélectionné${domains.length > 1 ? "s" : ""}.`}
+        />
+        {domainOptions.length === 0 ? (
+          <p className="text-sm text-ink-muted">Aucun domaine n&apos;est proposé pour le moment.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-2" aria-label="Domaines d'intérêt">
+            {domainOptions.map((name) => {
+              const active = domains.includes(name);
+              return (
+                <li key={name}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={active}
+                    onClick={() => toggleDomain(name)}
+                    className={`ds-motion text-sm px-3 py-1.5 rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                      active
+                        ? "bg-brand-100 text-brand-700 border-brand-200 font-medium"
+                        : "bg-surface text-ink-muted border-line-strong hover:text-ink"
+                    }`}
+                  >
+                    {name}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+
+      {error && <Alert>{getApiErrorMessage(error, "Impossible d'enregistrer vos compétences et intérêts.")}</Alert>}
+      {saved && <Alert tone="success">Compétences et centres d&apos;intérêt enregistrés.</Alert>}
+
+      <div className="flex justify-end">
+        <Button onClick={save} loading={isSaving}>
+          Enregistrer
+        </Button>
       </div>
     </div>
+  );
+};
+
+/** Onglet « Compétences et intérêts » : listes réelles du profil, enregistrées en une fois. */
+const ProfileSkills = () => {
+  const skillsQuery = useMySkills();
+  const domainsQuery = useMyDomains();
+  const catalogQuery = useGetDomain();
+
+  if (skillsQuery.isLoading || domainsQuery.isLoading || catalogQuery.isLoading) {
+    return <LoadingState label="Chargement de vos compétences…" />;
+  }
+  if (skillsQuery.isError || domainsQuery.isError || !skillsQuery.data || !domainsQuery.data) {
+    return (
+      <div className="w-full max-w-2xl space-y-3">
+        <Alert>{getApiErrorMessage(skillsQuery.error ?? domainsQuery.error, "Impossible de charger vos compétences.")}</Alert>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            skillsQuery.refetch();
+            domainsQuery.refetch();
+          }}
+        >
+          Réessayer
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <SkillsEditor
+      initialSkills={skillsQuery.data}
+      initialDomains={domainsQuery.data}
+      catalog={(catalogQuery.data ?? []).map((d) => d.name)}
+    />
   );
 };
 

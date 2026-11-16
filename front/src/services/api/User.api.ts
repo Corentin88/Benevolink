@@ -13,7 +13,7 @@ export class UserApi {
 
     }
 
-    static async updateRole(id: number, role: "volunteer" | "organisator" | "admin"): Promise<void> {
+    static async updateRole(id: number, role: "volunteer" | "admin"): Promise<void> {
         try {
           const {data}  = await api.patch(`user/${id}/role`, { role });
           return data;

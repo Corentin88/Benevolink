@@ -75,7 +75,7 @@ const ProfilePage = () => {
 
     }
 
-    navigate("/Profile-benevole/ProfileMain"); // redirection
+    navigate("/profile-benevole/ProfileMain"); // redirection
   };
 
   return (

@@ -1,10 +1,12 @@
 import { ForbiddenException } from '@nestjs/common';
 import { user_role } from 'prisma/generated/prisma/enums';
 
-/** Rôles qu'un visiteur peut choisir lui-même via l'inscription publique. */
+/**
+ * Rôle attribuable via l'inscription publique : bénévole uniquement. L'activité d'organisateur
+ * découle ensuite de l'appartenance à une association (BL-IDENT-01), pas d'un rôle.
+ */
 export const SELF_ASSIGNABLE_ROLES: readonly user_role[] = [
   user_role.volunteer,
-  user_role.organisator,
 ];
 
 /**

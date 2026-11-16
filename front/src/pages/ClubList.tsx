@@ -15,8 +15,8 @@ import { useAuthStore } from "../store/auth.store";
 const ClubList = () => {
   const user = useAuthStore((state) => state.user);
   const { data: clubList = [], isLoading, isError } = useMyClubs();
-  // Création réservée aux organisateurs et administrateurs (API POST /club/create)
-  const canCreate = user?.role === "organisator" || user?.role === "admin";
+  // Tout compte peut créer une association (adresse vérifiée exigée par l'API)
+  const canCreate = !!user;
 
   const count = clubList.length;
   const subtitle = isLoading

@@ -42,7 +42,8 @@ export type OrganizationMemberRole = 'owner' | 'manager';
 /**
  * Contrôles d'autorisation centralisés sur les ressources rattachées à une association.
  *
- * Modèle de droits (jalon 2a) :
+ * Modèle de droits (jalons 2a/2c) — aucun rôle « organisateur » : un même compte est bénévole
+ * et, s'il est membre d'une association, organisateur pour elle seule :
  *  - propriétaire unique : `organization.user_id` ;
  *  - gestionnaires : table `organization_manager` (le propriétaire n'y figure jamais) ;
  *  - « gérer » l'association (modifier, gérer ses événements) = propriétaire OU gestionnaire ;
@@ -94,6 +95,28 @@ export class ResourceAccessService {
         code: 'EMAIL_NOT_VERIFIED',
       });
     }
+  }
+
+  /** Filtre Prisma : associations dont l'utilisateur est propriétaire OU gestionnaire. */
+  static managedOrganizationsWhere(userId: number) {
+    return {
+      OR: [
+        { user_id: userId },
+        { organization_manager: { some: { user_id: userId } } },
+      ],
+    };
+  }
+
+  /**
+   * Activité organisateur (BL-IDENT-01) : propriétaire ou gestionnaire d'au moins une
+   * association, quel que soit son état. Sert uniquement à l'affichage de l'espace
+   * organisateur : chaque action reste contrôlée association par association.
+   */
+  async isOrganizer(userId: number): Promise<boolean> {
+    const count = await this.prismaService.organization.count({
+      where: ResourceAccessService.managedOrganizationsWhere(userId),
+    });
+    return count > 0;
   }
 
   isAdmin(user: AuthUser | undefined): boolean {

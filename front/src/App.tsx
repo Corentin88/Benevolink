@@ -37,6 +37,9 @@ import DomainsPage from "./pages/admin/components/domains/DomainsPage";
 import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
+import ConfirmEmailChangePage from "./pages/auth/ConfirmEmailChangePage";
+import SettingsPage from "./pages/account/SettingsPage";
+import OrganizerRoute from "./services/utils/OrganizerRoute";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -68,32 +71,23 @@ const App = () => {
               <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
               <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
 
-              <Route
-                element={
-                  <PrivateRoute allowedRoles={["organisator", "admin"]} />
-                }
-              >
-                <Route path="/club/create" element={<CreateClub />} />
-                <Route path="/event/create" element={<CreateEvenement />} />
-                <Route path="/event/:id/edit" element={<CreateEvenement />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/feedback/:eventId" element={<FeedbackPage />} />
-              </Route>
+              <Route path="/confirmer-email" element={<ConfirmEmailChangePage />} />
 
-              {/* Tout utilisateur connecté : un gestionnaire invité peut être bénévole.
-                  Les droits réels (propriétaire / gestionnaire) sont vérifiés par l'API. */}
+              {/* Tout compte connecté (bénévole, membre d'association ou admin) : un seul compte
+                  pour toutes les activités. Les droits réels sont vérifiés par l'API. */}
               <Route element={<PrivateRoute />}>
                 <Route path="/mes-associations" element={<ClubList />} />
                 <Route
                   path="/club/list/:organisatorId"
                   element={<Navigate to="/mes-associations" replace />}
                 />
+                {/* Tout compte peut créer une association (adresse vérifiée exigée par l'API) */}
+                <Route path="/club/create" element={<CreateClub />} />
                 <Route path="/club/:id/edit" element={<CreateClub />} />
                 <Route path="/club/:id/gestion" element={<ClubManagePage />} />
                 <Route path="/invitations" element={<InvitationsPage />} />
-              </Route>
+                <Route path="/parametres" element={<SettingsPage />} />
 
-              <Route element={<PrivateRoute allowedRoles={["volunteer"]} />}>
                 <Route
                   path="/profile-benevole/create"
                   element={<CreateProfilVolunteer />}
@@ -103,6 +97,14 @@ const App = () => {
                   <Route path="ProfileMain" element={<ProfileMain />} />
                   <Route path="ProfileSkills" element={<ProfileSkills />} />
                   <Route path="ProfileHistory" element={<ProfileHistory />} />
+                </Route>
+
+                {/* Espace organisateur : propriétaire ou gestionnaire d'une association, ou admin */}
+                <Route element={<OrganizerRoute />}>
+                  <Route path="/event/create" element={<CreateEvenement />} />
+                  <Route path="/event/:id/edit" element={<CreateEvenement />} />
+                  <Route path="/notifications" element={<NotificationsPage />} />
+                  <Route path="/feedback/:eventId" element={<FeedbackPage />} />
                 </Route>
               </Route>
 

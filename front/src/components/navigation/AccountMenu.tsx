@@ -2,16 +2,11 @@ import { useId, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router";
 import { ChevronDown, CircleUser } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
-import { getNavSections } from "../../config/navigation";
+import { getNavSections, getUserSpaces, SPACE_LABELS } from "../../config/navigation";
+import { useIsOrganizer } from "../../services/hooks/use-account.service";
 import { useDismiss } from "../../services/hooks/use-dismiss";
 import LogoutButton from "./LogoutButton";
 import { navRowClasses } from "./navLinkClasses";
-
-const ROLE_LABELS = {
-  volunteer: "Bénévole",
-  organisator: "Organisateur",
-  admin: "Administrateur",
-} as const;
 
 /**
  * Menu « Mon compte » : liens de chaque espace autorisé + déconnexion.
@@ -20,6 +15,7 @@ const ROLE_LABELS = {
  */
 const AccountMenu = () => {
   const user = useAuthStore((state) => state.user);
+  const isOrganizer = useIsOrganizer();
   const location = useLocation();
   // Le menu est lié à la page où il a été ouvert : il se ferme à la navigation
   const [openAt, setOpenAt] = useState<string | null>(null);
@@ -31,7 +27,11 @@ const AccountMenu = () => {
   useDismiss(containerRef, open, () => setOpenAt(null), buttonRef);
 
   if (!user) return null;
-  const sections = getNavSections(user);
+  const sections = getNavSections(user, isOrganizer);
+  // Activités cumulées, ex. « Espace bénévole · Espace organisateur »
+  const activities = getUserSpaces(user, isOrganizer)
+    .map((space) => SPACE_LABELS[space])
+    .join(" · ");
 
   return (
     <div ref={containerRef} className="relative">
@@ -61,8 +61,7 @@ const AccountMenu = () => {
           className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] bg-surface rounded-2xl border border-line shadow-card-hover p-2 z-50"
         >
           <p className="px-3 pt-2 pb-3 text-xs text-ink-subtle border-b border-line mb-2">
-            Connecté en tant que{" "}
-            <span className="font-semibold text-ink">{ROLE_LABELS[user.role]}</span>
+            Vos espaces : <span className="font-semibold text-ink">{activities}</span>
           </p>
 
           {sections.map((section) => (

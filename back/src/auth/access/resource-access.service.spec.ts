@@ -6,8 +6,8 @@ import {
 import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 import { ResourceAccessService, AuthUser } from './resource-access.service';
 
-const OWNER: AuthUser = { userId: 1, role: user_role.organisator };
-const OTHER_ORGANISATOR: AuthUser = { userId: 2, role: user_role.organisator };
+const OWNER: AuthUser = { userId: 1, role: user_role.volunteer };
+const OTHER_ORGANISATOR: AuthUser = { userId: 2, role: user_role.volunteer };
 const VOLUNTEER: AuthUser = { userId: 3, role: user_role.volunteer };
 const ADMIN: AuthUser = { userId: 99, role: user_role.admin };
 // Gestionnaire invité : peut avoir le rôle volunteer

@@ -30,12 +30,7 @@ export class TaskController {
   // }
 
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get('/Task/Event/:eventId/user/')
   findAllTaskOneEventOneUser(

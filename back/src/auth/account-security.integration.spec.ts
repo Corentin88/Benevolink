@@ -494,7 +494,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
     let orgId: number;
 
     beforeAll(async () => {
-      owner = await createUser('owner', true, user_role.organisator);
+      owner = await createUser('owner', true, user_role.volunteer);
       const org = await prisma.organization.create({
         data: {
           name: `Asso <b>2b</b> ${SUFFIX}`,
@@ -507,7 +507,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
     });
 
     it('création d’association refusée si l’adresse n’est pas vérifiée (403 EMAIL_NOT_VERIFIED)', async () => {
-      const u = await createUser('createur', false, user_role.organisator);
+      const u = await createUser('createur', false, user_role.volunteer);
       const { error, body } = await errorBody(
         clubs.create(
           {

@@ -30,7 +30,7 @@ export class ProfileApi {
 static async createUserByAdmin(body: {
   mail: string;
   password: string;
-  role: "volunteer" | "organisator" | "admin";
+  role: "volunteer" | "admin";
   profil: { first_name: string; last_name: string };
 }) {
   // Route administrative dédiée (protégée par le rôle admin côté serveur)

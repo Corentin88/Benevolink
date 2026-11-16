@@ -85,7 +85,7 @@ describe('ClubService (intégration)', () => {
       data: {
         mail: 'test.integration.club@test.fr',
         password: 'hashedpassword123',
-        role: user_role.organisator,
+        role: user_role.volunteer,
         // Adresse vérifiée : requise pour créer une association (jalon 2b)
         email_verified_at: new Date(),
       },
@@ -216,7 +216,7 @@ describe('ClubService (intégration)', () => {
       const result = await clubService.findOneByOwner(
         testClubId,
         testUserId, // c'est bien le propriétaire
-        user_role.organisator,
+        user_role.volunteer,
       );
       expect(result).toBeDefined();
     });
@@ -249,7 +249,7 @@ describe('ClubService (intégration)', () => {
     it('devrait archiver le club (status = archived) sans le supprimer', async () => {
       await clubService.remove(testClubId, {
         userId: testUserId,
-        role: user_role.organisator,
+        role: user_role.volunteer,
       });
 
       // On vérifie directement en base que le club existe encore

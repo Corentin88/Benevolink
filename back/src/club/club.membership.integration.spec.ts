@@ -108,9 +108,9 @@ describe('Associations â€” gestionnaires, invitations, transferts, statuts (intÃ
     await purgeTestData();
 
     const roles = {
-      owner: user_role.organisator,
+      owner: user_role.volunteer,
       manager: user_role.volunteer,
-      outsider: user_role.organisator,
+      outsider: user_role.volunteer,
       invitee: user_role.volunteer,
       admin: user_role.admin,
     } as const;

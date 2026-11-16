@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   IsEmail,
   IsEnum,
+  IsOptional,
   IsStrongPassword,
   ValidateNested,
 } from 'class-validator';
@@ -24,8 +25,10 @@ export class CreateUserDto {
   @IsStrongPassword(PASSWORD_RULES)
   password: string;
 
+  /** Facultatif (défaut : volunteer). Inscription publique : volunteer uniquement. */
+  @IsOptional()
   @IsEnum(user_role)
-  role: user_role;
+  role?: user_role;
 
   // @IsOptional()
   @ValidateNested() // Valide récursivement les propriétés de l'objet imbriqué, cela veut dire que si l'objet CreateAddressDto a des propriétés qui sont des objets, elles seront aussi validées

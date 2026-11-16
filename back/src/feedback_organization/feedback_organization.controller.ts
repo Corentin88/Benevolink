@@ -14,7 +14,8 @@ import { CreateFeedbackOrganizationDto } from './dto/create-feedback_organizatio
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { user_role } from 'prisma/generated/prisma/client';
 
-@Roles(user_role.organisator, user_role.admin)
+// Tout compte connecté : chaque action est limitée aux événements des associations gérées
+@Roles(user_role.volunteer, user_role.admin)
 @Controller('feedback')
 export class FeedbackOrganizationController {
   constructor(private readonly feedbackService: FeedbackOrganizationService) {}

@@ -4,7 +4,7 @@ import { navPillClasses } from "../../components/navigation/navLinkClasses";
 
 const TABS = [
   { to: "ProfileMain", label: "Profil", icon: UserRound },
-  { to: "ProfileSkills", label: "Compétences", icon: Sparkles },
+  { to: "ProfileSkills", label: "Compétences et intérêts", icon: Sparkles },
   { to: "ProfileHistory", label: "Historique", icon: History },
 ];
 

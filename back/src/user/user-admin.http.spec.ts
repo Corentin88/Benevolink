@@ -137,9 +137,9 @@ describe('Administration des utilisateurs (HTTP)', () => {
     });
 
     it.each(ROUTES)(
-      '%s %s : 403 pour un bénévole ou un organisateur',
+      '%s %s : 403 pour un compte non admin',
       async (method, url, body) => {
-        for (const role of [user_role.volunteer, user_role.organisator]) {
+        for (const role of [user_role.volunteer]) {
           const req = request(app.getHttpServer())
             [method](url)
             .set(as(TARGET_ID, role));
@@ -157,13 +157,22 @@ describe('Administration des utilisateurs (HTTP)', () => {
       await request(app.getHttpServer())
         .patch(`/user/${TARGET_ID}/role`)
         .set(admin())
-        .send({ role: 'organisator' })
+        .send({ role: 'admin' })
         .expect(200);
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: TARGET_ID },
-        data: { role: 'organisator' },
+        data: { role: 'admin' },
         omit: SAFE_USER_OMIT,
       });
+    });
+
+    it('PATCH /user/:id/role : ancien rôle organisateur → 400 (droits par appartenance)', async () => {
+      await request(app.getHttpServer())
+        .patch(`/user/${TARGET_ID}/role`)
+        .set(admin())
+        .send({ role: 'organisator' })
+        .expect(400);
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it('PATCH /user/:id/role : rôle inconnu → 400', async () => {

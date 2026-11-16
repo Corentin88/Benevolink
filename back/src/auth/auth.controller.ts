@@ -16,7 +16,7 @@ import { AuthService } from './auth.service';
 import { JwtService } from '@nestjs/jwt';
 import { UserService } from 'src/user/user.service';
 import { LoginDto } from './dto/login-dto';
-import { user } from 'prisma/generated/prisma/client';
+import { user, user_role } from 'prisma/generated/prisma/client';
 import { CreateUserDto } from 'src/user/dto/create-user.dto';
 import { Public } from 'src/utils/decorators/public-decorators';
 import type { Request, Response } from 'express';
@@ -86,7 +86,7 @@ export class AuthController {
     @Body() body: CreateUserDto,
   ): Promise<SafeUser & { emailVerified: boolean }> {
     // S2 : jamais de rôle admin via l'inscription publique (voir POST /user pour le back-office)
-    assertSelfAssignableRole(body.role);
+    assertSelfAssignableRole(body.role ?? user_role.volunteer);
     const count = await this.userService.countByEmail(body.mail);
     if (count) throw new ConflictException('Email already exists');
     // UserService.create émet le jeton et envoie l'e-mail de vérification (non bloquant)

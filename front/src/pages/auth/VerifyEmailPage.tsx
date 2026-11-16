@@ -10,6 +10,7 @@ import { getApiErrorStatus } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { getSpaceShortcut, getUserSpaces } from "../../config/navigation";
 import { consumeUrlToken } from "../../services/utils/url-token";
+import { useIsOrganizer } from "../../services/hooks/use-account.service";
 
 /**
  * Confirmation de l'adresse e-mail via le lien reçu : /verifier-email?token=…
@@ -20,6 +21,7 @@ const VerifyEmailPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
+  const isOrganizer = useIsOrganizer();
   const verify = useVerifyEmail();
   const { mutate: verifyToken } = verify;
 
@@ -44,10 +46,11 @@ const VerifyEmailPage = () => {
   // 400 = lien invalide ou expiré ; autre erreur = problème réseau / serveur
   const isInvalidLink = !token || getApiErrorStatus(verify.error) === 400;
 
-  const spaceShortcut = getUserSpaces(user)
+  const spaceShortcut = getUserSpaces(user, isOrganizer)
     .map((space) => getSpaceShortcut(space, user))
     .find((item) => item !== null);
-  const canCreateClub = user?.role === "organisator" || user?.role === "admin";
+  // Tout compte peut créer une association une fois son adresse vérifiée
+  const canCreateClub = !!user;
 
   return (
     <div className="px-4 py-12 sm:py-16">

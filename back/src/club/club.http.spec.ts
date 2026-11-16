@@ -132,7 +132,7 @@ describe('Associations — routes HTTP (jalon 2a)', () => {
     it("transmet l'utilisateur authentifié (jamais un id client) au service", async () => {
       await request(app.getHttpServer())
         .post('/club/10/transfer')
-        .set(as(7, user_role.organisator))
+        .set(as(7, user_role.volunteer))
         .send({ toUserId: 5 })
         .expect(201);
       expect(clubService.requestTransfer).toHaveBeenCalledWith(
@@ -145,16 +145,16 @@ describe('Associations — routes HTTP (jalon 2a)', () => {
     it('GET /club/list/:id refusé pour la liste d’un autre utilisateur', async () => {
       await request(app.getHttpServer())
         .get('/club/list/2')
-        .set(as(1, user_role.organisator))
+        .set(as(1, user_role.volunteer))
         .expect(403);
     });
   });
 
   describe('routes admin', () => {
     it.each(ADMIN_ROUTES)(
-      '%s %s refusé à un organisateur et à un bénévole',
+      '%s %s refusé à un compte non admin',
       async (method, url, handler, body) => {
-        for (const role of [user_role.organisator, user_role.volunteer]) {
+        for (const role of [user_role.volunteer]) {
           await request(app.getHttpServer())
             [method](url)
             .set(as(2, role))
@@ -195,7 +195,7 @@ describe('Associations — routes HTTP (jalon 2a)', () => {
 
   describe('DTO invalides → 400', () => {
     const admin = () => as(99, user_role.admin);
-    const member = () => as(1, user_role.organisator);
+    const member = () => as(1, user_role.volunteer);
 
     it.each([
       ['mail invalide', 'not-an-email'],

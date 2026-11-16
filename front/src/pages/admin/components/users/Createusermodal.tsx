@@ -18,7 +18,7 @@ import ProfilForm from "../../../../components/Profilform";
 interface CreateUserFormValues {
   mail: string;
   password: string;
-  role: "volunteer" | "organisator" | "admin";
+  role: "volunteer" | "admin";
   profil: {
     first_name: string;
     last_name: string;
@@ -45,7 +45,7 @@ interface CreateUserModalProps {
 
 // Boutons de sélection du rôle
 const ROLE_OPTIONS: {
-  value: "volunteer" | "organisator" | "admin";
+  value: "volunteer" | "admin";
   label: string;
   style: string;
   activeStyle: string;
@@ -56,12 +56,7 @@ const ROLE_OPTIONS: {
     style: "border-line-strong text-ink-muted hover:border-brand-400",
     activeStyle: "bg-brand-100 border-brand-400 text-brand-700",
   },
-  {
-    value: "organisator",
-    label: "Organisateur",
-    style: "border-line-strong text-ink-muted hover:border-sky-400",
-    activeStyle: "bg-sky-50 border-sky-400 text-sky-800",
-  },
+
   {
     value: "admin",
     label: "Admin",

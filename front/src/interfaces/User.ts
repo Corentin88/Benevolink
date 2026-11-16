@@ -1,10 +1,14 @@
 import type { Profil } from "./Profil";
 
+/**
+ * Rôle global : "volunteer" (tout compte) ou "admin". L'activité d'organisateur ne dépend
+ * pas du rôle mais de l'appartenance à une association (GET /account → isOrganizer).
+ */
 export interface User {
     id?: number;
     mail: string;
     password: string;
-    role: "volunteer" | "organisator" | "admin";
+    role: "volunteer" | "admin";
 }
 
 export interface SignupData {
@@ -12,7 +16,8 @@ export interface SignupData {
     password: string;
     confirmPassword?: string;
     acceptTerms?: boolean;
-    role: "volunteer" | "organisator" | "admin";
+    /** Facultatif : l'inscription publique crée toujours un compte bénévole */
+    role?: "volunteer";
     profil: Profil;
 }
 
@@ -61,7 +66,7 @@ export interface MeResponse {
 export interface UserSummary {
   id: number;
   mail: string;
-  role: "volunteer" | "organisator" | "admin";
+  role: "volunteer" | "admin";
   created_at: string;
   profil: Profil[] | null;
 }

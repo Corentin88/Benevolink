@@ -22,23 +22,9 @@ const EvenementPage = () => {
     const { data: userTasks = [] } = useTaskOneEventVolunteer(EventId ?? 0)
     const { data: userClub = [] } = useMyClubs(!!user)
 
-    let isAuth: boolean = false;
-    let isBene: boolean = false;
-
-    switch (user?.role) {
-        case "organisator":
-            isAuth = true
-            isBene = false
-            break;
-
-        case "volunteer":
-            isAuth = true
-            isBene = true
-            break;
-
-        default:
-            break;
-    }
+    // Compte unique (BL-IDENT-01) : vue organisateur si le compte gère l'association de
+    // l'événement, vue bénévole sinon (isBene est calculé plus bas, une fois l'événement chargé).
+    const isAuth: boolean = !!user;
 
     useEffect(() => {
         if (EventId === null || Number.isNaN(EventId)) {
@@ -72,6 +58,7 @@ const EvenementPage = () => {
     const End = new Date(eventLoad.end)
     const isVolunteerThisEvent: boolean = userTasks?.length > 0;
     const isOrganizatorThisEvent: boolean = userClub.some(club => club.id === eventLoad?.organization_id);
+    const isBene: boolean = !isOrganizatorThisEvent;
 
     const openModal = () => {
         const divModal = document.getElementById("inscription_Modal") as HTMLDialogElement | null

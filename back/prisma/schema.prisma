@@ -30,6 +30,7 @@ model domain {
   name                String                @id @unique(map: "name") @db.VarChar(100)
   domain_organization domain_organization[]
   event_domain        event_domain[]
+  user_domain         user_domain[]
 
   @@index([name], map: "DOMAIN_index_0")
 }
@@ -323,7 +324,7 @@ model user {
   id                              Int                               @id @default(autoincrement())
   mail                            String                            @unique(map: "mail") @db.VarChar(100)
   password                        String                            @db.VarChar(255)
-  role                            user_role
+  role                            user_role                         @default(volunteer)
   refreshToken                    String?                           @db.VarChar(255)
   /// Adresse e-mail confirmée (null : non vérifiée ; remis à null quand l'e-mail change)
   email_verified_at               DateTime?                         @db.DateTime(0)
@@ -341,6 +342,7 @@ model user {
   organization_transfers_sent     organization_ownership_transfer[] @relation("organization_transfer_from")
   organization_transfers_received organization_ownership_transfer[] @relation("organization_transfer_to")
   user_token                      user_token[]
+  user_domain                     user_domain[]
 
   @@index([mail], map: "USER_index_0")
 }
@@ -352,6 +354,8 @@ model user_token {
   user_id    Int
   type       user_token_type
   token_hash String          @unique @db.Char(64)
+  /// email_change uniquement : adresse à appliquer après confirmation
+  new_mail   String?         @db.VarChar(100)
   expires_at DateTime        @db.DateTime(0)
   used_at    DateTime?       @db.DateTime(0)
   created_at DateTime        @default(now()) @db.DateTime(0)
@@ -373,6 +377,18 @@ model user_apply_task {
 
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
+}
+
+/// Domaines d'intérêt déclarés par un utilisateur (profil bénévole, facultatif)
+model user_domain {
+  user_id     Int
+  domain_name String   @db.VarChar(100)
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  user        user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  domain      domain   @relation(fields: [domain_name], references: [name], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([user_id, domain_name])
+  @@index([domain_name])
 }
 
 model user_skill {
@@ -406,8 +422,9 @@ enum task_status {
   canceled
 }
 
+/// Rôle global. Les droits d'organisateur ne dépendent pas du rôle mais de l'appartenance
+/// à une association (organization.user_id ou organization_manager), cf. BL-IDENT-01.
 enum user_role {
-  organisator
   volunteer
   admin
 }
@@ -457,4 +474,6 @@ enum ownership_transfer_status {
 enum user_token_type {
   email_verification
   password_reset
+  /// Changement d'adresse : la nouvelle adresse (new_mail) n'est appliquée qu'après confirmation
+  email_change
 }

@@ -33,13 +33,10 @@ import { user_role } from 'prisma/generated/prisma/client';
 /**
  * Routes de gestion ouvertes à tout utilisateur connecté : les droits réels
  * (propriétaire / gestionnaire) sont contrôlés dans le service via ResourceAccessService.
- * Un gestionnaire invité peut avoir le rôle volunteer (rôles revus au jalon 2c).
+ * Il n'existe pas de rôle « organisateur » : tout compte peut créer une association (adresse
+ * vérifiée) et en devenir propriétaire ou gestionnaire.
  */
-const ANY_MEMBER = [
-  user_role.admin,
-  user_role.organisator,
-  user_role.volunteer,
-] as const;
+const ANY_MEMBER = [user_role.admin, user_role.volunteer] as const;
 
 /*
  * Ordre de déclaration : les routes à segments statiques (mine, invitations/…, transfers/…)
@@ -49,7 +46,7 @@ const ANY_MEMBER = [
 export class ClubController {
   constructor(private readonly clubService: ClubService) {}
 
-  @Roles(user_role.admin, user_role.organisator)
+  @Roles(...ANY_MEMBER)
   @Post('create')
   async create(
     @Body() createClubDto: CreateClubDto,

@@ -18,9 +18,9 @@ import { ROLE_LABELS, ROLE_TONES, ROLES } from "../../../../config/roles";
 type ItemFilter = "events" | "feedbacks" | "organisations";
 
 // Onglets disponibles selon le rôle de l'utilisateur
+// Compte unique : missions, évaluations et associations possédées pour tout compte non admin
 const ROLE_FILTERS: Record<string, ItemFilter[]> = {
-  volunteer: ["events", "feedbacks"],
-  organisator: ["events", "organisations"],
+  volunteer: ["events", "feedbacks", "organisations"],
 };
 
 const ITEM_LABELS: Record<ItemFilter, string> = {

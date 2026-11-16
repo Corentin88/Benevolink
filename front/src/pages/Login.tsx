@@ -5,7 +5,6 @@ import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
-import { ClubApi } from "../services/api/Club.api";
 
 const Login = () => {
 
@@ -24,16 +23,8 @@ const Login = () => {
   const onSubmit = async (data: LoginFormData) => {
    try {
       setFormError("");
-      const response = await signin.mutateAsync(data);
-      const user = response.user;
-      // Un organisateur sans association est guidé vers « Mes associations »
-      if (user.role === "organisator") {
-        // Un échec de cette vérification ne doit pas faire échouer la connexion
-        const clubs = await ClubApi.getMine().catch(() => null);
-        if (clubs && clubs.length === 0) {
-          return navigate("/mes-associations");
-        }
-      }
+      await signin.mutateAsync(data);
+      // Compte unique : retour à l'accueil, quelles que soient les activités du compte
       navigate("/");
     }
     catch {

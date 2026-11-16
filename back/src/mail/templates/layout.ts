@@ -2,6 +2,9 @@
 export type MailTemplateType =
   | 'email_verification'
   | 'password_reset'
+  | 'email_change'
+  | 'email_change_notice'
+  | 'password_changed'
   | 'manager_invitation'
   | 'invitation_accepted'
   | 'invitation_declined'

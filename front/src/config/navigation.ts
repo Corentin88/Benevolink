@@ -1,10 +1,10 @@
 /**
  * Navigation par espace utilisateur.
  *
- * Un compte peut accéder à plusieurs espaces (BL-IDENT-01) : les espaces sont
- * calculés à partir de l'utilisateur, jamais choisis librement. Aujourd'hui ils
- * découlent du rôle unique renvoyé par l'API ; quand les appartenances
- * d'association existeront (lot 2), seule `getUserSpaces` devra évoluer.
+ * Un compte cumule plusieurs espaces (BL-IDENT-01) sans se reconnecter : tout
+ * compte non admin est bénévole ; l'espace organisateur s'ajoute dès qu'il est
+ * propriétaire ou gestionnaire d'une association (`isOrganizer`, GET /account,
+ * hook `useIsOrganizer`). L'administration reste un rôle global distinct.
  *
  * Rappel : masquer un lien n'est pas une sécurité. Les droits restent
  * vérifiés par l'API et par <PrivateRoute>.
@@ -16,6 +16,7 @@ import {
   CalendarPlus,
   CalendarSearch,
   History,
+  Settings,
   LayoutDashboard,
   Mail,
   Map as MapIcon,
@@ -51,15 +52,16 @@ export const SPACE_LABELS: Record<UserSpace, string> = {
   admin: "Administration",
 };
 
-/** Espaces auxquels l'utilisateur a effectivement droit (miroir des PrivateRoute). */
-export function getUserSpaces(user: SessionUser): UserSpace[] {
+/**
+ * Espaces de l'utilisateur (miroir des PrivateRoute / OrganizerRoute).
+ * `isOrganizer` : membre d'au moins une association (fourni par `useIsOrganizer`).
+ */
+export function getUserSpaces(user: SessionUser, isOrganizer = false): UserSpace[] {
   switch (user?.role) {
     case "volunteer":
-      return ["volunteer"];
-    case "organisator":
-      return ["organizer"];
+      return isOrganizer ? ["volunteer", "organizer"] : ["volunteer"];
     case "admin":
-      // Les routes organisateur acceptent le rôle admin (App.tsx et API club/event)
+      // Un admin peut gérer toutes les associations (API club/event)
       return ["admin", "organizer"];
     default:
       return [];
@@ -78,7 +80,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
     case "volunteer":
       return [
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
-        { label: "Mes compétences", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
+        { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
       ];
     case "organizer":
@@ -105,29 +107,29 @@ export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem |
 }
 
 /**
- * Liens communs à tout utilisateur connecté, quel que soit son espace :
- * invitations à gérer une association et transferts de propriété reçus.
- * « Mes associations » y figure aussi lorsque l'espace organisateur ne le
- * propose pas déjà (gestionnaire invité ayant le rôle bénévole).
+ * Liens communs à tout utilisateur connecté : invitations (gestion d'association,
+ * transferts), paramètres du compte, et « Créer une association » tant que
+ * l'espace organisateur n'est pas ouvert (tout compte peut en créer une).
  */
-export function getAccountNav(user: SessionUser): NavItem[] {
+export function getAccountNav(user: SessionUser, isOrganizer = false): NavItem[] {
   if (!user?.id) return [];
-  const spaces = getUserSpaces(user);
+  const spaces = getUserSpaces(user, isOrganizer);
   return [
     ...(spaces.includes("organizer")
       ? []
-      : [{ label: "Mes associations", to: "/mes-associations", icon: Building2 }]),
+      : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
     { label: "Invitations", to: "/invitations", icon: Mail },
+    { label: "Paramètres du compte", to: "/parametres", icon: Settings },
   ];
 }
 
-export function getNavSections(user: SessionUser): NavSection[] {
-  const sections: NavSection[] = getUserSpaces(user).map((space) => ({
+export function getNavSections(user: SessionUser, isOrganizer = false): NavSection[] {
+  const sections: NavSection[] = getUserSpaces(user, isOrganizer).map((space) => ({
     space,
     title: SPACE_LABELS[space],
     items: getSpaceNav(space),
   }));
-  const accountItems = getAccountNav(user);
+  const accountItems = getAccountNav(user, isOrganizer);
   if (accountItems.length > 0) {
     sections.push({ space: "account", title: "Mon compte", items: accountItems });
   }
