@@ -13,13 +13,15 @@ import type { LucideIcon } from "lucide-react";
 import {
   BellRing,
   Building2,
+  CalendarClock,
+  CalendarDays,
   CalendarPlus,
   CalendarSearch,
   History,
-  Settings,
   LayoutDashboard,
   Mail,
   Map as MapIcon,
+  Settings,
   ShieldCheck,
   Sparkles,
   Tags,
@@ -82,10 +84,12 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
+        { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
       ];
     case "organizer":
       return [
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
+        { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
         { label: "Notifications", to: "/notifications", icon: BellRing },
       ];

@@ -1,14 +1,17 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import HomePage from "./pages/HomePage";
-import EvenementPage from "./pages/EvenementPage";
+import EventDetailPage from "./pages/events/EventDetailPage";
 import Login from "./pages/Login";
 import ChooseSignup from "./pages/ChooseSignUp";
 import SignUp from "./pages/SignUp";
 import NotFoundPage from "./pages/base/NotFoundPage";
 
 import ProfilClub from "./pages/ProfileClub";
-import CreateEvenement from "./pages/CreateEvenement";
+import EventFormPage from "./pages/events/EventFormPage";
+import MyEventsPage from "./pages/events/MyEventsPage";
+import EventTasksPage from "./pages/events/EventTasksPage";
+import MyReconfirmationsPage from "./pages/events/MyReconfirmationsPage";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
 import ClubManagePage from "./pages/ClubManagePage";
@@ -67,7 +70,7 @@ const App = () => {
               <Route path="/auth/signup" element={<SignUp />} />
               <Route path="/club/:id" element={<ProfilClub />} />
               <Route path="/geo-localisation" element={<GeoCodingLocation />} />
-              <Route path="/event/:id" element={<EvenementPage />} />
+              <Route path="/event/:id" element={<EventDetailPage />} />
               <Route path="/conditions" element={<ConditionsPage />} />
               <Route path="/verifier-email" element={<VerifyEmailPage />} />
               <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
@@ -89,6 +92,8 @@ const App = () => {
                 <Route path="/club/:id/gestion" element={<ClubManagePage />} />
                 <Route path="/invitations" element={<InvitationsPage />} />
                 <Route path="/parametres" element={<SettingsPage />} />
+                {/* Bénévole : réponses aux changements d'horaires de ses missions */}
+                <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
 
                 <Route
                   path="/profile-benevole/create"
@@ -103,8 +108,10 @@ const App = () => {
 
                 {/* Espace organisateur : propriétaire ou gestionnaire d'une association, ou admin */}
                 <Route element={<OrganizerRoute />}>
-                  <Route path="/event/create" element={<CreateEvenement />} />
-                  <Route path="/event/:id/edit" element={<CreateEvenement />} />
+                  <Route path="/mes-evenements" element={<MyEventsPage />} />
+                  <Route path="/event/create" element={<EventFormPage />} />
+                  <Route path="/event/:id/edit" element={<EventFormPage />} />
+                  <Route path="/event/:id/taches" element={<EventTasksPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/feedback/:eventId" element={<FeedbackPage />} />
                 </Route>

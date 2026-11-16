@@ -4,6 +4,7 @@
  * Prisma et services annexes simulés. Aucune écriture en base réelle.
  */
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { SEAT_HOLDING } from 'src/task/task-view';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -25,7 +26,9 @@ import { SkillCategoryService } from 'src/skill_category/skill_category.service'
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { TaskService } from 'src/task/task.service';
 import { UpdateClubDto } from 'src/club/dto/update-club.dto';
-import { UpdateEventDto } from './dto/update-event.dto';
+import { CreateTaskDto } from 'src/task/dto/create-task.dto';
+import { UpdateSlotDto } from 'src/task/dto/update-slot.dto';
+import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SECRET = 'test-secret-event-sensitive';
 const OWNER_ID = 1; // gère l'association 10, qui porte l'événement 5
@@ -36,16 +39,13 @@ const ADMIN_ID = 4;
 const validTask = () => ({
   name: 'Accueil',
   description: 'Accueil du public',
-  start: '2030-01-01T08:00:00.000Z',
-  end: '2030-01-01T12:00:00.000Z',
   type: 'during',
-  status: 'in_progress',
-  number_of_volunteer: 2,
-  skill_category: ['Autre'],
-  slot_task: [
+  skills: ['Premiers secours'],
+  slots: [
     {
-      date: '2030-01-01',
-      slots: { morning: true, afternoon: false, evening: false },
+      start: '2030-01-01T08:00:00.000Z',
+      end: '2030-01-01T12:00:00.000Z',
+      capacity: 2,
     },
   ],
 });
@@ -53,7 +53,6 @@ const validTask = () => ({
 const validEvent = () => ({
   name: 'Tournoi',
   description: 'Tournoi annuel',
-  organization: 'Club',
   organization_id: 10,
   StartDate: '2030-01-01T08:00:00.000Z',
   EndDate: '2030-01-01T18:00:00.000Z',
@@ -65,8 +64,24 @@ const validEvent = () => ({
   },
   Domain: ['Sport'],
   Images: [{ title: 'Affiche', url: 'https://example.org/affiche.png' }],
-  Tasks: [validTask()],
-  isPublish: false,
+});
+
+/** Événement complet renvoyé par findUnique avec `include` (réponse de l'API). */
+const fullEvent = (id: number) => ({
+  id,
+  name: 'Tournoi',
+  status: 'published',
+  organization_id: 10,
+  organization: {
+    user_id: OWNER_ID,
+    name: 'Club',
+    status: 'active',
+    organization_manager: [],
+  },
+  task: [],
+  address: null,
+  media_association: [],
+  event_domain: [],
 });
 
 describe('Routes événementielles sensibles (HTTP)', () => {
@@ -75,25 +90,37 @@ describe('Routes événementielles sensibles (HTTP)', () => {
 
   const prisma = {
     event: {
-      findUnique: jest.fn(({ where }) =>
+      findUnique: jest.fn(({ where, include }) =>
         Promise.resolve(
-          where.id === 5
-            ? {
-                id: 5,
-                organization_id: 10,
-                organization: { user_id: OWNER_ID },
-              }
-            : null,
+          ![5, 6].includes(where.id)
+            ? null
+            : include
+              ? fullEvent(where.id)
+              : {
+                  id: where.id,
+                  organization_id: 10,
+                  organization: { user_id: OWNER_ID },
+                },
         ),
       ),
+      // Événement 5 : publié, sans inscription
+      findUniqueOrThrow: jest.fn().mockResolvedValue({
+        status: 'published',
+        address_id: 1,
+        _count: { status_history: 1 },
+        task: [],
+      }),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
-      create: jest
-        .fn()
-        .mockResolvedValue({ id: 6, task: [], organization: { name: 'Club' } }),
+      create: jest.fn().mockResolvedValue({ id: 6 }),
       update: jest.fn(),
       delete: jest.fn(),
     },
+    event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
+    task_assign: { count: jest.fn().mockResolvedValue(0) },
+    user_apply_task: { count: jest.fn().mockResolvedValue(0) },
+    assignment_reconfirmation: { count: jest.fn().mockResolvedValue(0) },
+    $transaction: jest.fn(),
     organization: {
       // Association 10 : active (gérée par OWNER) — association 11 : suspendue (gérée par OWNER)
       findUnique: jest.fn(({ where }) =>
@@ -142,6 +169,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         },
         EventService,
         ResourceAccessService,
+        {
+          provide: ScheduleNotificationService,
+          useValue: {
+            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
+            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: PrismaService, useValue: prisma },
         {
           provide: TaskService,
@@ -207,12 +241,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       ['gestionnaire', () => owner()],
       ['admin', () => as(ADMIN_ID, user_role.admin)],
     ])(
-      '%s autorisé, mais suppression non implémentée (501) et aucune écriture',
+      '%s autorisé, mais un événement publié ne se supprime pas (409) et aucune écriture',
       async (_label, headers) => {
         await request(app.getHttpServer())
           .delete('/event/5')
           .set(headers())
-          .expect(501);
+          .expect(409);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
         expect(prisma.event.delete).not.toHaveBeenCalled();
         expect(prisma.event.update).not.toHaveBeenCalled();
       },
@@ -229,37 +264,11 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       expect(prisma.event.create).toHaveBeenCalled();
     });
 
-    it.each([
-      [
-        'écriture imbriquée task_assign',
-        { task_assign: { create: [{ user_id: 99 }] } },
-      ],
-      ['rattachement direct à un événement', { event_id: 1 }],
-      ['suivi de tâche', { task_tracking: { create: [] } }],
-    ])('tâche avec champ interne (%s) → 400', async (_label, extra) => {
-      const body = validEvent();
-      body.Tasks = [{ ...validTask(), ...extra }];
+    it('les tâches ne sont plus imbriquées dans l’événement (routes dédiées) → 400', async () => {
       await request(app.getHttpServer())
         .post('/event')
         .set(owner())
-        .send(body)
-        .expect(400);
-      expect(prisma.event.create).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['nom manquant', { name: undefined }],
-      ['type inconnu', { type: 'pendant' }],
-      ['nombre de bénévoles non entier', { number_of_volunteer: 'deux' }],
-      ['catégorie non textuelle', { skill_category: [{ connect: { id: 1 } }] }],
-      ['date invalide', { start: 'pas-une-date' }],
-    ])('tâche invalide (%s) → 400', async (_label, override) => {
-      const body = validEvent();
-      body.Tasks = [{ ...validTask(), ...override } as any];
-      await request(app.getHttpServer())
-        .post('/event')
-        .set(owner())
-        .send(body)
+        .send({ ...validEvent(), Tasks: [validTask()] })
         .expect(400);
       expect(prisma.event.create).not.toHaveBeenCalled();
     });
@@ -314,12 +323,71 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     });
   });
 
+  describe('Cycle de vie : jamais de publication implicite (BL-EVT-02)', () => {
+    it('la création enregistre toujours un brouillon', async () => {
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(validEvent())
+        .expect(201);
+      expect(prisma.event.create.mock.calls[0][0].data.status).toBe('draft');
+    });
+
+    it.each([
+      ['POST /event', 'post', '/event', { ...validEvent(), isPublish: true }],
+      [
+        'POST /event (statut)',
+        'post',
+        '/event',
+        { ...validEvent(), status: 'published' },
+      ],
+      [
+        'PATCH /event/:id (statut)',
+        'patch',
+        '/event/5',
+        { status: 'published' },
+      ],
+    ])('%s : champ de statut refusé (400)', async (_l, method, url, body) => {
+      await request(app.getHttpServer())
+        [method as 'post'](url)
+        .set(owner())
+        .send(body)
+        .expect(400);
+      expect(prisma.event.create).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it.each(['publish', 'close'])(
+      'POST /event/:id/%s refusé (403) à un organisateur extérieur',
+      async (action) => {
+        await request(app.getHttpServer())
+          .post(`/event/5/${action}`)
+          .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
+          .expect(403);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('POST /event/:id/cancel exige un motif (400)', async () => {
+      await request(app.getHttpServer())
+        .post('/event/5/cancel')
+        .set(owner())
+        .send({ reason: ' ' })
+        .expect(400);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('GET /event/managed exige une authentification (401)', async () => {
+      await request(app.getHttpServer()).get('/event/managed').expect(401);
+    });
+  });
+
   describe('PATCH /event/:id', () => {
     it('403 pour un organisateur qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .patch('/event/5')
         .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
-        .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
+        .send({ name: 'Nouveau titre' })
         .expect(403);
       expect(prisma.event.update).not.toHaveBeenCalled();
     });
@@ -328,7 +396,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       await request(app.getHttpServer())
         .patch('/event/5')
         .set(as(VOLUNTEER_ID, user_role.volunteer))
-        .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
+        .send({ name: 'Nouveau titre' })
         .expect(403);
     });
   });
@@ -341,7 +409,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         for (const [args] of prisma.event.findMany.mock.calls) {
           const taskInclude = args.include.task.include;
           expect(taskInclude.task_assign).toBeUndefined();
-          expect(taskInclude._count).toEqual({ select: { task_assign: true } });
+          // Compteur seulement, limité aux affectations qui occupent une place
+          expect(Object.keys(taskInclude._count.select)).toEqual([
+            'task_assign',
+          ]);
+          expect(taskInclude._count.select.task_assign).toEqual({
+            where: SEAT_HOLDING,
+          });
         }
       },
     );
@@ -383,30 +457,78 @@ describe('DTO imbriqués (validation directe)', () => {
     });
   });
 
-  describe('UpdateEventDto.Tasks', () => {
-    const base = { id: 5, address_id: 1, status: 'pending' };
-
-    it('tâche existante renvoyée par le frontend (id, task_assign, _count) acceptée', async () => {
-      const errors = await check(UpdateEventDto, {
-        ...base,
-        Tasks: [
-          {
-            ...validTask(),
-            id: 1,
-            task_assign: [],
-            _count: { task_assign: 0 },
-          },
-        ],
-      });
-      expect(errors).toHaveLength(0);
+  describe('CreateTaskDto / UpdateSlotDto', () => {
+    it('tâche valide avec créneaux acceptée', async () => {
+      expect(await check(CreateTaskDto, validTask())).toHaveLength(0);
     });
 
-    it('champ interne inconnu dans une tâche refusé', async () => {
-      const errors = await check(UpdateEventDto, {
-        ...base,
-        Tasks: [{ ...validTask(), event_id: 2 }],
-      });
-      expect(errors).not.toHaveLength(0);
+    it.each([
+      [
+        'écriture imbriquée task_assign',
+        { task_assign: { create: [{ user_id: 99 }] } },
+      ],
+      ['rattachement direct à un événement', { event_id: 1 }],
+      ['suivi de tâche', { task_tracking: { create: [] } }],
+      ['statut fourni par le client', { status: 'done' }],
+      ['ancien format de créneaux', { slot_task: [] }],
+    ])('champ interne (%s) refusé', async (_label, extra) => {
+      expect(
+        await check(CreateTaskDto, { ...validTask(), ...extra }),
+      ).not.toHaveLength(0);
+    });
+
+    it.each([
+      ['nom manquant', { name: undefined }],
+      ['type inconnu', { type: 'pendant' }],
+      ['aucun créneau', { slots: [] }],
+      ['catégorie non textuelle', { skill_category: [{ connect: { id: 1 } }] }],
+      [
+        'capacité nulle',
+        {
+          slots: [
+            {
+              start: '2030-01-01T08:00:00Z',
+              end: '2030-01-01T09:00:00Z',
+              capacity: 0,
+            },
+          ],
+        },
+      ],
+      [
+        'date invalide',
+        {
+          slots: [
+            { start: 'pas-une-date', end: '2030-01-01T09:00:00Z', capacity: 1 },
+          ],
+        },
+      ],
+      [
+        'affectation imbriquée dans un créneau',
+        {
+          slots: [
+            {
+              start: '2030-01-01T08:00:00Z',
+              end: '2030-01-01T09:00:00Z',
+              capacity: 1,
+              task_assign: { create: [] },
+            },
+          ],
+        },
+      ],
+    ])('tâche invalide (%s) refusée', async (_label, override) => {
+      expect(
+        await check(CreateTaskDto, { ...validTask(), ...override }),
+      ).not.toHaveLength(0);
+    });
+
+    it('créneau : version obligatoire, statut « cancelled » non modifiable à la main', async () => {
+      expect(await check(UpdateSlotDto, { capacity: 3 })).not.toHaveLength(0);
+      expect(
+        await check(UpdateSlotDto, { status: 'cancelled', version: 0 }),
+      ).not.toHaveLength(0);
+      expect(
+        await check(UpdateSlotDto, { status: 'closed', version: 0 }),
+      ).toHaveLength(0);
     });
   });
 });

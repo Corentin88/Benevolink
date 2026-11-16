@@ -3,7 +3,11 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { organization_status, user_role } from 'prisma/generated/prisma/enums';
+import {
+  event_status,
+  organization_status,
+  user_role,
+} from 'prisma/generated/prisma/enums';
 import { ResourceAccessService, AuthUser } from './resource-access.service';
 
 const OWNER: AuthUser = { userId: 1, role: user_role.volunteer };
@@ -79,14 +83,14 @@ describe('ResourceAccessService', () => {
 
   describe('canViewEvent / assertCanViewEvent', () => {
     const draft = {
-      is_publish: false,
+      status: event_status.draft,
       organization: {
         user_id: OWNER.userId,
         status: organization_status.active,
       },
     };
     const published = {
-      is_publish: true,
+      status: event_status.published,
       organization: {
         user_id: OWNER.userId,
         status: organization_status.active,
@@ -281,7 +285,7 @@ describe('ResourceAccessService', () => {
 
     it('un événement publié d’une association suspendue n’est visible que de ses membres et des admins', () => {
       const event = {
-        is_publish: true,
+        status: event_status.published,
         organization: {
           user_id: OWNER.userId,
           status: organization_status.suspended,

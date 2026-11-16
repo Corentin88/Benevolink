@@ -283,3 +283,92 @@ export function organizationUnsuspendedMail(params: {
     ],
   });
 }
+
+/** Plage horaire lisible dans le fuseau de l'événement (ex. « samedi 12 décembre, 09:00 – 12:00 »). */
+export function formatPeriod(start: Date, end: Date, timeZone: string): string {
+  const day = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const time = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const sameDay = day.format(start) === day.format(end);
+  return sameDay
+    ? `${day.format(start)}, ${time.format(start)} – ${time.format(end)}`
+    : `${day.format(start)} ${time.format(start)} – ${day.format(end)} ${time.format(end)}`;
+}
+
+/** Changement d'horaire d'une mission : reconfirmation demandée (BL-EVT-03). */
+export function scheduleChangeRequestMail(params: {
+  firstName?: string | null;
+  eventName: string;
+  taskName: string;
+  previous: string;
+  proposed: string;
+  reason: string;
+  url: string;
+}): RenderedMail {
+  return renderLayout({
+    type: 'schedule_change_request',
+    subject: `Nouvel horaire à confirmer — ${params.eventName}`,
+    title: 'Un horaire de votre mission a changé',
+    paragraphs: [
+      greeting(params.firstName),
+      [
+        'L’organisateur de ',
+        { strong: params.eventName },
+        ' a modifié l’horaire de la mission ',
+        { strong: params.taskName },
+        '.',
+      ],
+      ['Horaire accepté : ', { strong: params.previous }],
+      ['Nouvel horaire proposé : ', { strong: params.proposed }],
+      ['Motif : ', { strong: params.reason }],
+      'Votre place est conservée en attendant votre réponse. Indiquez si le nouvel horaire vous convient.',
+    ],
+    action: { label: 'Répondre', url: params.url },
+    notes: [
+      'Sans réponse avant le début du créneau, votre participation sera annulée : votre silence ne vaut pas accord.',
+    ],
+  });
+}
+
+/** Mission ou candidature annulée par l'organisateur (créneau ou événement annulé, BL-EVT-04). */
+export function engagementCancelledMail(params: {
+  firstName?: string | null;
+  eventName: string;
+  taskName: string;
+  period: string;
+  reason: string;
+  scope: 'slot' | 'event';
+}): RenderedMail {
+  return renderLayout({
+    type: 'engagement_cancelled',
+    subject: `${params.scope === 'event' ? 'Événement annulé' : 'Créneau annulé'} — ${params.eventName}`,
+    title:
+      params.scope === 'event'
+        ? 'Un événement a été annulé'
+        : 'Un créneau de votre mission a été annulé',
+    paragraphs: [
+      greeting(params.firstName),
+      [
+        params.scope === 'event' ? 'L’événement ' : 'Le créneau de la mission ',
+        {
+          strong: params.scope === 'event' ? params.eventName : params.taskName,
+        },
+        params.scope === 'event'
+          ? ' a été annulé par son organisateur.'
+          : ` (${params.eventName}) a été annulé par l’organisateur.`,
+      ],
+      ['Créneau concerné : ', { strong: params.period }],
+      ['Motif : ', { strong: params.reason }],
+      'Votre participation à ce créneau est annulée. Merci pour votre engagement.',
+    ],
+  });
+}

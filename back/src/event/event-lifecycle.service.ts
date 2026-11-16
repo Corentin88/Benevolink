@@ -1,0 +1,100 @@
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { PrismaService } from 'prisma/prisma.service';
+import { event_status } from 'prisma/generated/prisma/enums';
+import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
+import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
+
+const SYNC_INTERVAL_MS = 60_000;
+
+/**
+ * Transitions automatiques (BL-EVT-05, BL-EVT-06) : un événement publié passe `in_progress`
+ * à son début et `end` à son heure de fin. Chaque transition est historisée (user_id nul).
+ * Les reconfirmations sans réponse au début de leur créneau expirent (jalon 3c) : avant la
+ * clôture, pour qu'aucune demande ne reste en attente sur un événement terminé.
+ * Exécution au démarrage puis chaque minute, désactivée sous Jest.
+ */
+@Injectable()
+export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(EventLifecycleService.name);
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(
+    private readonly prismaService: PrismaService,
+    private readonly reconfirmations: ReconfirmationService,
+  ) {}
+
+  onModuleInit() {
+    if (process.env.JEST_WORKER_ID !== undefined) return;
+    void this.runSafely();
+    this.timer = setInterval(() => void this.runSafely(), SYNC_INTERVAL_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async runSafely() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.reconfirmations.expireDue();
+      await this.syncTimeBasedStatuses();
+    } catch (error) {
+      this.logger.error('Synchronisation des statuts impossible', error);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Applique les transitions horaires dues ; renvoie le nombre d'événements modifiés. */
+  async syncTimeBasedStatuses(now = new Date()): Promise<number> {
+    const due = await this.prismaService.event.findMany({
+      where: {
+        status: { in: ACTIVE_PUBLISHED_STATUSES },
+        OR: [
+          { end: { lte: now } },
+          { status: event_status.published, start: { lte: now } },
+        ],
+      },
+      select: { id: true, status: true, start: true, end: true },
+    });
+
+    let changed = 0;
+    for (const event of due) {
+      const target = timeBasedStatus(event.status, event.start, event.end, now);
+      if (target === event.status) continue;
+      const done = await this.prismaService.$transaction(async (tx) => {
+        // Garde sur le statut lu : une annulation concurrente n'est jamais écrasée
+        const { count } = await tx.event.updateMany({
+          where: { id: event.id, status: event.status },
+          data: {
+            status: target,
+            ...(target === event_status.end ? { closed_at: event.end } : {}),
+          },
+        });
+        if (count === 0) return false;
+        await tx.event_status_history.create({
+          data: {
+            event_id: event.id,
+            from_status: event.status,
+            to_status: target,
+            reason:
+              target === event_status.end
+                ? 'Clôture automatique à l’heure de fin'
+                : 'Début de l’événement',
+          },
+        });
+        return true;
+      });
+      if (done) changed++;
+    }
+    return changed;
+  }
+}

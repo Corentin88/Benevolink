@@ -1,9 +1,4 @@
-import type { Category } from "../../config/Category";
 import { api } from "../utils/axios-client";
-
-export interface ITaskPresetSkillCategory {
-    skill_CATEGORY: Category
-}
 
 export interface ITaskPreset {
     id: number
@@ -11,7 +6,10 @@ export interface ITaskPreset {
     status: "in_progress"
     type: "before" | "during" | "after"
     number_of_volunteer: number
-    taskpreset_skill_category: ITaskPresetSkillCategory[]
+    /** Compétences suggérées : compétences publiées du catalogue */
+    skills: string[]
+    /** Anciennes catégories (archive, non reprises) */
+    legacy_skill_categories: string[]
 }
 
 export class TaskPreset {

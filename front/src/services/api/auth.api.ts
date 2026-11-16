@@ -10,7 +10,7 @@ import type {
   ResetPasswordPayload,
   ResetPasswordResponse,
 } from "../../interfaces/User";
-import axios from "axios";
+import { refreshSession } from "../utils/session";
 
 
 
@@ -26,12 +26,9 @@ export class AuthApi {
     return data;
   }
 
+  /** Renouvellement partagé (un seul appel simultané, cf. services/utils/session.ts) */
   static async refresh(): Promise<AuthResponse> {
-    const { data } = await axios.get(`${import.meta.env.VITE_API_URL}/auth/refresh-token`, {
-      withCredentials: true,
-    });
-
-    return data;
+    return refreshSession();
   }
 
   static async logout(): Promise<void> {

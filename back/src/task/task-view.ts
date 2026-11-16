@@ -1,0 +1,139 @@
+import type { Prisma } from 'prisma/generated/prisma/client';
+import {
+  assignment_status,
+  task_slot_status,
+  user_apply_task_state,
+} from 'prisma/generated/prisma/enums';
+
+/** Candidatures encore actives (ni refusées ni annulées). */
+export const ACTIVE_APPLICATION_STATES: user_apply_task_state[] = [
+  user_apply_task_state.accept,
+  user_apply_task_state.in_progress,
+];
+
+/**
+ * Affectations qui occupent une place du créneau (capacité) : toutes sauf les annulées.
+ * Une affectation `change_pending` garde sa place tant que le bénévole n'a pas répondu.
+ */
+export const SEAT_HOLDING_ASSIGNMENT_STATUSES: assignment_status[] = [
+  assignment_status.active,
+  assignment_status.change_pending,
+  assignment_status.cancellation_requested,
+  assignment_status.completed,
+  assignment_status.no_show,
+];
+
+/** Engagements à venir encore modifiables : concernés par un changement d'horaire. */
+export const ENGAGED_ASSIGNMENT_STATUSES: assignment_status[] = [
+  assignment_status.active,
+  assignment_status.change_pending,
+  assignment_status.cancellation_requested,
+];
+
+/**
+ * Affectations confirmées pour le contrôle des chevauchements (BL-TASK-02) : une affectation
+ * `change_pending` n'est pas encore un accord sur le nouvel horaire.
+ */
+export const CONFIRMED_ASSIGNMENT_STATUSES: assignment_status[] = [
+  assignment_status.active,
+  assignment_status.cancellation_requested,
+];
+
+export const SEAT_HOLDING = {
+  status: { in: SEAT_HOLDING_ASSIGNMENT_STATUSES },
+} satisfies Prisma.task_assignWhereInput;
+
+/** Créneau tel que lu pour l'affichage : affectations comptées, jamais listées. */
+export const SLOT_SELECT = {
+  id: true,
+  start: true,
+  end: true,
+  capacity: true,
+  status: true,
+  version: true,
+  _count: { select: { task_assign: { where: SEAT_HOLDING } } },
+} satisfies Prisma.task_slotSelect;
+
+/**
+ * Tâche telle que renvoyée par l'API (fiche événement, listes, gestion) : créneaux triés,
+ * compétences recherchées (catalogue), nombre d'inscrits. L'ancien JSON `slot_task` n'est plus
+ * exposé ; les anciennes catégories sont renvoyées à part, en lecture seule.
+ */
+export const TASK_INCLUDE = {
+  include: {
+    _count: { select: { task_assign: { where: SEAT_HOLDING } } },
+    slots: {
+      select: SLOT_SELECT,
+      orderBy: [{ start: 'asc' }, { id: 'asc' }],
+    },
+    task_skill: {
+      select: { skill_name: true },
+      orderBy: { skill_name: 'asc' },
+    },
+    task_skill_category: { select: { skill_CATEGORY_NAME: true } },
+  },
+  omit: {
+    event_id: true,
+    created_at: true,
+    updated_at: true,
+    slot_task: true,
+  },
+} satisfies Prisma.taskFindManyArgs;
+
+/** Disponibilité affichée d'un créneau. */
+export type SlotAvailability =
+  | 'open'
+  | 'full'
+  | 'closed'
+  | 'cancelled'
+  | 'past';
+
+export function slotAvailability(
+  slot: { status: task_slot_status; capacity: number; end: Date },
+  assigned: number,
+  now: Date,
+): SlotAvailability {
+  if (slot.status === task_slot_status.cancelled) return 'cancelled';
+  if (slot.status === task_slot_status.closed) return 'closed';
+  if (slot.end.getTime() <= now.getTime()) return 'past';
+  if (assigned >= slot.capacity) return 'full';
+  return 'open';
+}
+
+type RawSlot = {
+  status: task_slot_status;
+  capacity: number;
+  end: Date;
+  _count: { task_assign: number };
+};
+type RawTask = {
+  slots: RawSlot[];
+  task_skill: { skill_name: string }[];
+  task_skill_category: { skill_CATEGORY_NAME: string }[];
+};
+
+/**
+ * Ajoute places restantes et disponibilité à chaque créneau, aplatit les compétences.
+ * `legacy_skill_categories` : anciennes catégories (archive du modèle précédent), à remplacer
+ * par des compétences du catalogue.
+ */
+export function presentTask<T extends RawTask>(task: T, now = new Date()) {
+  type Slot = T['slots'][number];
+  const { task_skill, task_skill_category, slots, ...rest } = task;
+  return {
+    ...rest,
+    skills: task_skill.map((s) => s.skill_name),
+    legacy_skill_categories: task_skill_category.map(
+      (c) => c.skill_CATEGORY_NAME,
+    ),
+    slots: (slots as Slot[]).map((slot) => {
+      const { _count, ...data } = slot;
+      return {
+        ...data,
+        assigned: _count.task_assign,
+        remaining: Math.max(slot.capacity - _count.task_assign, 0),
+        availability: slotAvailability(slot, _count.task_assign, now),
+      };
+    }),
+  };
+}

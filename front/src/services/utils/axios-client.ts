@@ -1,6 +1,6 @@
 import axios, { type AxiosInstance } from "axios";
 import { useAuthStore }              from "../../store/auth.store";
-import { AuthApi }                   from "../api/auth.api";
+import { refreshSession }            from "./session";
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -18,24 +18,6 @@ function axiosClient(): AxiosInstance {
     baseURL:         `${import.meta.env.VITE_API_URL}/`,
     withCredentials: true,
   });
-
-  // ---- MUTEX ----
-  let isRefreshing                                                                   = false;
-  let refreshSubscribers: { resolve: (token: string) => void, reject: () => void }[] = [];
-
-  const subscribeTokenRefresh = (resolve: (token: string) => void, reject: () => void): void => {
-    refreshSubscribers.push({ resolve, reject });
-  };
-
-  const onRefreshed = (token: string): void => {
-    refreshSubscribers.forEach(({ resolve }) => resolve(token));
-    refreshSubscribers = [];
-  };
-
-  const onRefreshFailed = (): void => {
-    refreshSubscribers.forEach(({ reject }) => reject());
-    refreshSubscribers = [];
-  };
 
   // ---- REQUEST INTERCEPTOR ----
   api.interceptors.request.use((config) => {
@@ -70,43 +52,22 @@ function axiosClient(): AxiosInstance {
         return Promise.reject(error);
       }
 
-      // 401 - Token expiré
-      if (error.response?.status === 401 && !error.config._retry) {
+      // 401 - Jeton d'accès expiré ou absent : un seul refresh partagé (refreshSession), puis rejeu.
+      // Les routes d'authentification ne déclenchent jamais de refresh (pas de boucle).
+      const url: string = error.config?.url ?? "";
+      if (error.response?.status === 401 && !error.config._retry && !url.startsWith("auth/")) {
         const originalRequest  = error.config;
         originalRequest._retry = true;
-
-        // Un refresh est déjà en cours → on met la requête en attente
-        if (isRefreshing) {
-          return new Promise((resolve, reject) => {
-            subscribeTokenRefresh((newToken) => {
-              originalRequest.headers.Authorization = `Bearer ${newToken}`;
-              resolve(api(originalRequest));
-            }, reject);
-          });
-        }
-
-        // Personne ne refresh → on pose le verrou et on refresh
-        isRefreshing = true;
-
         try {
-          const { accessToken, user }       = await AuthApi.refresh();
-          const { setAccessToken, setUser } = useAuthStore.getState();
-
-          setAccessToken(accessToken);
-          setUser(user);
-          onRefreshed(accessToken);
-
+          const { accessToken } = await refreshSession();
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
           return api(originalRequest);
-
         } catch (refreshError) {
-          onRefreshFailed(); // ✅ rejette toutes les requêtes en attente
-          useAuthStore.getState().clearAuth();
-          window.location.href = "/login";
+          // Session réellement expirée (refresh refusé) : retour à la connexion, une seule fois
+          if (!useAuthStore.getState().accessToken && !["/login", "/choose-signup"].includes(window.location.pathname)) {
+            window.location.href = "/login";
+          }
           return Promise.reject(refreshError);
-
-        } finally {
-          isRefreshing = false;
         }
       }
 
