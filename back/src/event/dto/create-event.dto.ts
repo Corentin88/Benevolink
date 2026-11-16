@@ -13,11 +13,11 @@ import {
 } from 'class-validator';
 import { CreateAddressDto } from 'src/address/dto/create-address.dto';
 import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
-import { CreateTaskDto } from 'src/task/dto/create-task.dto';
 
 /**
  * Création d'un événement : toujours en brouillon (BL-EVT-02). La publication est une action
- * explicite (`POST /event/:id/publish`) qui vérifie les champs obligatoires.
+ * explicite (`POST /event/:id/publish`) qui vérifie les champs obligatoires. Les tâches et
+ * créneaux se gèrent par leurs routes dédiées (`POST /event/:eventId/tasks`…).
  */
 export class CreateEventDto {
   @IsOptional()
@@ -67,12 +67,4 @@ export class CreateEventDto {
   @ValidateNested({ each: true })
   @Type(() => CreateMediaAssociationDto)
   Images?: CreateMediaAssociationDto[];
-
-  // Validation imbriquée obligatoire : sans elle, les objets bruts étaient transmis tels quels
-  // à Prisma (écritures imbriquées arbitraires, ex. task_assign).
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => CreateTaskDto)
-  Tasks?: CreateTaskDto[];
 }

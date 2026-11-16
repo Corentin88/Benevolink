@@ -8,6 +8,7 @@ import {
   Eye,
   Flag,
   History,
+  ListChecks,
   MapPin,
   Pencil,
   Send,
@@ -15,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import BackButton from "../../components/BackButton";
-import ProgressBar from "../../components/ProgressBar";
+import TaskPublicCard from "../../components/tasks/TaskPublicCard";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { EVENT_STATUS_META } from "../../config/eventStatus";
 import Alert from "../../components/ui/Alert";
@@ -40,8 +41,6 @@ import { useTaskOneEventVolunteer } from "../../services/hooks/use-task.service"
 import { getApiErrorData, getApiErrorMessage } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { formatEventRange, formatEventTime } from "../../utils/event-time";
-
-const TASK_TYPE_LABEL: Record<string, string> = { before: "Avant", during: "Pendant", after: "Après" };
 
 type Dialog = "publish" | "delete" | "close" | "cancel" | null;
 
@@ -103,6 +102,10 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
               Modifier
             </Link>
           )}
+          <Link to={`/event/${event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+            <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+            Tâches et créneaux
+          </Link>
           {status === "draft" && (
             <>
               <Button
@@ -294,25 +297,6 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
   );
 };
 
-const TaskItem = ({ task, timezone }: { task: Task; timezone: string }) => (
-  <li className="flex flex-col gap-2 rounded-xl border border-line p-3 sm:p-4">
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge tone="neutral">{TASK_TYPE_LABEL[task.type] ?? task.type}</Badge>
-      {task.status === "canceled" && <Badge tone="danger">Annulée</Badge>}
-      <span className="text-xs text-ink-subtle">
-        {formatEventRange(task.start, task.end, timezone).replace(/^Du /, "")}
-      </span>
-    </div>
-    <ProgressBar
-      isCard={false}
-      TaskName={task.name}
-      numberOfVolunteer={task._count?.task_assign ?? 0}
-      maxVolunteer={task.number_of_volunteer}
-    />
-    {task.description && <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>}
-  </li>
-);
-
 /** Fiche d'un événement : vue publique, et vue équipe (aperçu du brouillon, actions). */
 const EventDetailPage = () => {
   const user = useAuthStore((state) => state.user);
@@ -338,7 +322,11 @@ const EventDetailPage = () => {
   const address = [event.address?.num, event.address?.street, event.address?.postal_code, event.address?.city]
     .filter(Boolean)
     .join(" ");
-  const tasks = event.task ?? [];
+  // Tâches dans l'ordre du déroulé : avant, pendant, après, puis par horaire
+  const phaseOrder = { before: 0, during: 1, after: 2 } as const;
+  const tasks = [...(event.task ?? [])].sort(
+    (a, b) => phaseOrder[a.type] - phaseOrder[b.type] || new Date(a.start).getTime() - new Date(b.start).getTime(),
+  );
 
   return (
     <div className="px-4 py-6 sm:py-8">
@@ -434,7 +422,7 @@ const EventDetailPage = () => {
           ) : (
             <ul className="flex flex-col gap-3">
               {tasks.map((task) => (
-                <TaskItem key={task.id} task={task} timezone={tz} />
+                <TaskPublicCard key={task.id} task={task} timezone={tz} />
               ))}
             </ul>
           )}

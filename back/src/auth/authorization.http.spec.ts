@@ -269,7 +269,6 @@ describe('Autorisations HTTP (P0-3)', () => {
         postal_code: '75001',
         country: 'France',
       },
-      Tasks: [],
     };
     const validCreate = {
       organization_id: 10,

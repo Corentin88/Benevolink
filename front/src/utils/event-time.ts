@@ -65,3 +65,47 @@ export function formatEventRange(
   const short = new Intl.DateTimeFormat("fr-FR", { timeZone, dateStyle: "medium", timeStyle: "short" });
   return `Du ${short.format(new Date(start))} au ${short.format(new Date(end))}`;
 }
+
+/** Jour suivant d'une date « AAAA-MM-JJ ». */
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Créneau saisi par jour + heures dans le fuseau de l'événement → instants ISO UTC.
+ * Une heure de fin inférieure ou égale à l'heure de début désigne le lendemain : le créneau
+ * traverse minuit (ex. 22:00 → 02:00).
+ */
+export function slotFieldsToIso(
+  date: string,
+  startTime: string,
+  endTime: string,
+  timeZone = DEFAULT_EVENT_TIMEZONE,
+): { start: string; end: string; overnight: boolean } {
+  const overnight = endTime <= startTime;
+  return {
+    start: zonedInputToIso(`${date}T${startTime}`, timeZone),
+    end: zonedInputToIso(`${overnight ? nextDay(date) : date}T${endTime}`, timeZone),
+    overnight,
+  };
+}
+
+/** Instants d'un créneau → champs jour / heures dans le fuseau de l'événement. */
+export function isoToSlotFields(start: string, end: string, timeZone = DEFAULT_EVENT_TIMEZONE) {
+  const s = isoToZonedInput(start, timeZone);
+  const e = isoToZonedInput(end, timeZone);
+  return { date: s.slice(0, 10), startTime: s.slice(11, 16), endTime: e.slice(11, 16) };
+}
+
+/** « sam. 6 juin, 22:00 → 02:00 (+1 j) » */
+export function formatSlot(start: string | Date, end: string | Date, timeZone = DEFAULT_EVENT_TIMEZONE): string {
+  const day = new Intl.DateTimeFormat("fr-FR", { timeZone, weekday: "short", day: "numeric", month: "long" });
+  const dayKey = new Intl.DateTimeFormat("fr-CA", { timeZone });
+  const days = Math.round(
+    (new Date(dayKey.format(new Date(end))).getTime() - new Date(dayKey.format(new Date(start))).getTime()) / 86_400_000,
+  );
+  const suffix = days > 0 ? ` (+${days} j)` : "";
+  return `${day.format(new Date(start))}, ${formatEventTime(start, timeZone)} → ${formatEventTime(end, timeZone)}${suffix}`;
+}

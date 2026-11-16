@@ -265,6 +265,10 @@ model skill_has_category {
   @@index([skill_Category_name], map: "skill_Category_name")
 }
 
+/// Besoin de bénévolat d'un événement (phase avant / pendant / après).
+/// `start`, `end` et `number_of_volunteer` sont dérivés des créneaux non annulés (période couverte,
+/// somme des capacités) et maintenus par TaskService. `slot_task` : ancien format JSON
+/// (matin / après-midi / soir), conservé en lecture seule depuis le jalon 3b.
 model task {
   id                    Int                     @id @default(autoincrement())
   name                  String                  @db.VarChar(75)
@@ -274,6 +278,8 @@ model task {
   number_of_volunteer   Int
   start                 DateTime                @db.DateTime(0)
   end                   DateTime                @db.DateTime(0)
+  /// Verrou optimiste : incrémenté à chaque modification de la tâche ou de ses créneaux
+  version               Int                     @default(0)
   created_at            DateTime                @default(now()) @db.DateTime(0)
   updated_at            DateTime                @updatedAt @db.DateTime(0)
   event_id              Int
@@ -284,22 +290,47 @@ model task {
   task_skill_category   task_skill_category[]
   task_tracking         task_tracking[]
   user_apply_task       user_apply_task[]
+  slots                 task_slot[]
 
   @@index([event_id, type], map: "TASK_index_0")
+}
+
+/// Créneau de participation d'une tâche (BL-TASK-01..03) : horaires libres (UTC), capacité positive.
+/// Places restantes = capacité − affectations du créneau (calculées, jamais stockées).
+model task_slot {
+  id              Int               @id @default(autoincrement())
+  task_id         Int
+  start           DateTime          @db.DateTime(0)
+  end             DateTime          @db.DateTime(0)
+  capacity        Int
+  status          task_slot_status  @default(open)
+  /// Verrou optimiste du créneau (modification concurrente → 409)
+  version         Int               @default(0)
+  created_at      DateTime          @default(now()) @db.DateTime(0)
+  updated_at      DateTime          @updatedAt @db.DateTime(0)
+  task            task              @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_assign     task_assign[]
+  user_apply_task user_apply_task[]
+
+  @@index([task_id, start])
 }
 
 model task_assign {
   task_id    Int
   user_id    Int
-  created_at DateTime @default(now()) @db.DateTime(0)
-  updated_at DateTime @updatedAt @db.DateTime(0)
+  created_at DateTime   @default(now()) @db.DateTime(0)
+  updated_at DateTime   @updatedAt @db.DateTime(0)
   slot_task  Json
-  task       task     @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
-  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+  /// Créneau affecté (BL-TASK-03) ; suppression du créneau impossible tant qu'il est référencé
+  slot_id    Int?
+  slot       task_slot? @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task       task       @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
+  user       user       @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
 
   @@id([task_id, user_id])
   @@unique([task_id, user_id], map: "TASK_ASSIGN_index_0")
   @@index([user_id], map: "user_id")
+  @@index([slot_id])
 }
 
 model task_preset {
@@ -404,6 +435,9 @@ model user_apply_task {
   user_id    Int
   state      user_apply_task_state
   slot_task  Json
+  /// Créneau visé par la candidature (BL-TASK-03)
+  slot_id    Int?
+  slot       task_slot?            @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   created_at DateTime              @default(now()) @db.DateTime(0)
   updated_at DateTime              @updatedAt @db.DateTime(0)
   task       task                  @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
@@ -411,6 +445,7 @@ model user_apply_task {
 
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
+  @@index([slot_id])
 }
 
 /// Domaines d'intérêt déclarés par un utilisateur (profil bénévole, facultatif)
@@ -474,6 +509,14 @@ enum user_apply_task_state {
   in_progress
   denied
   /// Candidature close par l'annulation de l'événement (BL-EVT-04), conservée pour l'historique
+  cancelled
+}
+
+/// open : ouvert ; closed : fermé par l'organisateur (affectations conservées) ;
+/// cancelled : annulé avec l'événement
+enum task_slot_status {
+  open
+  closed
   cancelled
 }
 

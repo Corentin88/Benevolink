@@ -1,26 +1,47 @@
-import type { Task } from "../../interfaces/Task";
+import type { SlotInput, SlotStatus, Task, TaskInput } from "../../interfaces/Task";
 import { api } from "../utils/axios-client";
-import { Category } from "../../config/Category";
-
-type RawTask = Omit<Task, "skill_category"> & {
-    task_skill_category: { skill_CATEGORY_NAME: string }[]
-}
-
-function mapCategory(tasks: RawTask[]): Task[] {
-    return tasks.map(task => ({
-        ...task,
-        skill_category: task.task_skill_category
-            .map((d) => d.skill_CATEGORY_NAME)
-            .filter((name: string): name is Category =>
-                Object.values(Category).includes(name as Category)
-            )
-    }))
-}
 
 export class TaskApi {
-    static async getTaskOneEventVolunteer(eventId: number):Promise<Task[]> {
+    static async getTaskOneEventVolunteer(eventId: number): Promise<Task[]> {
         const { data } = await api.get(`/Task/Event/${eventId}/user/`)
-        const tasks = mapCategory(data)
-        return tasks
+        return data
+    }
+
+    static async createTask(eventId: number, body: TaskInput & { slots: SlotInput[] }): Promise<Task> {
+        const { data } = await api.post(`event/${eventId}/tasks`, body)
+        return data
+    }
+
+    static async updateTask(taskId: number, body: Partial<TaskInput> & { version: number }): Promise<Task> {
+        const { data } = await api.patch(`task/${taskId}`, body)
+        return data
+    }
+
+    static async deleteTask(taskId: number, version: number): Promise<void> {
+        await api.delete(`task/${taskId}`, { params: { version } })
+    }
+
+    static async addSlot(taskId: number, body: SlotInput & { version: number }): Promise<Task> {
+        const { data } = await api.post(`task/${taskId}/slots`, body)
+        return data
+    }
+
+    static async updateSlot(
+        slotId: number,
+        body: Partial<SlotInput> & { status?: Exclude<SlotStatus, "cancelled">; version: number },
+    ): Promise<Task> {
+        const { data } = await api.patch(`task-slot/${slotId}`, body)
+        return data
+    }
+
+    static async deleteSlot(slotId: number, version: number): Promise<Task> {
+        const { data } = await api.delete(`task-slot/${slotId}`, { params: { version } })
+        return data
+    }
+
+    /** Catégories de compétences proposées (référentiel en base) */
+    static async getCategories(): Promise<{ name: string }[]> {
+        const { data } = await api.get("skill_category")
+        return data
     }
 }

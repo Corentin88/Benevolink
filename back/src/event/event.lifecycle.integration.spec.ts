@@ -28,7 +28,8 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import type { CreateEventDto } from './dto/create-event.dto';
-import type { UpdateEventDto } from './dto/update-event.dto';
+import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
+import { TaskService } from 'src/task/task.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3a.${SUFFIX}@test.fr`;
@@ -40,6 +41,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
   let prisma: PrismaService;
   let events: EventService;
   let lifecycle: EventLifecycleService;
+  let tasks: TaskService;
   let orgId: number;
   let otherOrgId: number;
   let suspendedOrgId: number;
@@ -70,6 +72,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_skill_category.deleteMany({ where: taskWhere });
+    await prisma.task_slot.deleteMany({ where: taskWhere });
     await prisma.task.deleteMany({ where: { event_id: { in: eventIds } } });
     await prisma.event_domain.deleteMany({
       where: { event_id: { in: eventIds } },
@@ -109,26 +112,34 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       postal_code: '54000',
       country: 'France',
     },
-    Tasks: [
-      {
-        name: 'Accueil',
-        description: 'Accueil du public',
-        type: task_type.during,
-        status: 'in_progress',
-        number_of_volunteer: 2,
-        start: inDays(10, 1),
-        end: inDays(10, 3),
-        skill_category: [],
-        slot_task: [],
-      },
-    ],
     ...overrides,
   });
+
+  /** Tâche « pendant » de 2 h, compatible avec les dates de draftDto(). */
+  const taskDto = (overrides: Partial<CreateTaskDto> = {}): CreateTaskDto => ({
+    name: 'Accueil',
+    description: 'Accueil du public',
+    type: task_type.during,
+    slots: [{ start: inDays(10, 1), end: inDays(10, 3), capacity: 2 }],
+    ...overrides,
+  });
+
+  /** Brouillon avec (par défaut) une tâche complète, créée par la route dédiée. */
+  const createDraft = async (
+    overrides: Partial<CreateEventDto>,
+    user: AuthUser,
+    withTask = true,
+  ) => {
+    const created = await events.create(draftDto(overrides), user);
+    if (withTask) await tasks.createTask(created.id, taskDto(), user);
+    return events.findOne(created.id, user);
+  };
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         EventService,
+        TaskService,
         EventLifecycleService,
         ResourceAccessService,
         PrismaService,
@@ -147,6 +158,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     prisma = moduleRef.get(PrismaService);
     events = moduleRef.get(EventService);
     lifecycle = moduleRef.get(EventLifecycleService);
+    tasks = moduleRef.get(TaskService);
     await purgeTestData();
 
     // Données de référence attendues sur toute installation (idempotent)
@@ -223,7 +235,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
 
   describe('brouillon et droits', () => {
     it('création en brouillon, historisée, invisible du public', async () => {
-      const created = await events.create(draftDto(), users.manager);
+      const created = await createDraft({}, users.manager);
       expect(created.status).toBe(event_status.draft);
       expect(created.canManage).toBe(true);
       expect(created.status_history).toHaveLength(1);
@@ -240,18 +252,15 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
 
     it("refus de créer pour l'association d'un tiers (403) ou suspendue (409)", async () => {
       await expect(
-        events.create(draftDto({ organization_id: otherOrgId }), users.owner),
+        createDraft({ organization_id: otherOrgId }, users.owner),
       ).rejects.toThrow(ForbiddenException);
       await expect(
-        events.create(
-          draftDto({ organization_id: suspendedOrgId }),
-          users.owner,
-        ),
+        createDraft({ organization_id: suspendedOrgId }, users.owner),
       ).rejects.toThrow(ConflictException);
     });
 
     it('un bénévole sans appartenance ne modifie ni ne publie', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await expect(
         events.update(id, { name: 'Pirate' }, users.volunteer),
       ).rejects.toThrow(ForbiddenException);
@@ -264,45 +273,33 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     });
 
     it('brouillon incomplet modifiable, publication refusée avec la liste des manques', async () => {
-      const { id } = await events.create(
-        draftDto({ name: undefined, Tasks: [] }),
-        users.owner,
-      );
+      const { id } = await createDraft({ name: undefined }, users.owner, false);
       const err = await events.publish(id, users.owner).catch((e) => e);
       expect(err).toBeInstanceOf(BadRequestException);
       const body = err.getResponse() as { code: string; issues: string[] };
       expect(body.code).toBe('EVENT_NOT_PUBLISHABLE');
       expect(body.issues.length).toBeGreaterThanOrEqual(2);
-      await events.update(
-        id,
-        {
-          name: 'Titre ajouté',
-          Tasks: draftDto().Tasks as UpdateEventDto['Tasks'],
-        },
-        users.owner,
-      );
+      await events.update(id, { name: 'Titre ajouté' }, users.owner);
+      await tasks.createTask(id, taskDto(), users.owner);
       const published = await events.publish(id, users.owner);
       expect(published.status).toBe(event_status.published);
     });
 
     it('fin avant début refusée', async () => {
       await expect(
-        events.create(
-          draftDto({ StartDate: inDays(5), EndDate: inDays(4) }),
-          users.owner,
-        ),
+        createDraft({ StartDate: inDays(5), EndDate: inDays(4) }, users.owner),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('suppression : brouillon oui, événement publié non', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await expect(events.remove(id, users.outsider)).rejects.toThrow(
         ForbiddenException,
       );
       await events.remove(id, users.owner);
       expect(await prisma.event.count({ where: { id } })).toBe(0);
 
-      const pub = await events.create(draftDto(), users.owner);
+      const pub = await createDraft({}, users.owner);
       await events.publish(pub.id, users.owner);
       await expect(events.remove(pub.id, users.owner)).rejects.toThrow(
         ConflictException,
@@ -312,14 +309,14 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
 
   describe('publication', () => {
     it('adresse e-mail non vérifiée : publication refusée (403)', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await expect(events.publish(id, users.unverified)).rejects.toThrow(
         ForbiddenException,
       );
     });
 
     it('association suspendue après création du brouillon : pas de publication (409)', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await prisma.organization.update({
         where: { id: orgId },
         data: { status: organization_status.archived },
@@ -337,7 +334,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     });
 
     it('publication par un gestionnaire, visible du public, double publication refusée', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       const published = await events.publish(id, users.manager);
       expect(published.status).toBe(event_status.published);
       expect(published.published_at).not.toBeNull();
@@ -349,11 +346,24 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       );
     });
 
-    it('une tâche hors période empêche la publication', async () => {
-      const dto = draftDto();
-      dto.Tasks![0].start = inDays(12);
-      dto.Tasks![0].end = inDays(12, 2);
-      const { id } = await events.create(dto, users.owner);
+    it('un créneau hors période est refusé dès sa création, ou à la publication si les dates changent', async () => {
+      const { id } = await createDraft({}, users.owner, false);
+      await expect(
+        tasks.createTask(
+          id,
+          taskDto({
+            slots: [{ start: inDays(12), end: inDays(12, 2), capacity: 1 }],
+          }),
+          users.owner,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      await tasks.createTask(id, taskDto(), users.owner);
+      // Brouillon : l'événement est déplacé, le créneau devient hors période
+      await events.update(
+        id,
+        { StartDate: inDays(20), EndDate: inDays(20, 8) },
+        users.owner,
+      );
       await expect(events.publish(id, users.owner)).rejects.toThrow(
         BadRequestException,
       );
@@ -364,7 +374,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     let eventId: number;
 
     beforeAll(async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await events.publish(id, users.owner);
       eventId = id;
     });
@@ -381,7 +391,14 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
 
     it('un événement publié ne peut pas devenir incomplet (annulé en bloc)', async () => {
       await expect(
-        events.update(eventId, { name: '', Tasks: [] }, users.owner),
+        events.update(eventId, { name: '' }, users.owner),
+      ).rejects.toThrow(BadRequestException);
+      const only = await prisma.task.findFirstOrThrow({
+        where: { event_id: eventId },
+      });
+      // Dernière tâche d'un événement publié : suppression refusée, rien n'est effacé
+      await expect(
+        tasks.deleteTask(only.id, only.version, users.owner),
       ).rejects.toThrow(BadRequestException);
       const db = await prisma.event.findUniqueOrThrow({
         where: { id: eventId },
@@ -404,9 +421,13 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       });
       const newEnd = inDays(10, 9);
       await events.update(eventId, { EndDate: newEnd }, users.owner);
+      const firstSlot = await prisma.task_slot.findFirstOrThrow({
+        where: { task_id: event.task[0].id },
+      });
       await prisma.task_assign.create({
         data: {
           task_id: event.task[0].id,
+          slot_id: firstSlot.id,
           user_id: users.volunteer.userId,
           slot_task: [],
         },
@@ -428,15 +449,18 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     });
 
     it('une tâche avec bénévole inscrit ne peut pas être supprimée', async () => {
+      const task = await prisma.task.findFirstOrThrow({
+        where: { event_id: eventId },
+      });
       await expect(
-        events.update(eventId, { Tasks: [] }, users.owner),
+        tasks.deleteTask(task.id, task.version, users.owner),
       ).rejects.toThrow(ConflictException);
     });
   });
 
   describe('annulation (BL-EVT-04)', () => {
     it('motif conservé, candidatures actives annulées, inscriptions et historique conservés', async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await events.publish(id, users.owner);
       const task = await prisma.task.findFirstOrThrow({
         where: { event_id: id },
@@ -503,7 +527,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     });
 
     it("un brouillon ne s'annule pas", async () => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await expect(events.cancel(id, 'Raison', users.owner)).rejects.toThrow(
         ConflictException,
       );
@@ -513,7 +537,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
   describe('clôture (BL-EVT-05)', () => {
     /** Événement publié directement en base, dates choisies (passées possibles). */
     const seedPublished = async (start: Date, end: Date) => {
-      const { id } = await events.create(draftDto(), users.owner);
+      const { id } = await createDraft({}, users.owner);
       await prisma.event.update({
         where: { id },
         data: { status: event_status.published, start, end },
@@ -538,9 +562,10 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     it('transitions automatiques : en cours au début, terminé à la fin, brouillon intact', async () => {
       const running = await seedPublished(inDays(0, -1), inDays(0, 2));
       const finished = await seedPublished(inDays(-3), inDays(-2));
-      const draft = await events.create(
-        draftDto({ StartDate: inDays(-3), EndDate: inDays(-2), Tasks: [] }),
+      const draft = await createDraft(
+        { StartDate: inDays(-3), EndDate: inDays(-2) },
         users.owner,
+        false,
       );
       await lifecycle.syncTimeBasedStatuses();
       const status = async (id: number) =>

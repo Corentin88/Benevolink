@@ -25,7 +25,8 @@ import { SkillCategoryService } from 'src/skill_category/skill_category.service'
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { TaskService } from 'src/task/task.service';
 import { UpdateClubDto } from 'src/club/dto/update-club.dto';
-import { UpdateEventDto } from './dto/update-event.dto';
+import { CreateTaskDto } from 'src/task/dto/create-task.dto';
+import { UpdateSlotDto } from 'src/task/dto/update-slot.dto';
 
 const SECRET = 'test-secret-event-sensitive';
 const OWNER_ID = 1; // gère l'association 10, qui porte l'événement 5
@@ -36,16 +37,13 @@ const ADMIN_ID = 4;
 const validTask = () => ({
   name: 'Accueil',
   description: 'Accueil du public',
-  start: '2030-01-01T08:00:00.000Z',
-  end: '2030-01-01T12:00:00.000Z',
   type: 'during',
-  status: 'in_progress',
-  number_of_volunteer: 2,
   skill_category: ['Autre'],
-  slot_task: [
+  slots: [
     {
-      date: '2030-01-01',
-      slots: { morning: true, afternoon: false, evening: false },
+      start: '2030-01-01T08:00:00.000Z',
+      end: '2030-01-01T12:00:00.000Z',
+      capacity: 2,
     },
   ],
 });
@@ -64,7 +62,6 @@ const validEvent = () => ({
   },
   Domain: ['Sport'],
   Images: [{ title: 'Affiche', url: 'https://example.org/affiche.png' }],
-  Tasks: [validTask()],
 });
 
 /** Événement complet renvoyé par findUnique avec `include` (réponse de l'API). */
@@ -257,37 +254,11 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       expect(prisma.event.create).toHaveBeenCalled();
     });
 
-    it.each([
-      [
-        'écriture imbriquée task_assign',
-        { task_assign: { create: [{ user_id: 99 }] } },
-      ],
-      ['rattachement direct à un événement', { event_id: 1 }],
-      ['suivi de tâche', { task_tracking: { create: [] } }],
-    ])('tâche avec champ interne (%s) → 400', async (_label, extra) => {
-      const body = validEvent();
-      body.Tasks = [{ ...validTask(), ...extra }];
+    it('les tâches ne sont plus imbriquées dans l’événement (routes dédiées) → 400', async () => {
       await request(app.getHttpServer())
         .post('/event')
         .set(owner())
-        .send(body)
-        .expect(400);
-      expect(prisma.event.create).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['nom manquant', { name: undefined }],
-      ['type inconnu', { type: 'pendant' }],
-      ['nombre de bénévoles non entier', { number_of_volunteer: 'deux' }],
-      ['catégorie non textuelle', { skill_category: [{ connect: { id: 1 } }] }],
-      ['date invalide', { start: 'pas-une-date' }],
-    ])('tâche invalide (%s) → 400', async (_label, override) => {
-      const body = validEvent();
-      body.Tasks = [{ ...validTask(), ...override } as any];
-      await request(app.getHttpServer())
-        .post('/event')
-        .set(owner())
-        .send(body)
+        .send({ ...validEvent(), Tasks: [validTask()] })
         .expect(400);
       expect(prisma.event.create).not.toHaveBeenCalled();
     });
@@ -470,30 +441,78 @@ describe('DTO imbriqués (validation directe)', () => {
     });
   });
 
-  describe('UpdateEventDto.Tasks', () => {
-    const base = {};
-
-    it('tâche existante renvoyée par le frontend (id, task_assign, _count) acceptée', async () => {
-      const errors = await check(UpdateEventDto, {
-        ...base,
-        Tasks: [
-          {
-            ...validTask(),
-            id: 1,
-            task_assign: [],
-            _count: { task_assign: 0 },
-          },
-        ],
-      });
-      expect(errors).toHaveLength(0);
+  describe('CreateTaskDto / UpdateSlotDto', () => {
+    it('tâche valide avec créneaux acceptée', async () => {
+      expect(await check(CreateTaskDto, validTask())).toHaveLength(0);
     });
 
-    it('champ interne inconnu dans une tâche refusé', async () => {
-      const errors = await check(UpdateEventDto, {
-        ...base,
-        Tasks: [{ ...validTask(), event_id: 2 }],
-      });
-      expect(errors).not.toHaveLength(0);
+    it.each([
+      [
+        'écriture imbriquée task_assign',
+        { task_assign: { create: [{ user_id: 99 }] } },
+      ],
+      ['rattachement direct à un événement', { event_id: 1 }],
+      ['suivi de tâche', { task_tracking: { create: [] } }],
+      ['statut fourni par le client', { status: 'done' }],
+      ['ancien format de créneaux', { slot_task: [] }],
+    ])('champ interne (%s) refusé', async (_label, extra) => {
+      expect(
+        await check(CreateTaskDto, { ...validTask(), ...extra }),
+      ).not.toHaveLength(0);
+    });
+
+    it.each([
+      ['nom manquant', { name: undefined }],
+      ['type inconnu', { type: 'pendant' }],
+      ['aucun créneau', { slots: [] }],
+      ['catégorie non textuelle', { skill_category: [{ connect: { id: 1 } }] }],
+      [
+        'capacité nulle',
+        {
+          slots: [
+            {
+              start: '2030-01-01T08:00:00Z',
+              end: '2030-01-01T09:00:00Z',
+              capacity: 0,
+            },
+          ],
+        },
+      ],
+      [
+        'date invalide',
+        {
+          slots: [
+            { start: 'pas-une-date', end: '2030-01-01T09:00:00Z', capacity: 1 },
+          ],
+        },
+      ],
+      [
+        'affectation imbriquée dans un créneau',
+        {
+          slots: [
+            {
+              start: '2030-01-01T08:00:00Z',
+              end: '2030-01-01T09:00:00Z',
+              capacity: 1,
+              task_assign: { create: [] },
+            },
+          ],
+        },
+      ],
+    ])('tâche invalide (%s) refusée', async (_label, override) => {
+      expect(
+        await check(CreateTaskDto, { ...validTask(), ...override }),
+      ).not.toHaveLength(0);
+    });
+
+    it('créneau : version obligatoire, statut « cancelled » non modifiable à la main', async () => {
+      expect(await check(UpdateSlotDto, { capacity: 3 })).not.toHaveLength(0);
+      expect(
+        await check(UpdateSlotDto, { status: 'cancelled', version: 0 }),
+      ).not.toHaveLength(0);
+      expect(
+        await check(UpdateSlotDto, { status: 'closed', version: 0 }),
+      ).toHaveLength(0);
     });
   });
 });

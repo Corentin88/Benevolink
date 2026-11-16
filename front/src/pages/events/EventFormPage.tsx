@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { Eye, ImagePlus, ListPlus, Lock, Save, Trash2 } from "lucide-react";
+import { Eye, ImagePlus, ListChecks, Lock, Save, Trash2 } from "lucide-react";
 import PageHeader from "../../components/Header";
 import AddressForm, { Address_Rules } from "../../components/AddressForm";
 import AddImageModal from "../../components/AddImageModal";
-import CreateTaskModal from "../../components/CreateTaskModal";
-import ProgressBar from "../../components/ProgressBar";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
@@ -17,12 +15,10 @@ import type { Address } from "../../interfaces/Address";
 import type { IEvent } from "../../interfaces/Event";
 import type { MyClub } from "../../interfaces/Club";
 import type { Image } from "../../interfaces/Image";
-import type { Task } from "../../interfaces/Task";
 import type { EventPayload } from "../../services/api/Event.api";
 import { useCreateEvent, useOneEvent, usePatchEvent } from "../../services/hooks/use-event.service";
 import { useMyClubs } from "../../services/hooks/use-club.service";
 import { useGetDomain } from "../../services/hooks/use-domain.service";
-import { useTablePreset } from "../../services/hooks/use-task_preset.service";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { DEFAULT_EVENT_TIMEZONE, isoToZonedInput, zonedInputToIso } from "../../utils/event-time";
 
@@ -42,7 +38,6 @@ interface EventFormValues {
   address: Address;
 }
 
-type FormTask = Omit<Task, "_count"> & { _count?: Task["_count"] };
 
 /** Champs d'adresse acceptés par l'API (sans id ni coordonnées). */
 function addressPayload(address: Address): NonNullable<EventPayload["address"]> {
@@ -62,7 +57,6 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
   const justSaved = (location.state as { saved?: boolean } | null)?.saved === true;
   const isEdit = eventId !== null;
   const { data: domainList = [] } = useGetDomain();
-  const { data: taskPresets = [] } = useTablePreset();
   const createEvent = useCreateEvent();
   const patchEvent = usePatchEvent(eventId ?? 0);
 
@@ -73,8 +67,6 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
   const [images, setImages] = useState<Pick<Image, "title" | "url">[]>(() =>
     (event?.media_association ?? []).map(({ title, url }) => ({ title, url })),
   );
-  const [tasks, setTasks] = useState<FormTask[]>(() => event?.task ?? []);
-  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
@@ -122,7 +114,6 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
       address: addressPayload(values.address),
       Domain: domains,
       Images: images,
-      Tasks: tasks,
     };
     if (!datesLocked) {
       payload.StartDate = values.start ? zonedInputToIso(values.start, timezone) : undefined;
@@ -335,49 +326,25 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
         </section>
 
         <section aria-labelledby="evt-tasks" className={sectionClasses}>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-            <h2 id="evt-tasks" className="text-lg font-semibold text-ink">
-              Besoins en bénévoles
-            </h2>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ListPlus className="w-4 h-4" />}
-              onClick={() => setIsTaskModalOpen(true)}
-            >
-              Ajouter une tâche
-            </Button>
-          </div>
-          {tasks.length === 0 ? (
-            <p className="text-sm text-ink-muted">Au moins une tâche avec sa capacité est nécessaire pour publier.</p>
+          <h2 id="evt-tasks" className="text-lg font-semibold text-ink border-b border-line pb-2">
+            Tâches et créneaux
+          </h2>
+          {isEdit && event ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-ink-muted">
+                {(event.task?.length ?? 0) === 0
+                  ? "Aucune tâche pour le moment : au moins une tâche avec un créneau est nécessaire pour publier."
+                  : `${event.task!.length} tâche${event.task!.length > 1 ? "s" : ""} · ${event.maxVolunteer} place${event.maxVolunteer > 1 ? "s" : ""} au total.`}
+              </p>
+              <Link to={`/event/${eventId}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                <ListChecks className="w-4 h-4" aria-hidden="true" />
+                Gérer les tâches et créneaux
+              </Link>
+            </div>
           ) : (
-            <ul className="flex flex-col gap-3">
-              {tasks.map((task, index) => {
-                const inscrits = task._count?.task_assign ?? 0;
-                return (
-                  <li key={task.id ?? `new-${index}`} className="flex items-center gap-3 rounded-xl border border-line p-3">
-                    <div className="flex-1 min-w-0">
-                      <ProgressBar
-                        isCard={false}
-                        TaskName={task.name}
-                        numberOfVolunteer={inscrits}
-                        maxVolunteer={task.number_of_volunteer}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="text-red-700 hover:text-red-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                      aria-label={`Retirer la tâche ${task.name}`}
-                      title={inscrits > 0 ? "Des bénévoles sont inscrits à cette tâche" : undefined}
-                      disabled={inscrits > 0}
-                      onClick={() => setTasks((list) => list.filter((_, i) => i !== index))}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <p className="text-sm text-ink-muted">
+              Enregistrez d'abord le brouillon : vous pourrez ensuite définir les tâches, leurs créneaux et leurs capacités.
+            </p>
           )}
         </section>
 
@@ -400,15 +367,6 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
           </Button>
         </div>
 
-        <CreateTaskModal
-          isOpen={isTaskModalOpen}
-          onClose={() => setIsTaskModalOpen(false)}
-          onAddTask={(newTask) => {
-            setTasks((list) => [...list, newTask]);
-            setIsTaskModalOpen(false);
-          }}
-          TablePreset={taskPresets}
-        />
         <AddImageModal
           isOpen={isImageModalOpen}
           onClose={() => setIsImageModalOpen(false)}

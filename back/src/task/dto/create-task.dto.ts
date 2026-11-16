@@ -1,48 +1,47 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
-  IsDate,
   IsEnum,
-  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
+  ValidateNested,
 } from 'class-validator';
-import { task_status, task_type } from 'prisma/generated/prisma/enums';
+import { task_type } from 'prisma/generated/prisma/enums';
+import { SlotInputDto } from './slot-input.dto';
 
+/**
+ * Création d'une tâche avec ses créneaux (`POST /event/:eventId/tasks`). Le statut, la période
+ * et le nombre de bénévoles de la tâche sont dérivés côté serveur, jamais fournis par le client.
+ */
 export class CreateTaskDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(75)
   name: string;
 
-  @IsNotEmpty()
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(20000)
   description: string;
-
-  @IsDate()
-  @IsNotEmpty()
-  @Type(() => Date)
-  start: Date;
-
-  @IsDate()
-  @IsNotEmpty()
-  @Type(() => Date)
-  end: Date;
 
   @IsEnum(task_type)
   type: task_type;
 
-  @IsEnum(task_status)
-  status: task_status;
-
-  @IsInt()
-  number_of_volunteer: number;
+  /** Catégories de compétences recherchées (facultatif) */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  skill_category?: string[];
 
   @IsArray()
-  @IsOptional()
-  @IsString({ each: true })
-  skill_category: string[];
-
-  @IsOptional()
-  slot_task;
+  @ArrayMinSize(1, { message: 'Ajoutez au moins un créneau' })
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => SlotInputDto)
+  slots: SlotInputDto[];
 }

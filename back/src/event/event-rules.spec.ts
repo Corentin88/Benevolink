@@ -1,14 +1,26 @@
-import { event_status, task_type } from 'prisma/generated/prisma/enums';
+import {
+  event_status,
+  task_slot_status,
+  task_type,
+} from 'prisma/generated/prisma/enums';
 import {
   closeIssue,
   collectPublishIssues,
-  taskTimingIssue,
+  MAX_SLOT_DURATION_HOURS,
+  slotTimingIssue,
   timeBasedStatus,
   type PublishableEventInfo,
 } from './event-rules';
 
 const NOW = new Date('2030-01-01T00:00:00Z');
 const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+
+const slot = (s: number, e: number, capacity = 2) => ({
+  start: at(s),
+  end: at(e),
+  capacity,
+  status: task_slot_status.open,
+});
 
 const complete = (): PublishableEventInfo => ({
   name: 'Tournoi',
@@ -21,15 +33,7 @@ const complete = (): PublishableEventInfo => ({
     postal_code: '54000',
     country: 'France',
   },
-  task: [
-    {
-      name: 'Accueil',
-      type: task_type.during,
-      start: at(48),
-      end: at(50),
-      number_of_volunteer: 2,
-    },
-  ],
+  task: [{ name: 'Accueil', type: task_type.during, slots: [slot(48, 50)] }],
 });
 
 describe('Règles du cycle de vie des événements', () => {
@@ -63,60 +67,90 @@ describe('Règles du cycle de vie des événements', () => {
 
     it('capacité nulle refusée', () => {
       const event = complete();
-      event.task[0].number_of_volunteer = 0;
+      event.task[0].slots[0].capacity = 0;
       expect(collectPublishIssues(event, NOW).join(' ')).toContain('capacité');
+    });
+
+    it('une tâche sans créneau actif (aucun, ou tous annulés) bloque la publication', () => {
+      const event = complete();
+      event.task[0].slots = [];
+      expect(collectPublishIssues(event, NOW).join(' ')).toContain('créneau');
+      event.task[0].slots = [
+        { ...slot(48, 50), status: task_slot_status.cancelled },
+      ];
+      expect(collectPublishIssues(event, NOW).join(' ')).toContain('créneau');
+    });
+
+    it('plusieurs créneaux, sur plusieurs jours : chacun contrôlé', () => {
+      const event = { ...complete(), end: at(80) };
+      event.task[0].slots = [slot(48, 52), slot(72, 76, 5)];
+      expect(collectPublishIssues(event, NOW)).toEqual([]);
+      event.task[0].slots.push(slot(79, 82));
+      expect(collectPublishIssues(event, NOW).join(' ')).toContain('créneau 3');
     });
 
     it('sans exigence de futur (modification d’un événement publié), un début passé est toléré', () => {
       const event = { ...complete(), start: at(-1) };
-      event.task[0].start = at(-1);
+      event.task[0].slots = [slot(-1, 2)];
       expect(
         collectPublishIssues(event, NOW, { requireFuture: false }),
       ).toEqual([]);
     });
+
+    it('un créneau fermé déjà passé ne bloque pas la publication', () => {
+      const event = { ...complete(), start: at(1) };
+      event.task[0].type = task_type.before;
+      event.task[0].slots = [
+        { ...slot(-3, -1), status: task_slot_status.closed },
+        slot(0.5, 1),
+      ];
+      expect(collectPublishIssues(event, NOW)).toEqual([]);
+    });
   });
 
-  describe('taskTimingIssue', () => {
+  describe('slotTimingIssue (BL-TASK-01)', () => {
     const start = at(10);
-    const end = at(20);
-    const task = (type: task_type, s: number, e: number) => ({
-      name: 'T',
-      type,
-      start: at(s),
-      end: at(e),
-      number_of_volunteer: 1,
-    });
+    const end = at(40);
+    const check = (type: task_type, s: number, e: number) =>
+      slotTimingIssue(type, { start: at(s), end: at(e) }, start, end);
 
-    it('une tâche « pendant » peut ne couvrir qu’une partie de l’événement', () => {
+    it('un créneau « pendant » peut ne couvrir qu’une partie de l’événement', () => {
+      expect(check(task_type.during, 12, 14)).toBeNull();
+    });
+    it('un créneau « pendant » hors période est refusé', () => {
+      expect(check(task_type.during, 9, 14)).not.toBeNull();
+    });
+    it('un créneau « avant » (installation) se déroule avant le début', () => {
+      expect(check(task_type.before, 6, 10)).toBeNull();
+      expect(check(task_type.before, 11, 12)).not.toBeNull();
+    });
+    it('un créneau « après » (rangement) se termine après la fin', () => {
+      expect(check(task_type.after, 39, 42)).toBeNull();
+      expect(check(task_type.after, 12, 14)).not.toBeNull();
+    });
+    it('fin avant début ou durée nulle refusées', () => {
+      expect(check(task_type.during, 14, 12)).not.toBeNull();
+      expect(check(task_type.during, 14, 14)).not.toBeNull();
+    });
+    it('un créneau peut traverser minuit, dans la limite de 24 h', () => {
+      // 22 h → 4 h le lendemain
+      expect(check(task_type.during, 22, 28)).toBeNull();
       expect(
-        taskTimingIssue(task(task_type.during, 12, 14), start, end),
+        check(task_type.during, 11, 11 + MAX_SLOT_DURATION_HOURS),
       ).toBeNull();
-    });
-    it('une tâche « pendant » hors période est refusée', () => {
       expect(
-        taskTimingIssue(task(task_type.during, 9, 14), start, end),
-      ).not.toBeNull();
+        check(task_type.during, 11, 11.5 + MAX_SLOT_DURATION_HOURS),
+      ).toContain('24');
     });
-    it('une tâche « avant » (installation) se déroule avant le début', () => {
+    it('brouillon sans dates d’événement : seuls ordre et durée sont contrôlés', () => {
       expect(
-        taskTimingIssue(task(task_type.before, 6, 10), start, end),
+        slotTimingIssue(
+          task_type.during,
+          { start: at(1), end: at(2) },
+          null,
+          null,
+        ),
       ).toBeNull();
-      expect(
-        taskTimingIssue(task(task_type.before, 11, 12), start, end),
-      ).not.toBeNull();
-    });
-    it('une tâche « après » (rangement) se termine après la fin', () => {
-      expect(
-        taskTimingIssue(task(task_type.after, 19, 22), start, end),
-      ).toBeNull();
-      expect(
-        taskTimingIssue(task(task_type.after, 12, 14), start, end),
-      ).not.toBeNull();
-    });
-    it('fin avant début refusée', () => {
-      expect(
-        taskTimingIssue(task(task_type.during, 14, 12), start, end),
-      ).not.toBeNull();
     });
   });
 

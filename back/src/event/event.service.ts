@@ -14,6 +14,7 @@ import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import {
   event_status,
   organization_status,
+  task_slot_status,
   task_status,
   user_apply_task_state,
   user_role,
@@ -23,7 +24,11 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { CreateTaskDto } from 'src/task/dto/create-task.dto';
+import {
+  ACTIVE_APPLICATION_STATES,
+  TASK_INCLUDE,
+  presentTask,
+} from 'src/task/task-view';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -67,17 +72,6 @@ const PUBLIC_LISTING = {
   ...ACTIVE_ORGANIZATION,
 } satisfies Prisma.eventWhereInput;
 
-/** Candidatures encore actives (ni refusées ni annulées). */
-const ACTIVE_APPLICATION_STATES: user_apply_task_state[] = [
-  user_apply_task_state.accept,
-  user_apply_task_state.in_progress,
-];
-
-const TASK_INCLUDE = {
-  include: { _count: { select: { task_assign: true } } },
-  omit: { event_id: true, created_at: true, updated_at: true },
-} as const;
-
 /** Données d'un événement renvoyées par l'API (listes et détail). */
 const EVENT_INCLUDE = {
   task: TASK_INCLUDE,
@@ -89,21 +83,31 @@ const EVENT_INCLUDE = {
   event_domain: { omit: { event_id: true } },
 } satisfies Prisma.eventInclude;
 
-type EventWithTasks = {
-  task: { number_of_volunteer: number; _count: { task_assign: number } }[];
-  organization?: { name: string } | null;
+type EventTask = Parameters<typeof presentTask>[0] & {
+  number_of_volunteer: number;
+  _count: { task_assign: number };
 };
 
-/** Ajoute les compteurs de bénévoles (inscrits / attendus) et le nom de l'association. */
-function withVolunteerCounts<T extends EventWithTasks>(event: T) {
+/**
+ * Ajoute les compteurs de bénévoles (inscrits / attendus), le nom de l'association et, pour
+ * chaque créneau, les places restantes et la disponibilité.
+ */
+function withVolunteerCounts<
+  E extends { task: EventTask[]; organization?: { name: string } | null },
+>(event: E) {
   let numberOfVolunteer = 0;
   let maxVolunteer = 0;
   for (const task of event.task) {
     maxVolunteer += task.number_of_volunteer;
     numberOfVolunteer += task._count.task_assign;
   }
+  const now = new Date();
+  const { task: rawTasks, ...rest } = event;
   return {
-    ...event,
+    ...rest,
+    task: (rawTasks as E['task'][number][]).map((task) =>
+      presentTask(task, now),
+    ),
     maxVolunteer,
     numberOfVolunteer,
     organization_name: event.organization?.name,
@@ -140,7 +144,6 @@ export class EventService {
       address,
       Domain,
       Images,
-      Tasks,
       organization_id,
       StartDate,
       EndDate,
@@ -164,7 +167,6 @@ export class EventService {
 
     this.assertDateOrder(StartDate ?? null, EndDate ?? null);
     const domains = await this.resolveDomains(Domain ?? []);
-    const tasks = await this.buildTaskCreates(Tasks ?? []);
     const coords = await this.geocode(address);
 
     const created = await this.prismaService.event.create({
@@ -191,7 +193,6 @@ export class EventService {
         event_domain: {
           create: domains.map((domain) => ({ domain_name: domain })),
         },
-        task: { create: tasks },
         // Seuls title et url sont écrits : un organization_id/event_id transmis ne doit pas
         // rattacher le média à une autre association
         media_association: {
@@ -221,7 +222,6 @@ export class EventService {
       address,
       Domain,
       Images,
-      Tasks,
       organization_id,
       StartDate,
       EndDate,
@@ -306,58 +306,9 @@ export class EventService {
     const domains =
       Domain !== undefined ? await this.resolveDomains(Domain) : undefined;
 
-    // Tâches : création des nouvelles, suppression des absentes (jamais si des bénévoles y
-    // sont inscrits ou candidats). La gestion fine des tâches et créneaux relève du jalon 3b.
-    let taskCreates: Prisma.taskCreateWithoutEventInput[] = [];
-    let taskIdsToDelete: number[] = [];
-    if (Tasks !== undefined) {
-      const existing = await this.prismaService.task.findMany({
-        where: { event_id: id },
-        select: {
-          id: true,
-          name: true,
-          _count: {
-            select: {
-              task_assign: true,
-              user_apply_task: {
-                where: { state: { in: ACTIVE_APPLICATION_STATES } },
-              },
-            },
-          },
-        },
-      });
-      const keptIds = new Set(
-        Tasks.filter((t) => t.id !== undefined).map((t) => t.id),
-      );
-      const toDelete = existing.filter((t) => !keptIds.has(t.id));
-      const blocked = toDelete.find(
-        (t) => t._count.task_assign > 0 || t._count.user_apply_task > 0,
-      );
-      if (blocked)
-        throw conflict(
-          `La tâche « ${blocked.name} » a des bénévoles inscrits ou candidats : elle ne peut pas être supprimée.`,
-          'TASK_HAS_VOLUNTEERS',
-        );
-      taskIdsToDelete = toDelete.map((t) => t.id);
-      taskCreates = await this.buildTaskCreates(
-        Tasks.filter((t) => t.id === undefined).map((task) => {
-          const { id: _id, _count, task_assign, ...rest } = task;
-          return rest as CreateTaskDto;
-        }),
-        { requireFuture: !isDraft },
-      );
-    }
-
     const coords = address ? await this.geocode(address) : null;
 
     await this.prismaService.$transaction(async (tx) => {
-      if (taskIdsToDelete.length > 0) {
-        await tx.task_skill_category.deleteMany({
-          where: { task_id: { in: taskIdsToDelete } },
-        });
-        await tx.task.deleteMany({ where: { id: { in: taskIdsToDelete } } });
-      }
-
       await tx.event.update({
         where: { id },
         data: {
@@ -389,7 +340,6 @@ export class EventService {
                 create: domains.map((domain) => ({ domain_name: domain })),
               }
             : undefined,
-          task: taskCreates.length ? { create: taskCreates } : undefined,
           media_association:
             Images !== undefined
               ? {
@@ -489,6 +439,13 @@ export class EventService {
             where: { event_id: id, status: task_status.in_progress },
             data: { status: task_status.canceled },
           });
+          await tx.task_slot.updateMany({
+            where: {
+              task: { event_id: id },
+              status: { not: task_slot_status.cancelled },
+            },
+            data: { status: task_slot_status.cancelled },
+          });
           const applications = await tx.user_apply_task.updateMany({
             where: {
               task: { event_id: id },
@@ -581,6 +538,7 @@ export class EventService {
       await tx.task_skill_category.deleteMany({
         where: { task_id: { in: taskIds } },
       });
+      await tx.task_slot.deleteMany({ where: { task_id: { in: taskIds } } });
       await tx.task.deleteMany({ where: { event_id: id } });
       await tx.event_domain.deleteMany({ where: { event_id: id } });
       await tx.media_association.deleteMany({ where: { event_id: id } });
@@ -867,9 +825,9 @@ export class EventService {
         select: {
           name: true,
           type: true,
-          start: true,
-          end: true,
-          number_of_volunteer: true,
+          slots: {
+            select: { start: true, end: true, capacity: true, status: true },
+          },
         },
       },
     } as const;
@@ -974,61 +932,5 @@ export class EventService {
       country: address.country,
     });
     return { latitude: coords.latitude, longitude: coords.longitude };
-  }
-
-  /**
-   * Données Prisma des nouvelles tâches. Le statut n'est jamais repris du client ; contrôles
-   * minimaux (capacité, horaires), la gestion complète des tâches relevant du jalon 3b.
-   */
-  private async buildTaskCreates(
-    tasks: CreateTaskDto[],
-    { requireFuture = false }: { requireFuture?: boolean } = {},
-  ): Promise<Prisma.taskCreateWithoutEventInput[]> {
-    const result: Prisma.taskCreateWithoutEventInput[] = [];
-    for (const task of tasks) {
-      if (!task.name?.trim())
-        throw new BadRequestException('Le nom de la tâche est obligatoire');
-      if (
-        !Number.isInteger(task.number_of_volunteer) ||
-        task.number_of_volunteer < 1
-      )
-        throw new BadRequestException(
-          `Tâche « ${task.name} » : la capacité doit être d'au moins un bénévole.`,
-        );
-      if (
-        !task.start ||
-        !task.end ||
-        task.end.getTime() <= task.start.getTime()
-      )
-        throw new BadRequestException(
-          `Tâche « ${task.name} » : la fin doit être postérieure au début.`,
-        );
-      if (requireFuture && task.start.getTime() <= Date.now())
-        throw new BadRequestException(
-          `Tâche « ${task.name} » : elle doit commencer dans le futur.`,
-        );
-      const categories = task.skill_category?.length
-        ? [...new Set(task.skill_category)]
-        : ['Autre'];
-      for (const category of categories) {
-        await this.categoryService.findOne(category);
-      }
-      result.push({
-        name: task.name,
-        description: task.description,
-        type: task.type,
-        status: task_status.in_progress,
-        number_of_volunteer: task.number_of_volunteer,
-        start: task.start,
-        end: task.end,
-        slot_task: (task.slot_task ?? []) as Prisma.InputJsonValue,
-        task_skill_category: {
-          create: categories.map((name) => ({
-            skill_category: { connect: { name } },
-          })),
-        },
-      });
-    }
-    return result;
   }
 }

@@ -10,6 +10,7 @@ import NotFoundPage from "./pages/base/NotFoundPage";
 import ProfilClub from "./pages/ProfileClub";
 import EventFormPage from "./pages/events/EventFormPage";
 import MyEventsPage from "./pages/events/MyEventsPage";
+import EventTasksPage from "./pages/events/EventTasksPage";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
 import ClubManagePage from "./pages/ClubManagePage";
@@ -107,6 +108,7 @@ const App = () => {
                   <Route path="/mes-evenements" element={<MyEventsPage />} />
                   <Route path="/event/create" element={<EventFormPage />} />
                   <Route path="/event/:id/edit" element={<EventFormPage />} />
+                  <Route path="/event/:id/taches" element={<EventTasksPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/feedback/:eventId" element={<FeedbackPage />} />
                 </Route>

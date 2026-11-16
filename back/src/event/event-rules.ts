@@ -1,4 +1,8 @@
-import { event_status, task_type } from 'prisma/generated/prisma/enums';
+import {
+  event_status,
+  task_slot_status,
+  task_type,
+} from 'prisma/generated/prisma/enums';
 
 /**
  * Règles métier du cycle de vie d'un événement (BL-EVT-02, 04, 05, 06, 07).
@@ -24,12 +28,20 @@ export const ACTIVE_PUBLISHED_STATUSES: event_status[] = [
   event_status.in_progress,
 ];
 
+/** Durée maximale d'un créneau [PROPOSÉ V1] : au-delà, découper en plusieurs créneaux. */
+export const MAX_SLOT_DURATION_HOURS = 24;
+
+export interface SlotTimingInfo {
+  start: Date;
+  end: Date;
+  capacity: number;
+  status: task_slot_status;
+}
+
 export interface TaskTimingInfo {
   name: string;
   type: task_type;
-  start: Date;
-  end: Date;
-  number_of_volunteer: number;
+  slots: SlotTimingInfo[];
 }
 
 export interface PublishableEventInfo {
@@ -46,37 +58,48 @@ export interface PublishableEventInfo {
   task: TaskTimingInfo[];
 }
 
+/** Créneaux qui comptent pour la publication et les besoins (un créneau annulé n'existe plus). */
+export function liveSlots<T extends { status: task_slot_status }>(slots: T[]) {
+  return slots.filter((slot) => slot.status !== task_slot_status.cancelled);
+}
+
 /**
- * Cohérence horaire d'une tâche par rapport à l'événement [PROPOSÉ V1] :
- *  - `during` : entièrement comprise dans la période de l'événement ;
- *  - `before` : commence au plus tard au début de l'événement, finit au plus tard à sa fin ;
- *  - `after`  : commence au plus tôt au début de l'événement, finit au plus tôt à sa fin.
- * Une tâche n'occupe jamais obligatoirement toute la durée de l'événement.
+ * Cohérence horaire d'un créneau (BL-TASK-01, BL-EVT-07) [PROPOSÉ V1] :
+ *  - fin postérieure au début, durée ≤ 24 h (un créneau peut traverser minuit) ;
+ *  - phase `during` : entièrement compris dans la période de l'événement ;
+ *  - phase `before` : commence au plus tard au début de l'événement, finit au plus tard à sa fin ;
+ *  - phase `after`  : commence au plus tôt au début de l'événement, finit au plus tôt à sa fin.
+ * Un créneau n'occupe jamais obligatoirement toute la durée de l'événement.
+ * Sans dates d'événement (brouillon), seules les deux premières règles s'appliquent.
  */
-export function taskTimingIssue(
-  task: TaskTimingInfo,
-  eventStart: Date,
-  eventEnd: Date,
+export function slotTimingIssue(
+  type: task_type,
+  slot: { start: Date; end: Date },
+  eventStart: Date | null,
+  eventEnd: Date | null,
+  label = 'Créneau',
 ): string | null {
-  const label = `Tâche « ${task.name} »`;
-  if (task.end.getTime() <= task.start.getTime())
-    return `${label} : la fin doit être postérieure au début.`;
-  if (task.type === task_type.during) {
-    if (task.start < eventStart || task.end > eventEnd)
-      return `${label} : une tâche « pendant » doit se dérouler pendant l'événement.`;
-  } else if (task.type === task_type.before) {
-    if (task.start > eventStart || task.end > eventEnd)
-      return `${label} : une tâche « avant » doit commencer avant le début de l'événement.`;
-  } else if (task.type === task_type.after) {
-    if (task.start < eventStart || task.end < eventEnd)
-      return `${label} : une tâche « après » doit se terminer après la fin de l'événement.`;
+  const duration = slot.end.getTime() - slot.start.getTime();
+  if (duration <= 0) return `${label} : la fin doit être postérieure au début.`;
+  if (duration > MAX_SLOT_DURATION_HOURS * 3_600_000)
+    return `${label} : un créneau ne peut pas dépasser ${MAX_SLOT_DURATION_HOURS} h, découpez-le en plusieurs créneaux.`;
+  if (!eventStart || !eventEnd) return null;
+  if (type === task_type.during) {
+    if (slot.start < eventStart || slot.end > eventEnd)
+      return `${label} : un créneau « pendant » doit se dérouler pendant l'événement.`;
+  } else if (type === task_type.before) {
+    if (slot.start > eventStart || slot.end > eventEnd)
+      return `${label} : un créneau « avant » doit commencer avant le début de l'événement.`;
+  } else if (type === task_type.after) {
+    if (slot.start < eventStart || slot.end < eventEnd)
+      return `${label} : un créneau « après » doit se terminer après la fin de l'événement.`;
   }
   return null;
 }
 
 /**
  * Liste des manques empêchant la publication (BL-EVT-02, BL-EVT-07). Vide : publiable.
- * `requireFuture` : à la publication, l'événement et ses tâches doivent être à venir.
+ * `requireFuture` : à la publication, l'événement et ses créneaux ouverts doivent être à venir.
  */
 export function collectPublishIssues(
   event: PublishableEventInfo,
@@ -106,24 +129,31 @@ export function collectPublishIssues(
   }
 
   if (event.task.length === 0) {
-    issues.push('Ajoutez au moins une tâche avec ses besoins en bénévoles.');
+    issues.push('Ajoutez au moins une tâche avec ses créneaux.');
   }
   for (const task of event.task) {
-    if (
-      !Number.isInteger(task.number_of_volunteer) ||
-      task.number_of_volunteer < 1
-    )
-      issues.push(
-        `Tâche « ${task.name} » : la capacité doit être d'au moins un bénévole.`,
+    const slots = liveSlots(task.slots);
+    if (slots.length === 0)
+      issues.push(`Tâche « ${task.name} » : ajoutez au moins un créneau.`);
+    slots.forEach((slot, index) => {
+      const label = `Tâche « ${task.name} », créneau ${index + 1}`;
+      if (!Number.isInteger(slot.capacity) || slot.capacity < 1)
+        issues.push(`${label} : la capacité doit être d'au moins un bénévole.`);
+      const timing = slotTimingIssue(
+        task.type,
+        slot,
+        event.start,
+        event.end,
+        label,
       );
-    if (event.start && event.end) {
-      const timing = taskTimingIssue(task, event.start, event.end);
       if (timing) issues.push(timing);
-    }
-    if (requireFuture && task.start.getTime() <= now.getTime())
-      issues.push(
-        `Tâche « ${task.name} » : elle doit commencer dans le futur.`,
-      );
+      if (
+        requireFuture &&
+        slot.status === task_slot_status.open &&
+        slot.start.getTime() <= now.getTime()
+      )
+        issues.push(`${label} : il doit commencer dans le futur.`);
+    });
   }
   return issues;
 }
