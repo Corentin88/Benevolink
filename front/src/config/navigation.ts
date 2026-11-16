@@ -1,10 +1,10 @@
 /**
  * Navigation par espace utilisateur.
  *
- * Un compte peut accéder à plusieurs espaces (BL-IDENT-01) : les espaces sont
- * calculés à partir de l'utilisateur, jamais choisis librement. Aujourd'hui ils
- * découlent du rôle unique renvoyé par l'API ; quand les appartenances
- * d'association existeront (lot 2), seule `getUserSpaces` devra évoluer.
+ * Un compte cumule plusieurs espaces (BL-IDENT-01) sans se reconnecter : tout
+ * compte non admin est bénévole ; l'espace organisateur s'ajoute dès qu'il est
+ * propriétaire ou gestionnaire d'une association (`isOrganizer`, GET /account,
+ * hook `useIsOrganizer`). L'administration reste un rôle global distinct.
  *
  * Rappel : masquer un lien n'est pas une sécurité. Les droits restent
  * vérifiés par l'API et par <PrivateRoute>.
@@ -16,7 +16,9 @@ import {
   CalendarPlus,
   CalendarSearch,
   History,
+  Settings,
   LayoutDashboard,
+  Mail,
   Map as MapIcon,
   ShieldCheck,
   Sparkles,
@@ -37,7 +39,7 @@ export interface NavItem {
 }
 
 export interface NavSection {
-  space: UserSpace | "public";
+  space: UserSpace | "public" | "account";
   title: string;
   items: NavItem[];
 }
@@ -50,15 +52,16 @@ export const SPACE_LABELS: Record<UserSpace, string> = {
   admin: "Administration",
 };
 
-/** Espaces auxquels l'utilisateur a effectivement droit (miroir des PrivateRoute). */
-export function getUserSpaces(user: SessionUser): UserSpace[] {
+/**
+ * Espaces de l'utilisateur (miroir des PrivateRoute / OrganizerRoute).
+ * `isOrganizer` : membre d'au moins une association (fourni par `useIsOrganizer`).
+ */
+export function getUserSpaces(user: SessionUser, isOrganizer = false): UserSpace[] {
   switch (user?.role) {
     case "volunteer":
-      return ["volunteer"];
-    case "organisator":
-      return ["organizer"];
+      return isOrganizer ? ["volunteer", "organizer"] : ["volunteer"];
     case "admin":
-      // Les routes organisateur acceptent le rôle admin (App.tsx et API club/event)
+      // Un admin peut gérer toutes les associations (API club/event)
       return ["admin", "organizer"];
     default:
       return [];
@@ -72,19 +75,17 @@ export const PUBLIC_NAV: NavItem[] = [
 ];
 
 /** Liens propres à chaque espace (menu compte + menu mobile). */
-export function getSpaceNav(space: UserSpace, user: SessionUser): NavItem[] {
+export function getSpaceNav(space: UserSpace): NavItem[] {
   switch (space) {
     case "volunteer":
       return [
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
-        { label: "Mes compétences", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
+        { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
       ];
     case "organizer":
       return [
-        ...(user?.id
-          ? [{ label: "Mes associations", to: `/club/list/${user.id}`, icon: Building2 }]
-          : []),
+        { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
         { label: "Notifications", to: "/notifications", icon: BellRing },
       ];
@@ -99,20 +100,40 @@ export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem |
     case "volunteer":
       return { label: "Mon espace", to: "/profile-benevole/ProfileMain", icon: UserRound };
     case "organizer":
-      return user?.id
-        ? { label: "Mes associations", to: `/club/list/${user.id}`, icon: Building2 }
-        : null;
+      return user?.id ? { label: "Mes associations", to: "/mes-associations", icon: Building2 } : null;
     case "admin":
       return { label: "Administration", to: "/admin", icon: ShieldCheck };
   }
 }
 
-export function getNavSections(user: SessionUser): NavSection[] {
-  return getUserSpaces(user).map((space) => ({
+/**
+ * Liens communs à tout utilisateur connecté : invitations (gestion d'association,
+ * transferts), paramètres du compte, et « Créer une association » tant que
+ * l'espace organisateur n'est pas ouvert (tout compte peut en créer une).
+ */
+export function getAccountNav(user: SessionUser, isOrganizer = false): NavItem[] {
+  if (!user?.id) return [];
+  const spaces = getUserSpaces(user, isOrganizer);
+  return [
+    ...(spaces.includes("organizer")
+      ? []
+      : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
+    { label: "Invitations", to: "/invitations", icon: Mail },
+    { label: "Paramètres du compte", to: "/parametres", icon: Settings },
+  ];
+}
+
+export function getNavSections(user: SessionUser, isOrganizer = false): NavSection[] {
+  const sections: NavSection[] = getUserSpaces(user, isOrganizer).map((space) => ({
     space,
     title: SPACE_LABELS[space],
-    items: getSpaceNav(space, user),
+    items: getSpaceNav(space),
   }));
+  const accountItems = getAccountNav(user, isOrganizer);
+  if (accountItems.length > 0) {
+    sections.push({ space: "account", title: "Mon compte", items: accountItems });
+  }
+  return sections;
 }
 
 /** Navigation de l'espace d'administration (AdminLayout). */
@@ -121,4 +142,5 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Utilisateurs", to: "/admin/users", icon: Users },
   { label: "Associations", to: "/admin/associations", icon: Building2 },
   { label: "Domaines", to: "/admin/domains", icon: Tags },
+  { label: "Compétences", to: "/admin/skills", icon: Sparkles },
 ];

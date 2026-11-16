@@ -1,10 +1,14 @@
 import type { Profil } from "./Profil";
 
+/**
+ * Rôle global : "volunteer" (tout compte) ou "admin". L'activité d'organisateur ne dépend
+ * pas du rôle mais de l'appartenance à une association (GET /account → isOrganizer).
+ */
 export interface User {
     id?: number;
     mail: string;
     password: string;
-    role: "volunteer" | "organisator" | "admin";
+    role: "volunteer" | "admin";
 }
 
 export interface SignupData {
@@ -12,7 +16,8 @@ export interface SignupData {
     password: string;
     confirmPassword?: string;
     acceptTerms?: boolean;
-    role: "volunteer" | "organisator" | "admin";
+    /** Facultatif : l'inscription publique crée toujours un compte bénévole */
+    role?: "volunteer";
     profil: Profil;
 }
 
@@ -21,10 +26,38 @@ export interface LoginFormData {
   password: string;
 }
 
+/** Utilisateur de session renvoyé par login / signup / refresh-token. */
+export type AuthUser = Omit<User, "password" | "refreshToken" | "mail"> & {
+    /** Adresse e-mail confirmée (requis pour créer une association ou accepter une invitation) */
+    emailVerified: boolean;
+};
+
 export type AuthResponse = {
     accessToken: string,
-    user: Omit<User, "password" | "refreshToken" | "mail">
+    user: AuthUser
     };
+
+// ── Sécurité du compte (vérification d'e-mail, mot de passe oublié) ──
+export interface VerificationSentResponse {
+  sent: true;
+}
+
+export interface VerifyEmailResponse {
+  verified: true;
+}
+
+export interface ForgotPasswordResponse {
+  message: string;
+}
+
+export interface ResetPasswordPayload {
+  token: string;
+  password: string;
+}
+
+export interface ResetPasswordResponse {
+  reset: true;
+}
 
 export interface MeResponse {
   user: User;
@@ -33,7 +66,7 @@ export interface MeResponse {
 export interface UserSummary {
   id: number;
   mail: string;
-  role: "volunteer" | "organisator" | "admin";
+  role: "volunteer" | "admin";
   created_at: string;
   profil: Profil[] | null;
 }
@@ -42,7 +75,6 @@ export interface UserDetails extends UserSummary {
   organization: {
     id: number;
     name: string;
-    is_public: boolean;
     _count: { event: number };
     event: { id: number; name: string; start: string; end: string; status: string }[];
   }[];

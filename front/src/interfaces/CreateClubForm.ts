@@ -6,6 +6,5 @@ export type CreateClubForm = {
   address: Omit<Address, 'id'>;
   domains: string[];
   mediaUrl?: string;
-  is_public: boolean;
   media?: string[];
 };

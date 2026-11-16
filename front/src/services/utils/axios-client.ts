@@ -2,6 +2,17 @@ import axios, { type AxiosInstance } from "axios";
 import { useAuthStore }              from "../../store/auth.store";
 import { AuthApi }                   from "../api/auth.api";
 
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /**
+     * Désactive la redirection automatique vers /404 : à utiliser pour les actions
+     * de gestion, dont le 404 (« aucun transfert en attente », « invitation introuvable »…)
+     * doit être affiché dans l'écran courant plutôt que de quitter la page.
+     */
+    skipNotFoundRedirect?: boolean;
+  }
+}
+
 function axiosClient(): AxiosInstance {
   const api = axios.create({
     baseURL:         `${import.meta.env.VITE_API_URL}/`,
@@ -46,10 +57,17 @@ function axiosClient(): AxiosInstance {
       if (error.response?.status === 429) {
         const retryAfter = error.response.headers["retry-after"];
         const seconds    = retryAfter ? parseInt(retryAfter, 10) : 60;
-
-        return Promise.reject(
-          new Error(`Trop de tentatives. Réessayez dans ${seconds} secondes.`)
-        );
+        // On garde l'erreur axios (statut, code) : le message métier du serveur (ex. délai de
+        // renvoi d'e-mail) est conservé ; seul le message générique du throttler est traduit.
+        const data = error.response.data;
+        const serverMessage = typeof data?.message === "string" ? data.message : "";
+        const message =
+          !serverMessage || /ThrottlerException|Too Many Requests/i.test(serverMessage)
+            ? `Trop de tentatives. Réessayez dans ${seconds} secondes.`
+            : serverMessage;
+        error.message = message;
+        if (data && typeof data === "object") data.message = message;
+        return Promise.reject(error);
       }
 
       // 401 - Token expiré
@@ -102,7 +120,7 @@ function axiosClient(): AxiosInstance {
       //   return Promise.reject(error);
       // }
       // gestion page 404
-      if (error.response?.status === 404) {
+      if (error.response?.status === 404 && !error.config?.skipNotFoundRedirect) {
         window.location.href = "/404";
         return Promise.reject(error);
       }

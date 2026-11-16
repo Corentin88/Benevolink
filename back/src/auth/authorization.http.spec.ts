@@ -20,6 +20,7 @@ import { RolesGuard } from './guards/roles.guard';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UserService } from 'src/user/user.service';
+import { AccountSecurityService } from './account-security/account-security.service';
 import { UserController } from 'src/user/user.controller';
 import { EventController } from 'src/event/event.controller';
 import { EventService } from 'src/event/event.service';
@@ -89,11 +90,14 @@ describe('Autorisations HTTP (P0-3)', () => {
         // Sessions toujours actives ici : la révocation est testée dans session-revocation.http.spec.ts
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: AuthService, useValue: {} },
         { provide: UserService, useValue: userService },
+        { provide: AccountSecurityService, useValue: {} },
         { provide: EventService, useValue: eventService },
         { provide: AddressService, useValue: addressService },
         { provide: FeedbackOrganizationService, useValue: feedbackService },
@@ -117,16 +121,30 @@ describe('Autorisations HTTP (P0-3)', () => {
   beforeEach(() => jest.clearAllMocks());
 
   describe('S2 — POST /auth/signup', () => {
-    it.each(['volunteer', 'organisator'])(
-      'inscription publique autorisée en %s',
-      async (role) => {
-        await request(app.getHttpServer())
-          .post('/auth/signup')
-          .send(validSignup(role))
-          .expect(201);
-        expect(userService.create).toHaveBeenCalled();
-      },
-    );
+    it('inscription publique autorisée en bénévole', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send(validSignup('volunteer'))
+        .expect(201);
+      expect(userService.create).toHaveBeenCalled();
+    });
+
+    it('rôle facultatif : inscription sans rôle acceptée (bénévole par défaut)', async () => {
+      const { role: _role, ...body } = validSignup('volunteer');
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send(body)
+        .expect(201);
+      expect(userService.create).toHaveBeenCalled();
+    });
+
+    it('ancien rôle organisateur refusé (400, rôle supprimé au jalon 2c)', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send(validSignup('organisator'))
+        .expect(400);
+      expect(userService.create).not.toHaveBeenCalled();
+    });
 
     it('refuse le rôle admin à un visiteur anonyme', async () => {
       await request(app.getHttpServer())
@@ -136,8 +154,8 @@ describe('Autorisations HTTP (P0-3)', () => {
       expect(userService.create).not.toHaveBeenCalled();
     });
 
-    it('refuse le rôle admin demandé avec un jeton bénévole ou organisateur', async () => {
-      for (const role of [user_role.volunteer, user_role.organisator]) {
+    it('refuse le rôle admin demandé avec un jeton bénévole', async () => {
+      for (const role of [user_role.volunteer]) {
         await request(app.getHttpServer())
           .post('/auth/signup')
           .set(auth(5, role))
@@ -186,8 +204,8 @@ describe('Autorisations HTTP (P0-3)', () => {
       expect(userService.create).not.toHaveBeenCalled();
     });
 
-    it('refusé à un bénévole et à un organisateur', async () => {
-      for (const role of [user_role.volunteer, user_role.organisator]) {
+    it('refusé à un bénévole (même propriétaire d’association)', async () => {
+      for (const role of [user_role.volunteer]) {
         await request(app.getHttpServer())
           .post('/user')
           .set(auth(5, role))
@@ -210,7 +228,7 @@ describe('Autorisations HTTP (P0-3)', () => {
       expect(userService.create).not.toHaveBeenCalled();
     });
 
-    it.each(['admin', 'organisator', 'volunteer'])(
+    it.each(['admin', 'volunteer'])(
       'un admin authentifié crée un compte %s',
       async (role) => {
         await request(app.getHttpServer())
@@ -266,46 +284,45 @@ describe('Autorisations HTTP (P0-3)', () => {
       expect(eventService.update).not.toHaveBeenCalled();
     });
 
-    it('PATCH /event/:id refusé à un bénévole', async () => {
-      await request(app.getHttpServer())
-        .patch('/event/5')
-        .set(auth(3, user_role.volunteer))
-        .send(validUpdate)
-        .expect(403);
-      expect(eventService.update).not.toHaveBeenCalled();
-    });
-
-    it("PATCH /event/:id transmet l'utilisateur authentifié au service (contrôle de propriété)", async () => {
+    it('PATCH /event/:id : aucun rôle organisateur, le droit est vérifié par appartenance dans le service', async () => {
       eventService.update.mockRejectedValueOnce(new ForbiddenException());
       await request(app.getHttpServer())
         .patch('/event/5')
-        .set(auth(2, user_role.organisator))
+        .set(auth(2, user_role.volunteer))
         .send(validUpdate)
         .expect(403);
       expect(eventService.update).toHaveBeenCalledWith(
         5,
         expect.anything(),
-        expect.objectContaining({ userId: 2, role: 'organisator' }),
+        expect.objectContaining({ userId: 2, role: 'volunteer' }),
       );
     });
 
-    it('POST /event refusé à un bénévole et sans authentification', async () => {
+    it('POST /event refusé sans authentification', async () => {
       await request(app.getHttpServer())
         .post('/event')
         .send({ isPublish: false })
         .expect(401);
+      expect(eventService.create).not.toHaveBeenCalled();
+    });
+
+    it("POST /event : un compte non membre de l'association est refusé par le service (403)", async () => {
+      eventService.create.mockRejectedValueOnce(new ForbiddenException());
       await request(app.getHttpServer())
         .post('/event')
         .set(auth(3, user_role.volunteer))
-        .send({ isPublish: false })
+        .send({ isPublish: false, organization_id: 10 })
         .expect(403);
-      expect(eventService.create).not.toHaveBeenCalled();
+      expect(eventService.create).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ userId: 3 }),
+      );
     });
 
     it("POST /event transmet l'utilisateur authentifié au service", async () => {
       await request(app.getHttpServer())
         .post('/event')
-        .set(auth(1, user_role.organisator))
+        .set(auth(1, user_role.volunteer))
         .send({ isPublish: false, organization_id: 10 })
         .expect(201);
       expect(eventService.create).toHaveBeenCalledWith(
@@ -322,9 +339,9 @@ describe('Autorisations HTTP (P0-3)', () => {
       ['delete', '/address/1'],
       ['post', '/address/create'],
     ] as const)(
-      '%s %s refusé à un organisateur et à un bénévole',
+      '%s %s refusé à un compte non admin (bénévole ou membre d’association)',
       async (method, url) => {
-        for (const role of [user_role.organisator, user_role.volunteer]) {
+        for (const role of [user_role.volunteer]) {
           await request(app.getHttpServer())
             [method](url)
             .set(auth(2, role))
@@ -350,17 +367,28 @@ describe('Autorisations HTTP (P0-3)', () => {
   describe('S6 — POST /feedback/:eventId', () => {
     const valid = [{ recommendation: true, user_id: 30, task_id: 100 }];
 
-    it('refusé sans authentification et pour un bénévole', async () => {
+    it('refusé sans authentification', async () => {
       await request(app.getHttpServer())
         .post('/feedback/5')
         .send(valid)
         .expect(401);
+      expect(feedbackService.createMany).not.toHaveBeenCalled();
+    });
+
+    it("compte non gestionnaire de l'événement : refusé par le service (403)", async () => {
+      feedbackService.createMany.mockRejectedValueOnce(
+        new ForbiddenException(),
+      );
       await request(app.getHttpServer())
         .post('/feedback/5')
         .set(auth(3, user_role.volunteer))
         .send(valid)
         .expect(403);
-      expect(feedbackService.createMany).not.toHaveBeenCalled();
+      expect(feedbackService.createMany).toHaveBeenCalledWith(
+        5,
+        expect.anything(),
+        expect.objectContaining({ userId: 3 }),
+      );
     });
 
     it.each([
@@ -380,7 +408,7 @@ describe('Autorisations HTTP (P0-3)', () => {
     ])('rejette un DTO invalide (%s)', async (_label, body) => {
       await request(app.getHttpServer())
         .post('/feedback/5')
-        .set(auth(1, user_role.organisator))
+        .set(auth(1, user_role.volunteer))
         .send(body)
         .expect(400);
       expect(feedbackService.createMany).not.toHaveBeenCalled();
@@ -389,7 +417,7 @@ describe('Autorisations HTTP (P0-3)', () => {
     it('rejette un eventId non numérique', async () => {
       await request(app.getHttpServer())
         .post('/feedback/abc')
-        .set(auth(1, user_role.organisator))
+        .set(auth(1, user_role.volunteer))
         .send(valid)
         .expect(400);
     });
@@ -397,7 +425,7 @@ describe('Autorisations HTTP (P0-3)', () => {
     it('transmet eventId, DTO validés et utilisateur au service', async () => {
       await request(app.getHttpServer())
         .post('/feedback/5')
-        .set(auth(1, user_role.organisator))
+        .set(auth(1, user_role.volunteer))
         .send(valid)
         .expect(201);
       expect(feedbackService.createMany).toHaveBeenCalledWith(
@@ -425,7 +453,7 @@ describe('Autorisations HTTP (P0-3)', () => {
     );
 
     it.each(routes)(
-      'GET $path refusé à un bénévole et à un organisateur',
+      'GET $path refusé à un compte non admin',
       async ({ path, service }) => {
         await request(app.getHttpServer())
           .get(path)
@@ -433,7 +461,7 @@ describe('Autorisations HTTP (P0-3)', () => {
           .expect(403);
         await request(app.getHttpServer())
           .get(path)
-          .set(auth(3, user_role.organisator))
+          .set(auth(3, user_role.volunteer))
           .expect(403);
         expect(service()).not.toHaveBeenCalled();
       },

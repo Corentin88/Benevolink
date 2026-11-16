@@ -17,7 +17,7 @@ import {
 } from "../services/hooks/use-event.service";
 import { useTablePreset } from "../services/hooks/use-task_preset.service";
 import type { Club } from "../interfaces/Club";
-import { useClubByOrganisatorId } from "../services/hooks/use-club.service";
+import { useMyClubs } from "../services/hooks/use-club.service";
 import PageHeader from "../components/Header";
 import { useGetDomain } from "../services/hooks/use-domain.service";
 
@@ -42,7 +42,12 @@ const CreateEvenement = () => {
   const createEvent = useCreateEvent();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
-  const Club = useClubByOrganisatorId(user?.id ?? 0);
+  // Seules les associations actives peuvent publier des événements (API : 409 sinon)
+  const myClubs = useMyClubs(!!user);
+  const Club = {
+    ...myClubs,
+    data: myClubs.data?.filter((club) => club.status === "active"),
+  };
   const { data: TablePreset } = useTablePreset();
   const { data: domainList = [] } = useGetDomain();
 

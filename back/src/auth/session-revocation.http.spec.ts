@@ -16,6 +16,7 @@ import { SessionService } from './session.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UserService } from 'src/user/user.service';
+import { AccountSecurityService } from './account-security/account-security.service';
 import { UserController } from 'src/user/user.controller';
 import { EventController } from 'src/event/event.controller';
 import { EventService } from 'src/event/event.service';
@@ -37,17 +38,35 @@ describe('SessionService', () => {
     findUnique.mockResolvedValue({
       role: user_role.admin,
       refreshToken: 'hash',
+      email_verified_at: null,
     });
     await expect(
       service.isActive({ userId: 1, role: user_role.admin }),
-    ).resolves.toBe(true);
+    ).resolves.toEqual({ emailVerified: false });
+  });
+
+  it('session active : expose l’état de vérification de l’adresse (même requête)', async () => {
+    findUnique.mockResolvedValue({
+      role: user_role.admin,
+      refreshToken: 'hash',
+      email_verified_at: new Date(),
+    });
+    await expect(
+      service.isActive({ userId: 1, role: user_role.admin }),
+    ).resolves.toEqual({ emailVerified: true });
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    expect(findUnique.mock.calls[0][0].select).toEqual({
+      role: true,
+      refreshToken: true,
+      email_verified_at: true,
+    });
   });
 
   it('compte supprimé → révoquée', async () => {
     findUnique.mockResolvedValue(null);
     await expect(
       service.isActive({ userId: 1, role: user_role.admin }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
   it('rôle modifié depuis l’émission du jeton → révoquée', async () => {
@@ -57,7 +76,7 @@ describe('SessionService', () => {
     });
     await expect(
       service.isActive({ userId: 1, role: user_role.admin }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
   it.each([null, ''])(
@@ -66,14 +85,14 @@ describe('SessionService', () => {
       findUnique.mockResolvedValue({ role: user_role.admin, refreshToken });
       await expect(
         service.isActive({ userId: 1, role: user_role.admin }),
-      ).resolves.toBe(false);
+      ).resolves.toBeNull();
     },
   );
 
   it.each([undefined, null, {}, { userId: '1', role: 'admin' }, { userId: 1 }])(
     'charge utile malformée %p → révoquée sans requête SQL',
     async (payload) => {
-      await expect(service.isActive(payload as any)).resolves.toBe(false);
+      await expect(service.isActive(payload as any)).resolves.toBeNull();
       expect(findUnique).not.toHaveBeenCalled();
     },
   );
@@ -81,6 +100,12 @@ describe('SessionService', () => {
 
 describe('Jetons invalides ou révoqués (HTTP)', () => {
   let app: INestApplication<App>;
+  const accountSecurity = {
+    resendEmailVerification: jest.fn(),
+    verifyEmail: jest.fn(),
+    requestPasswordReset: jest.fn(),
+    resetPassword: jest.fn(),
+  };
   let jwt: JwtService;
   const accounts = new Map<number, Account>();
 
@@ -117,6 +142,10 @@ describe('Jetons invalides ou révoqués (HTTP)', () => {
         AuthService,
         { provide: PrismaService, useValue: prisma },
         { provide: UserService, useValue: userService },
+        {
+          provide: AccountSecurityService,
+          useValue: accountSecurity,
+        },
         { provide: EventService, useValue: eventService },
       ],
     }).compile();
@@ -296,6 +325,7 @@ describe('Jetons invalides ou révoqués (HTTP)', () => {
         refreshToken: hashed,
         password: 'hash-mdp',
         mail: 'a@b.c',
+        email_verified_at: new Date(),
       });
 
       const res = await request(app.getHttpServer())
@@ -304,7 +334,11 @@ describe('Jetons invalides ou révoqués (HTTP)', () => {
         .expect(200);
 
       expect(res.body.accessToken).toEqual(expect.any(String));
-      expect(res.body.user).toEqual({ id: 1, role: user_role.admin });
+      expect(res.body.user).toEqual({
+        id: 1,
+        role: user_role.admin,
+        emailVerified: true,
+      });
       const cookie = String(res.headers['set-cookie']);
       expect(cookie).toMatch(/refresh_token=[^;]+;/);
       expect(cookie).toMatch(/HttpOnly/);

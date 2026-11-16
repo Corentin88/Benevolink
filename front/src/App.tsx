@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
 import HomePage from "./pages/HomePage";
 import EvenementPage from "./pages/EvenementPage";
@@ -11,6 +11,8 @@ import ProfilClub from "./pages/ProfileClub";
 import CreateEvenement from "./pages/CreateEvenement";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
+import ClubManagePage from "./pages/ClubManagePage";
+import InvitationsPage from "./pages/InvitationsPage";
 
 import ProfileMain from "./pages/profileVolunteer/ProfileMain";
 import ProfileSkills from "./pages/profileVolunteer/ProfileSkills";
@@ -32,6 +34,13 @@ import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import AdminClubsPage from "./pages/admin/AdminClubsPage";
 import UsersPage from "./pages/admin/components/users/UsersPage";
 import DomainsPage from "./pages/admin/components/domains/DomainsPage";
+import SkillsAdminPage from "./pages/admin/components/skills/SkillsAdminPage";
+import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
+import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
+import ConfirmEmailChangePage from "./pages/auth/ConfirmEmailChangePage";
+import SettingsPage from "./pages/account/SettingsPage";
+import OrganizerRoute from "./services/utils/OrganizerRoute";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -47,6 +56,7 @@ const App = () => {
                 <Route path="users" element={<UsersPage />} />
                 <Route path="associations" element={<AdminClubsPage />} />
                 <Route path="domains" element={<DomainsPage />} />
+                <Route path="skills" element={<SkillsAdminPage />} />
               </Route>
             </Route>
 
@@ -59,27 +69,27 @@ const App = () => {
               <Route path="/geo-localisation" element={<GeoCodingLocation />} />
               <Route path="/event/:id" element={<EvenementPage />} />
               <Route path="/conditions" element={<ConditionsPage />} />
-              <Route path="/404" element={<NotFoundPage />} />
-              <Route path="*" element={<NotFoundPage />} />
+              <Route path="/verifier-email" element={<VerifyEmailPage />} />
+              <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
+              <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
 
-              <Route
-                element={
-                  <PrivateRoute allowedRoles={["organisator", "admin"]} />
-                }
-              >
-                <Route path="/club/create" element={<CreateClub />} />
-                <Route path="/club/:id/edit" element={<CreateClub />} />
+              <Route path="/confirmer-email" element={<ConfirmEmailChangePage />} />
+
+              {/* Tout compte connecté (bénévole, membre d'association ou admin) : un seul compte
+                  pour toutes les activités. Les droits réels sont vérifiés par l'API. */}
+              <Route element={<PrivateRoute />}>
+                <Route path="/mes-associations" element={<ClubList />} />
                 <Route
                   path="/club/list/:organisatorId"
-                  element={<ClubList />}
+                  element={<Navigate to="/mes-associations" replace />}
                 />
-                <Route path="/event/create" element={<CreateEvenement />} />
-                <Route path="/event/:id/edit" element={<CreateEvenement />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
-                <Route path="/feedback/:eventId" element={<FeedbackPage />} />
-              </Route>
+                {/* Tout compte peut créer une association (adresse vérifiée exigée par l'API) */}
+                <Route path="/club/create" element={<CreateClub />} />
+                <Route path="/club/:id/edit" element={<CreateClub />} />
+                <Route path="/club/:id/gestion" element={<ClubManagePage />} />
+                <Route path="/invitations" element={<InvitationsPage />} />
+                <Route path="/parametres" element={<SettingsPage />} />
 
-              <Route element={<PrivateRoute allowedRoles={["volunteer"]} />}>
                 <Route
                   path="/profile-benevole/create"
                   element={<CreateProfilVolunteer />}
@@ -90,8 +100,22 @@ const App = () => {
                   <Route path="ProfileSkills" element={<ProfileSkills />} />
                   <Route path="ProfileHistory" element={<ProfileHistory />} />
                 </Route>
+
+                {/* Espace organisateur : propriétaire ou gestionnaire d'une association, ou admin */}
+                <Route element={<OrganizerRoute />}>
+                  <Route path="/event/create" element={<CreateEvenement />} />
+                  <Route path="/event/:id/edit" element={<CreateEvenement />} />
+                  <Route path="/notifications" element={<NotificationsPage />} />
+                  <Route path="/feedback/:eventId" element={<FeedbackPage />} />
+                </Route>
               </Route>
 
+            </Route>
+
+            {/* 404 : même layout, sans bandeau de vérification d'e-mail (rendu de la page inchangé) */}
+            <Route element={<AppLayout hideEmailBanner />}>
+              <Route path="/404" element={<NotFoundPage />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
       </QueryClientProvider>

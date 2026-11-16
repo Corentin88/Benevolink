@@ -55,6 +55,18 @@ services:
       retries: 3
       start_period: 10s
 
+  # Serveur SMTP de développement (facultatif) : docker compose --profile mail up -d mailpit
+  # Interface web : http://127.0.0.1:8026 ; backend Docker : SMTP_HOST=mailpit SMTP_PORT=1025
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    profiles: ["mail"]
+    restart: "no"
+    ports:
+      - "127.0.0.1:1026:1025"
+      - "127.0.0.1:8026:8025"
+    networks:
+      - default
+
 networks:
   sgbd:
     name: sgbd_default

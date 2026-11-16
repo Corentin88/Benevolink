@@ -31,10 +31,13 @@ export class UpdateClubDto {
   @IsOptional()
   description: string;
 
+  /**
+   * @deprecated Remplacé par `organization.status` (jalon 2a). Encore accepté pour
+   * compatibilité avec le front actuel, mais ignoré par le service.
+   */
   @IsBoolean()
-  @IsNotEmpty()
   @IsOptional()
-  is_public: boolean;
+  is_public?: boolean;
 
   @IsArray()
   @ArrayNotEmpty()

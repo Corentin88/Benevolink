@@ -8,7 +8,7 @@ import { Roles } from 'src/utils/decorators/roles.decorators';
 export class TaskPresetController {
   constructor(private readonly taskPresetService: TaskPresetService) {}
 
-  @Roles(user_role.admin, user_role.organisator)
+  @Roles(user_role.admin, user_role.volunteer)
   @Get('task-preset')
   async findall() {
     return this.taskPresetService.findAll();

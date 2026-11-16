@@ -5,7 +5,6 @@ import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
-import { ClubApi } from "../services/api/Club.api";
 
 const Login = () => {
 
@@ -24,14 +23,8 @@ const Login = () => {
   const onSubmit = async (data: LoginFormData) => {
    try {
       setFormError("");
-      const response = await signin.mutateAsync(data);
-      const user = response.user;
-      if (user.role === "organisator" && user.id) {
-        const clubs = await ClubApi.getClubByOrganisator(user.id);
-        if (clubs.length === 0){
-         return navigate(`/club/list/${user.id}`);
-        }
-      }
+      await signin.mutateAsync(data);
+      // Compte unique : retour à l'accueil, quelles que soient les activités du compte
       navigate("/");
     }
     catch {
@@ -112,6 +105,14 @@ const Login = () => {
               Mot de passe trop court (min 8 caractères)
             </span>
           )}
+          <p className="text-right mt-2">
+            <Link
+              to="/mot-de-passe-oublie"
+              className="text-sm text-green-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 rounded"
+            >
+              Mot de passe oublié ?
+            </Link>
+          </p>
         </div>
         <div className="flex flex-col items-center ">
           <button

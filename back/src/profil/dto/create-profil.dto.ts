@@ -3,6 +3,8 @@ import {
   IsUrl,
   IsNotEmpty,
   IsOptional,
+  Matches,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { CreateAddressDto } from '../../address/dto/create-address.dto';
@@ -11,22 +13,31 @@ import { Type } from 'class-transformer';
 export class CreateProfilDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(50)
   first_name: string;
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(50)
   last_name: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(2000)
   description?: string;
 
-  @IsUrl()
+  /** Lien vers une photo hébergée (pas de téléversement en V1). */
+  @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
   @IsOptional()
+  @MaxLength(255)
   profil_picture?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(20)
+  @Matches(/^[0-9+().\s-]*$/, {
+    message: 'Numéro de téléphone invalide',
+  })
   phone_number?: string;
 
   @IsOptional()

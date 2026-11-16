@@ -6,7 +6,13 @@ import type {
   MeResponse,
   LoginFormData,
   SignupData,
+  VerificationSentResponse,
+  VerifyEmailResponse,
+  ForgotPasswordResponse,
+  ResetPasswordPayload,
+  ResetPasswordResponse,
 } from "../../interfaces/User";
+import { getApiErrorCode } from "../utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { useNavigate } from "react-router";
 import { useState } from "react";
@@ -71,6 +77,56 @@ export function useLogout() {
       clearAuth();
       queryClient.clear();
       navigate("/", { replace: true });
+    },
+  });
+}
+
+/**
+ * Renvoi de l'e-mail de vérification (utilisateur connecté).
+ * 409 EMAIL_ALREADY_VERIFIED : l'adresse est déjà confirmée → le store est mis à jour.
+ */
+export function useSendVerificationEmail() {
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
+
+  return useMutation<VerificationSentResponse, Error, void>({
+    mutationFn: () => AuthApi.sendVerification(),
+    onError: (error) => {
+      if (getApiErrorCode(error) === "EMAIL_ALREADY_VERIFIED") setEmailVerified(true);
+    },
+  });
+}
+
+/** Confirmation de l'adresse via le lien reçu par e-mail (route publique). */
+export function useVerifyEmail() {
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
+
+  return useMutation<VerifyEmailResponse, Error, string>({
+    mutationFn: (token) => AuthApi.verifyEmail(token),
+    // Sans effet si personne n'est connecté (setEmailVerified ignore l'absence d'utilisateur)
+    onSuccess: () => setEmailVerified(true),
+  });
+}
+
+/** Demande de réinitialisation : la réponse est toujours un message générique. */
+export function useForgotPassword() {
+  return useMutation<ForgotPasswordResponse, Error, string>({
+    mutationFn: (mail) => AuthApi.forgotPassword(mail),
+  });
+}
+
+/**
+ * Réinitialisation du mot de passe. L'API révoque toutes les sessions :
+ * la session locale est vidée comme lors d'une déconnexion.
+ */
+export function useResetPassword() {
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+  const queryClient = useQueryClient();
+
+  return useMutation<ResetPasswordResponse, Error, ResetPasswordPayload>({
+    mutationFn: (payload) => AuthApi.resetPassword(payload),
+    onSuccess: () => {
+      clearAuth();
+      queryClient.clear();
     },
   });
 }

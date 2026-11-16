@@ -25,7 +25,7 @@ import { Public } from 'src/utils/decorators/public-decorators';
 export class EventController {
   constructor(private readonly eventService: EventService) {}
 
-  @Roles(user_role.admin, user_role.organisator)
+  @Roles(user_role.admin, user_role.volunteer)
   @Post()
   async create(
     @Req() req: AuthenticatedRequest,
@@ -35,12 +35,7 @@ export class EventController {
   }
 
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get('/homePage')
   findHomePage(@Req() req: OptionalAuthRequest) {
@@ -48,24 +43,14 @@ export class EventController {
     return this.eventService.findHomePage(role, req.user);
   }
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get('/map')
   findAllForMap() {
     return this.eventService.findAllForMap();
   }
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get()
   findAll(@Query('page', ParseIntPipe) page: number) {
@@ -73,12 +58,7 @@ export class EventController {
   }
 
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get(':id')
   findOne(
@@ -89,7 +69,7 @@ export class EventController {
     return this.eventService.findOne(id, req.user);
   }
 
-  @Roles(user_role.admin, user_role.organisator)
+  @Roles(user_role.admin, user_role.volunteer)
   @Patch(':id')
   update(
     @Req() req: AuthenticatedRequest,
@@ -101,7 +81,7 @@ export class EventController {
 
   // Suppression/annulation non implémentée : la route est néanmoins réservée au gestionnaire
   // de l'association (ou à un admin) avant de répondre 501.
-  @Roles(user_role.admin, user_role.organisator)
+  @Roles(user_role.admin, user_role.volunteer)
   @Delete(':id')
   remove(
     @Req() req: AuthenticatedRequest,

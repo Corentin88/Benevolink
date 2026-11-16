@@ -6,7 +6,10 @@ export interface HomePageResponse {
     Event: IEvent[]
     EventUpcoming: IEvent[]
     EventNeed: IEvent[]
+    /** Missions à venir du compte connecté */
     YourEvent: IEvent[]
+    /** Événements à venir des associations possédées ou gérées */
+    YourOrganizedEvent: IEvent[]
     page: number
 }
 
@@ -38,6 +41,7 @@ export class EventApi {
             EventUpcoming: mapDomains(data.EventUpcoming),
             EventNeed: mapDomains(data.EventNeed),
             YourEvent: mapDomains(data.YourEvent ?? []),
+            YourOrganizedEvent: mapDomains(data.YourOrganizedEvent ?? []),
         }
     }
 

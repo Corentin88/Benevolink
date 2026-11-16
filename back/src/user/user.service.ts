@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   forwardRef,
   Inject,
   Injectable,
@@ -11,6 +12,11 @@ import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
 import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
+import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
+import {
+  AccountDeletionService,
+  type DeletionOptions,
+} from 'src/account/account-deletion.service';
 
 /** Champs internes jamais renvoyés par l'API. */
 export const SAFE_USER_OMIT = { password: true, refreshToken: true } as const;
@@ -23,12 +29,19 @@ export class UserService {
     private addressService: AddressService,
     @Inject(forwardRef(() => AuthService))
     private readonly authService: AuthService,
+    private readonly accountSecurity: AccountSecurityService,
+    private readonly accountDeletion: AccountDeletionService,
   ) {}
 
   async countByEmail(mail: string): Promise<number> {
     return this.prismaService.user.count({ where: { mail } });
   }
 
+  /**
+   * Création de compte (inscription publique ou back-office). Le compte n'est jamais créé
+   * vérifié, y compris par un admin (le DTO n'expose pas `email_verified_at`) : un e-mail de
+   * vérification est envoyé sans bloquer la réponse.
+   */
   async create(body: CreateUserDto): Promise<SafeUser> {
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
     const { password, profil, ...rest } = body;
@@ -63,6 +76,7 @@ export class UserService {
       });
     }
 
+    void this.accountSecurity.issueEmailVerification(userCreated.id);
     return userCreated;
   }
 
@@ -70,8 +84,10 @@ export class UserService {
     return this.prismaService.user.findUnique({ where: { mail } });
   }
 
+  /** Comptes actifs (les comptes supprimés, anonymisés, ne sont plus listés). */
   findAll() {
     return this.prismaService.user.findMany({
+      where: { deleted_at: null },
       select: {
         id: true,
         mail: true,
@@ -116,18 +132,27 @@ export class UserService {
   /**
    * Modification de l'e-mail et/ou du mot de passe par un admin.
    * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
+   * Une nouvelle adresse n'est plus vérifiée : les liens envoyés à l'ancienne (vérification,
+   * réinitialisation) deviennent caducs et un e-mail de vérification part à la nouvelle.
    */
   async updateCredentials(
     id: number,
     dto: AdminUpdateCredentialsDto,
   ): Promise<SafeUser> {
     const current = await this.findOne(id);
-    const data: { mail?: string; password?: string; refreshToken?: null } = {};
+    const data: {
+      mail?: string;
+      password?: string;
+      refreshToken?: null;
+      email_verified_at?: null;
+    } = {};
 
-    if (dto.mail !== undefined && dto.mail !== current.mail) {
-      if (await this.countByEmail(dto.mail))
+    const mailChanged = dto.mail !== undefined && dto.mail !== current.mail;
+    if (mailChanged) {
+      if (await this.countByEmail(dto.mail!))
         throw new ConflictException('Email already exists');
       data.mail = dto.mail;
+      data.email_verified_at = null;
     }
 
     if (dto.password) {
@@ -135,57 +160,44 @@ export class UserService {
       data.refreshToken = null;
     }
 
-    return this.prismaService.user.update({
-      where: { id },
-      data,
-      omit: SAFE_USER_OMIT,
+    if (!mailChanged) {
+      return this.prismaService.user.update({
+        where: { id },
+        data,
+        omit: SAFE_USER_OMIT,
+      });
+    }
+    const updated = await this.prismaService.$transaction(async (tx) => {
+      const result = await tx.user.update({
+        where: { id },
+        data,
+        omit: SAFE_USER_OMIT,
+      });
+      await this.accountSecurity.invalidateMailTokens(tx, id);
+      return result;
     });
+    void this.accountSecurity.issueEmailVerification(id);
+    return updated;
   }
 
-  async remove(id: number): Promise<void> {
-    // On vérifie que le user existe, sinon NotFoundException
+  /**
+   * Suppression d'un compte par un administrateur (BL-IDENT-04) : même anonymisation que la
+   * suppression par l'utilisateur — jamais de suppression physique ni de cascade sur l'historique.
+   * Un admin ne peut supprimer ni son propre compte ni un autre compte administrateur.
+   */
+  async remove(
+    id: number,
+    actorId: number,
+    options: DeletionOptions = {},
+  ): Promise<{ deleted: true; archivedOrganizations: number[] }> {
+    if (id === actorId) {
+      throw new ForbiddenException(
+        'Vous ne pouvez pas supprimer votre propre compte administrateur.',
+      );
+    }
     await this.findOne(id);
-
-    // Prisma supprime dans le bon ordre grâce aux relations
-    // mais MySQL avec des clés étrangères bloque si on ne supprime pas dans l'ordre
-    // Donc on supprime manuellement les enfants avant le parent
-
-    // 1. Feedbacks liés aux tâches de ce user
-    await this.prismaService.feedback_organization.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 2. Assignations de tâches
-    await this.prismaService.task_assign.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 3. Candidatures de tâches
-    await this.prismaService.user_apply_task.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 4. Suivi de tâches
-    await this.prismaService.task_tracking.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 5. Compétences du user
-    await this.prismaService.user_skill.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 6. Profil (et son adresse sera orpheline mais pas bloquante)
-    await this.prismaService.profil.deleteMany({
-      where: { user_id: id },
-    });
-
-    // 7. Enfin, le user lui-même
-    await this.prismaService.user.delete({
-      where: { id },
-    });
-  }
-  // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
+    return this.accountDeletion.deleteAccount(id, options);
+  } // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
   // le client doit rafraîchir sa session et reçoit alors un jeton portant le nouveau rôle.
   async updateRole(id: number, role: user_role): Promise<SafeUser> {
     await this.findOne(id);

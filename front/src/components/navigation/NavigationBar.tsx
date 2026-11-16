@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router";
 import { CircleUser, Menu, UserRoundPen, X } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
 import { useRefreshToken } from "../../services/hooks/use-auth.service";
+import { useIsOrganizer } from "../../services/hooks/use-account.service";
 import useScrollDirection from "../../services/hooks/use-scrolldirection";
 import { useDismiss } from "../../services/hooks/use-dismiss";
 import {
@@ -38,6 +39,7 @@ const NavigationBar = () => {
   // l'intercepteur Axios (401 → refresh → rejeu).
   const { isLoading } = useRefreshToken();
   const user = useAuthStore((state) => state.user);
+  const isOrganizer = useIsOrganizer();
   const scrollDirection = useScrollDirection();
   const location = useLocation();
 
@@ -51,11 +53,11 @@ const NavigationBar = () => {
   const mobilePanelId = useId();
   useDismiss(headerRef, mobileOpen, closeMobile, menuButtonRef);
 
-  const spaces = getUserSpaces(user);
+  const spaces = getUserSpaces(user, isOrganizer);
   const shortcuts = spaces
     .map((space) => getSpaceShortcut(space, user))
     .filter((item): item is NavItem => item !== null);
-  const sections = getNavSections(user);
+  const sections = getNavSections(user, isOrganizer);
   const hidden = scrollDirection === "down" && !mobileOpen;
 
   return (
