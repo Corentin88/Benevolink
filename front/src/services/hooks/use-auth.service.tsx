@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { AuthApi } from "../api/auth.api";
 import type {
@@ -15,20 +15,20 @@ import type {
 import { getApiErrorCode } from "../utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { useNavigate } from "react-router";
-import { useState } from "react";
+import { useEffect } from "react";
+import { restoreSession } from "../utils/session";
 
 
 export function useSignin() {
-  const { setUser, setAccessToken } = useAuthStore();
+  const setSession = useAuthStore((state) => state.setSession);
   const queryClient = useQueryClient();
 
   return useMutation<AuthResponse, Error, LoginFormData>({
     mutationFn: (payload) => AuthApi.signin(payload),
     onSuccess: (res) => {
-      setUser(res.user);
-      setAccessToken(res.accessToken);
-
-      queryClient.invalidateQueries({ queryKey: ["session"] });
+      setSession(res.user, res.accessToken);
+      // Données mises en cache en tant que visiteur (compte, droits…) : relues avec la session
+      queryClient.invalidateQueries();
     },
   });
 }
@@ -39,30 +39,21 @@ export function useSignup() {
   });
 }
 
+/**
+ * Restauration de la session au chargement d'une page (rechargement, lien direct) via le cookie
+ * httpOnly. Partagée : un seul refresh, quel que soit le nombre de composants qui l'utilisent.
+ * `isLoading` : vérification en cours (aucun jeton en mémoire, restauration pas encore aboutie).
+ */
 export function useRefreshToken() {
-  const { setUser, setAccessToken, accessToken } = useAuthStore();
-  const [hasTriedRefresh, setHasTriedRefresh] = useState(false);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const sessionChecked = useAuthStore((state) => state.sessionChecked);
 
-return useQuery({
-  queryKey: ["refresh"],
-  queryFn: async () => {
-    const res = await AuthApi.refresh();
-    setUser(res.user);
-    setAccessToken(res.accessToken);
-    setHasTriedRefresh(true);
+  useEffect(() => {
+    void restoreSession();
+  }, []);
 
-    return res;
-  },
-
-  enabled: !accessToken && !hasTriedRefresh,
-  retry: false,
-  refetchOnWindowFocus: false,
-  refetchOnMount:false,
-});
-
+  return { isLoading: !accessToken && !sessionChecked };
 }
-
-
 
 export function useLogout() {
   const { clearAuth } = useAuthStore();

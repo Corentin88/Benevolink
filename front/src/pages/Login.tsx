@@ -2,14 +2,19 @@ import { Link } from "react-router";
 import { useForm } from "react-hook-form";
 import { useState } from "react";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
 
 const Login = () => {
 
   const navigate = useNavigate();
+  const location = useLocation();
   const signin = useSignin();
+  // Page protégée demandée avant la connexion (chemin interne uniquement, jamais une URL externe)
+  const requested = (location.state as { from?: unknown } | null)?.from;
+  const redirectTo =
+    typeof requested === "string" && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
   //Icone pour afficher/cacher le mot de passe
   const [showPassword, setShowPassword] = useState(false);
 
@@ -24,8 +29,8 @@ const Login = () => {
    try {
       setFormError("");
       await signin.mutateAsync(data);
-      // Compte unique : retour à l'accueil, quelles que soient les activités du compte
-      navigate("/");
+      // Retour à la page demandée, sinon à l'accueil (compte unique, toutes activités)
+      navigate(redirectTo, { replace: true });
     }
     catch {
       setFormError("Email ou mot de passe incorrect");
