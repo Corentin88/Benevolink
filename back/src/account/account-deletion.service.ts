@@ -256,6 +256,7 @@ export class AccountDeletionService {
           user_skill: { none: {} },
           skill_has_category: { none: {} },
           task_skill: { none: {} },
+          taskpreset_skill: { none: {} },
         },
       });
       await tx.user_domain.deleteMany({ where: { user_id: userId } });

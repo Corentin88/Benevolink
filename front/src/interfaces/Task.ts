@@ -36,6 +36,17 @@ export interface Task {
     slots: TaskSlot[];
 }
 
+/** Affectation du bénévole connecté (GET /Task/Event/:id/user/) */
+export interface MyAssignment {
+    id: number;
+    status: "active" | "change_pending" | "cancellation_requested" | "completed" | "no_show";
+    slot: { id: number; start: string; end: string; status: SlotStatus } | null;
+}
+
+export interface MyTask extends Task {
+    myAssignments: MyAssignment[];
+}
+
 export interface SlotInput {
     start: string;
     end: string;

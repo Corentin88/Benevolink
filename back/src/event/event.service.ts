@@ -462,14 +462,16 @@ export class EventService {
             where: { event_id: id, status: task_status.in_progress },
             data: { status: task_status.canceled },
           });
+          const cancelledAt = new Date();
+          // Créneaux terminés : leur statut reste (missions réalisées, validées au lot présence)
           await tx.task_slot.updateMany({
             where: {
               task: { event_id: id },
               status: { not: task_slot_status.cancelled },
+              end: { gt: cancelledAt },
             },
             data: { status: task_slot_status.cancelled },
           });
-          const cancelledAt = new Date();
           const engaged = await tx.task_assign.findMany({
             where: {
               task: { event_id: id },

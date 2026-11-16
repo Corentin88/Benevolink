@@ -154,6 +154,7 @@ export const TaskEditorModal = ({
     if (!preset) return;
     setName(preset.name);
     setType(preset.type);
+    setSkills(preset.skills);
     setSlots((list) => list.map((s, i) => (i === 0 ? { ...s, capacity: String(preset.number_of_volunteer || 1) } : s)));
   };
 

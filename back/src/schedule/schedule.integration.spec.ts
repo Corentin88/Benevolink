@@ -640,6 +640,54 @@ describe('Reports et reconfirmations (intégration)', () => {
   });
 
   describe('annulations et expiration', () => {
+    it('annulation d’un événement en cours : créneau terminé et sa mission conservés, missions à venir annulées', async () => {
+      const { eventId, bar } = await setup();
+      const past = await prisma.task_slot.create({
+        data: {
+          task_id: bar.id,
+          start: at(-1, 10),
+          end: at(-1, 12),
+          capacity: 2,
+        },
+      });
+      const done = await assign(bar.id, past.id, users.v1);
+      const future = await assign(bar.id, bar.slots[0], users.v2);
+      await prisma.event.update({
+        where: { id: eventId },
+        data: { status: 'in_progress' },
+      });
+      const result = await events.cancel(eventId, 'Alerte météo', users.owner);
+      expect(result.cancelledAssignments).toBe(1);
+      expect(await statusOf(done.id)).toBe(assignment_status.active);
+      expect(
+        (await prisma.task_slot.findUniqueOrThrow({ where: { id: past.id } }))
+          .status,
+      ).toBe(task_slot_status.open);
+      expect(await statusOf(future.id)).toBe(assignment_status.cancelled);
+    });
+
+    it('missions du bénévole sur un événement : ses créneaux non annulés et leur statut', async () => {
+      const { eventId, bar } = await setup();
+      const a = await assign(bar.id, bar.slots[0], users.v2);
+      const gone = await assign(bar.id, bar.slots[1], users.v2);
+      await prisma.task_assign.update({
+        where: { id: gone.id },
+        data: { status: assignment_status.cancelled },
+      });
+      await move(bar.slots[0], at(10, 11), at(10, 15));
+      const mine = await tasks.findEventUserTask(users.v2.userId, eventId);
+      expect(mine).toHaveLength(1);
+      expect(mine[0].myAssignments).toEqual([
+        expect.objectContaining({
+          id: a.id,
+          status: assignment_status.change_pending,
+        }),
+      ]);
+      expect(await tasks.findEventUserTask(users.v3.userId, eventId)).toEqual(
+        [],
+      );
+    });
+
     it('annulation d’un créneau : engagements et demandes annulés, lignes conservées ; dernier créneau protégé', async () => {
       const { bar } = await setup();
       const a = await assign(bar.id, bar.slots[0], users.v1);

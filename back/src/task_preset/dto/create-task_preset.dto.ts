@@ -1,16 +1,21 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
+  MaxLength,
+  Min,
 } from 'class-validator';
 import { task_status, task_type } from 'prisma/generated/prisma/enums';
 
 export class CreateTaskPresetDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(75)
   name: string;
 
   @IsEnum(task_status)
@@ -20,9 +25,14 @@ export class CreateTaskPresetDto {
   type: task_type;
 
   @IsInt()
+  @Min(1)
+  @Max(10000)
   number_of_volunteer: number;
 
-  @IsArray()
+  /** Compétences suggérées : noms de compétences publiées du catalogue (facultatif) */
   @IsOptional()
-  skill_category: string[];
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  skills?: string[];
 }

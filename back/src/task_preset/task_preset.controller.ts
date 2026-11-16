@@ -1,4 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+} from '@nestjs/common';
 import { TaskPresetService } from './task_preset.service';
 import { user_role } from 'prisma/generated/prisma/client';
 import { CreateTaskPresetDto } from './dto/create-task_preset.dto';
@@ -14,24 +22,21 @@ export class TaskPresetController {
     return this.taskPresetService.findAll();
   }
 
+  @Roles(user_role.admin, user_role.volunteer)
   @Get('task-preset/:id')
-  async findOne(@Param('id') id: string) {
-    return this.taskPresetService.findOne(+id);
+  async findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.taskPresetService.findOne(id);
   }
 
   @Roles(user_role.admin)
   @Post('admin/create-TaskPreset')
   async create(@Body() createTaskPreset: CreateTaskPresetDto) {
-    const adminRole = user_role.admin;
-    if (adminRole !== user_role.admin) {
-      throw new Error('Unauthorized');
-    }
     return this.taskPresetService.create(createTaskPreset);
   }
 
   @Roles(user_role.admin)
   @Delete('admin/delete-TaskPreset/:id')
-  async remove(@Param('id') id: string) {
-    return this.taskPresetService.remove(+id);
+  async remove(@Param('id', ParseIntPipe) id: number) {
+    return this.taskPresetService.remove(id);
   }
 }

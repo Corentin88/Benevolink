@@ -238,6 +238,30 @@ export class SkillService {
           where: { task_id_skill_name: { task_id, skill_name: source.name } },
         });
       }
+      const presetRows = await tx.taskpreset_skill.findMany({
+        where: { skill_name: source.name },
+        select: { taskpreset_id: true },
+      });
+      for (const { taskpreset_id } of presetRows) {
+        await tx.taskpreset_skill.upsert({
+          where: {
+            taskpreset_id_skill_name: {
+              taskpreset_id,
+              skill_name: target.name,
+            },
+          },
+          update: {},
+          create: { taskpreset_id, skill_name: target.name },
+        });
+        await tx.taskpreset_skill.delete({
+          where: {
+            taskpreset_id_skill_name: {
+              taskpreset_id,
+              skill_name: source.name,
+            },
+          },
+        });
+      }
       await tx.skill.delete({ where: { name: source.name } });
     });
     return { merged: source.name, into: target.name };

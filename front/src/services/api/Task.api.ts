@@ -1,8 +1,8 @@
-import type { SlotInput, SlotStatus, Task, TaskInput } from "../../interfaces/Task";
+import type { MyTask, SlotInput, SlotStatus, Task, TaskInput } from "../../interfaces/Task";
 import { api } from "../utils/axios-client";
 
 export class TaskApi {
-    static async getTaskOneEventVolunteer(eventId: number): Promise<Task[]> {
+    static async getTaskOneEventVolunteer(eventId: number): Promise<MyTask[]> {
         const { data } = await api.get(`/Task/Event/${eventId}/user/`)
         return data
     }

@@ -7,6 +7,7 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import {
+  assignment_status,
   event_status,
   schedule_change_kind,
   schedule_change_scope,
@@ -100,18 +101,43 @@ export class TaskService {
     });
   }
 
+  /**
+   * Missions du bénévole connecté sur un événement : tâches où il a une affectation non annulée,
+   * avec SES créneaux et leur statut (`change_pending` : nouvel horaire à reconfirmer).
+   */
   async findEventUserTask(userId: number, eventId: number) {
     if (userId === undefined || userId === 0) {
       return [];
     }
+    const mine = {
+      user_id: userId,
+      status: { not: assignment_status.cancelled },
+    } satisfies Prisma.task_assignWhereInput;
     const tasks = await this.prismaService.task.findMany({
-      where: {
-        event_id: eventId,
-        task_assign: { some: { user_id: userId } },
+      where: { event_id: eventId, task_assign: { some: mine } },
+      include: {
+        ...TASK_INCLUDE.include,
+        task_assign: {
+          where: mine,
+          select: {
+            id: true,
+            status: true,
+            slot: {
+              select: { id: true, start: true, end: true, status: true },
+            },
+          },
+        },
       },
-      ...TASK_INCLUDE,
+      omit: TASK_INCLUDE.omit,
     });
-    return tasks.map((task) => presentTask(task));
+    return tasks.map(({ task_assign, ...task }) => ({
+      ...presentTask(task),
+      myAssignments: task_assign.map((a) => ({
+        id: a.id,
+        status: a.status,
+        slot: a.slot,
+      })),
+    }));
   }
 
   async findOne(id: number) {

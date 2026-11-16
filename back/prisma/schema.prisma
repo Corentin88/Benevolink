@@ -243,6 +243,7 @@ model skill {
   skill_has_category skill_has_category[]
   user_skill         user_skill[]
   task_skill         task_skill[]
+  taskpreset_skill   taskpreset_skill[]
 
   @@index([name], map: "SKILL_index_0")
 }
@@ -411,6 +412,18 @@ model assignment_reconfirmation {
   @@index([change_id])
 }
 
+/// Compétence suggérée par un modèle de tâche (3d) : compétences `approved` du catalogue.
+model taskpreset_skill {
+  taskpreset_id Int
+  skill_name    String      @db.VarChar(100)
+  created_at    DateTime    @default(now()) @db.DateTime(0)
+  task_preset   task_preset @relation(fields: [taskpreset_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  skill         skill       @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: Cascade)
+
+  @@id([taskpreset_id, skill_name])
+  @@index([skill_name])
+}
+
 /// Compétence recherchée pour une tâche (décision 3c) : uniquement des compétences `approved`.
 model task_skill {
   task_id    Int
@@ -429,7 +442,10 @@ model task_preset {
   status                    task_preset_status
   type                      task_preset_type
   number_of_volunteer       Int
+  /// Archive (lecture seule depuis 3d) : anciennes catégories du modèle
   taskpreset_skill_category taskpreset_skill_category[]
+  /// Compétences suggérées : compétences publiées du catalogue (comme task_skill)
+  taskpreset_skill          taskpreset_skill[]
 
   @@index([name, type], map: "TASK_PRESET_index_0")
 }

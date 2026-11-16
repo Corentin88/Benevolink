@@ -29,7 +29,6 @@ import Modal from "../../components/ui/Modal";
 import { ModalBody, ModalFooter, ModalHeader } from "../../components/ui/ModalSections";
 import { buttonClasses } from "../../components/ui/button.styles";
 import type { IEvent } from "../../interfaces/Event";
-import type { Task } from "../../interfaces/Task";
 import {
   useCancelEvent,
   useCloseEvent,
@@ -40,7 +39,7 @@ import {
 import { useTaskOneEventVolunteer } from "../../services/hooks/use-task.service";
 import { getApiErrorData, getApiErrorMessage } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
-import { formatEventRange, formatEventTime } from "../../utils/event-time";
+import { formatEventRange, formatEventTime, formatSlot } from "../../utils/event-time";
 
 type Dialog = "publish" | "delete" | "close" | "cancel" | null;
 
@@ -170,9 +169,18 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
         <p className="flex items-center gap-2 text-sm text-ink-muted">
           <Users className="w-4 h-4" aria-hidden="true" />
           {event.activeParticipants} inscription{(event.activeParticipants ?? 0) > 1 ? "s" : ""} ou candidature
-          {(event.activeParticipants ?? 0) > 1 ? "s" : ""} active{(event.activeParticipants ?? 0) > 1 ? "s" : ""} : les
-          dates sont verrouillées.
+          {(event.activeParticipants ?? 0) > 1 ? "s" : ""} active{(event.activeParticipants ?? 0) > 1 ? "s" : ""}. Un
+          changement d'horaire se fait depuis « Tâches et créneaux » et demande la reconfirmation des bénévoles.
         </p>
+      )}
+      {isActive && (event.pendingReconfirmations ?? 0) > 0 && (
+        <Alert tone="warning">
+          {event.pendingReconfirmations} reconfirmation{(event.pendingReconfirmations ?? 0) > 1 ? "s" : ""} en attente de
+          réponse.{" "}
+          <Link to={`/event/${event.id}/taches`} className="font-medium underline">
+            Voir les réponses
+          </Link>
+        </Alert>
       )}
       {isActive && !endReached && (
         <p className="text-xs text-ink-subtle">
@@ -255,8 +263,9 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
         />
         <ModalBody className="flex flex-col gap-4">
           <Alert tone="warning">
-            L'annulation est définitive : les candidatures sont closes, les tâches annulées et l'événement retiré des
-            recherches. Les inscriptions et l'historique sont conservés.
+            L'annulation est définitive : candidatures, affectations à venir et reconfirmations en attente sont annulées,
+            les bénévoles concernés sont informés par e-mail et l'événement est retiré des recherches. L'historique est
+            conservé.
           </Alert>
           <div>
             <label htmlFor="cancel-reason" className="text-sm font-medium text-ink block mb-1">
@@ -286,7 +295,7 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
               run(async () => {
                 const result = await cancel.mutateAsync({ id: event.id, reason: reason.trim() });
                 return result;
-              }, "Événement annulé. Les candidatures actives ont été closes.")
+              }, "Événement annulé : engagements à venir annulés et bénévoles informés.")
             }
           >
             Confirmer l'annulation
@@ -434,12 +443,22 @@ const EventDetailPage = () => {
               <CheckCircle2 className="w-5 h-5 text-brand-600" aria-hidden="true" /> Vos tâches
             </h2>
             <ul className="flex flex-col gap-2">
-              {myTasks.map((task: Task) => (
-                <li key={task.id} className="text-sm text-ink">
-                  {task.name}{" "}
-                  <span className="text-ink-subtle">· {formatEventRange(task.start, task.end, tz)}</span>
-                </li>
-              ))}
+              {myTasks.flatMap((task) =>
+                task.myAssignments.map((a) => (
+                  <li key={a.id} className="text-sm text-ink flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{task.name}</span>
+                    <span className="text-ink-subtle">
+                      {a.slot ? formatSlot(a.slot.start, a.slot.end, tz) : formatEventRange(task.start, task.end, tz)}
+                    </span>
+                    {a.status === "change_pending" && (
+                      <Link to="/mes-reconfirmations" className="inline-flex">
+                        <Badge tone="warning">Nouvel horaire à confirmer</Badge>
+                      </Link>
+                    )}
+                    {a.slot?.status === "closed" && <Badge>Inscriptions fermées</Badge>}
+                  </li>
+                )),
+              )}
             </ul>
           </Card>
         )}
