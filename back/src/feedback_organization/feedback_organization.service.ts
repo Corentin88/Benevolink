@@ -108,8 +108,7 @@ export class FeedbackOrganizationService {
     const events = await this.prismaService.event.findMany({
       where: {
         organization_id: { in: clubIds },
-        status: 'end', // Seulement les événements terminés
-        is_publish: true,
+        status: 'end', // Seulement les événements terminés (jamais un brouillon)
       },
       select: {
         id: true,

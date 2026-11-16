@@ -47,26 +47,50 @@ model domain_organization {
 }
 
 model event {
-  id                Int                 @id @default(autoincrement())
-  name              String?             @db.VarChar(100)
-  description       String?             @db.MediumText
-  start             DateTime?           @db.DateTime(0)
-  end               DateTime?           @db.DateTime(0)
-  address_id        Int
-  is_publish        Boolean
-  status            event_status
-  created_at        DateTime            @default(now()) @db.DateTime(0)
-  updated_at        DateTime            @updatedAt @db.DateTime(0)
-  organization_id   Int?
-  organization      organization?       @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
-  address           address             @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
-  event_domain      event_domain[]
-  media_association media_association[]
-  task              task[]
+  id                  Int                    @id @default(autoincrement())
+  name                String?                @db.VarChar(100)
+  description         String?                @db.MediumText
+  /// Instants stockés en UTC ; affichage dans le fuseau IANA `timezone` (BL-EVT-07)
+  start               DateTime?              @db.DateTime(0)
+  end                 DateTime?              @db.DateTime(0)
+  address_id          Int
+  /// Cycle de vie (BL-EVT-06) : draft → published → in_progress → end ; cancelled terminal
+  status              event_status           @default(draft)
+  timezone            String                 @default("Europe/Paris") @db.VarChar(64)
+  published_at        DateTime?              @db.DateTime(0)
+  cancelled_at        DateTime?              @db.DateTime(0)
+  cancellation_reason String?                @db.Text
+  closed_at           DateTime?              @db.DateTime(0)
+  created_at          DateTime               @default(now()) @db.DateTime(0)
+  updated_at          DateTime               @updatedAt @db.DateTime(0)
+  organization_id     Int?
+  organization        organization?          @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  address             address                @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
+  event_domain        event_domain[]
+  media_association   media_association[]
+  task                task[]
+  status_history      event_status_history[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
   @@index([address_id], map: "address_id")
   @@index([organization_id], map: "organization_id")
+}
+
+/// Historique des transitions de statut d'un événement (BL-EVT-06, auditabilité).
+/// `user_id` nul : transition automatique (début / fin de l'événement).
+model event_status_history {
+  id          Int           @id @default(autoincrement())
+  event_id    Int
+  from_status event_status?
+  to_status   event_status
+  reason      String?       @db.Text
+  user_id     Int?
+  created_at  DateTime      @default(now()) @db.DateTime(0)
+  event       event         @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user        user?         @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([event_id, created_at])
+  @@index([user_id])
 }
 
 model event_domain {
@@ -351,6 +375,7 @@ model user {
   organization_transfers_sent     organization_ownership_transfer[] @relation("organization_transfer_from")
   organization_transfers_received organization_ownership_transfer[] @relation("organization_transfer_to")
   user_token                      user_token[]
+  event_status_history            event_status_history[]
   user_domain                     user_domain[]
 
   @@index([mail], map: "USER_index_0")
@@ -448,6 +473,8 @@ enum user_apply_task_state {
   accept
   in_progress
   denied
+  /// Candidature close par l'annulation de l'événement (BL-EVT-04), conservée pour l'historique
+  cancelled
 }
 
 enum task_type {
@@ -463,9 +490,11 @@ enum task_preset_type {
 }
 
 enum event_status {
-  end
-  pending
+  draft
+  published
   in_progress
+  end
+  cancelled
 }
 
 enum organization_status {

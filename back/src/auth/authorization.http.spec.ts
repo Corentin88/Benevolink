@@ -261,19 +261,19 @@ describe('Autorisations HTTP (P0-3)', () => {
   });
 
   describe('S3/S4 — événements', () => {
-    // Corps conforme à UpdateEventDto, tel que l'envoie le front (CreateEvenement.tsx)
+    // Corps conforme à UpdateEventDto, tel que l'envoie le front (EventFormPage.tsx)
     const validUpdate = {
-      id: 5,
-      address_id: 7,
-      status: 'pending',
-      isPublish: false,
+      name: 'Tournoi',
       address: {
-        id: 7,
         city: 'Paris',
         postal_code: '75001',
         country: 'France',
       },
       Tasks: [],
+    };
+    const validCreate = {
+      organization_id: 10,
+      address: { city: 'Paris', postal_code: '75001', country: 'France' },
     };
 
     it('PATCH /event/:id refusé sans authentification', async () => {
@@ -301,7 +301,7 @@ describe('Autorisations HTTP (P0-3)', () => {
     it('POST /event refusé sans authentification', async () => {
       await request(app.getHttpServer())
         .post('/event')
-        .send({ isPublish: false })
+        .send(validCreate)
         .expect(401);
       expect(eventService.create).not.toHaveBeenCalled();
     });
@@ -311,7 +311,7 @@ describe('Autorisations HTTP (P0-3)', () => {
       await request(app.getHttpServer())
         .post('/event')
         .set(auth(3, user_role.volunteer))
-        .send({ isPublish: false, organization_id: 10 })
+        .send(validCreate)
         .expect(403);
       expect(eventService.create).toHaveBeenCalledWith(
         expect.anything(),
@@ -323,7 +323,7 @@ describe('Autorisations HTTP (P0-3)', () => {
       await request(app.getHttpServer())
         .post('/event')
         .set(auth(1, user_role.volunteer))
-        .send({ isPublish: false, organization_id: 10 })
+        .send(validCreate)
         .expect(201);
       expect(eventService.create).toHaveBeenCalledWith(
         expect.objectContaining({ organization_id: 10 }),

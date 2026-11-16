@@ -53,7 +53,6 @@ const validTask = () => ({
 const validEvent = () => ({
   name: 'Tournoi',
   description: 'Tournoi annuel',
-  organization: 'Club',
   organization_id: 10,
   StartDate: '2030-01-01T08:00:00.000Z',
   EndDate: '2030-01-01T18:00:00.000Z',
@@ -66,7 +65,24 @@ const validEvent = () => ({
   Domain: ['Sport'],
   Images: [{ title: 'Affiche', url: 'https://example.org/affiche.png' }],
   Tasks: [validTask()],
-  isPublish: false,
+});
+
+/** Événement complet renvoyé par findUnique avec `include` (réponse de l'API). */
+const fullEvent = (id: number) => ({
+  id,
+  name: 'Tournoi',
+  status: 'published',
+  organization_id: 10,
+  organization: {
+    user_id: OWNER_ID,
+    name: 'Club',
+    status: 'active',
+    organization_manager: [],
+  },
+  task: [],
+  address: null,
+  media_association: [],
+  event_domain: [],
 });
 
 describe('Routes événementielles sensibles (HTTP)', () => {
@@ -75,25 +91,36 @@ describe('Routes événementielles sensibles (HTTP)', () => {
 
   const prisma = {
     event: {
-      findUnique: jest.fn(({ where }) =>
+      findUnique: jest.fn(({ where, include }) =>
         Promise.resolve(
-          where.id === 5
-            ? {
-                id: 5,
-                organization_id: 10,
-                organization: { user_id: OWNER_ID },
-              }
-            : null,
+          ![5, 6].includes(where.id)
+            ? null
+            : include
+              ? fullEvent(where.id)
+              : {
+                  id: where.id,
+                  organization_id: 10,
+                  organization: { user_id: OWNER_ID },
+                },
         ),
       ),
+      // Événement 5 : publié, sans inscription
+      findUniqueOrThrow: jest.fn().mockResolvedValue({
+        status: 'published',
+        address_id: 1,
+        _count: { status_history: 1 },
+        task: [],
+      }),
       findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
-      create: jest
-        .fn()
-        .mockResolvedValue({ id: 6, task: [], organization: { name: 'Club' } }),
+      create: jest.fn().mockResolvedValue({ id: 6 }),
       update: jest.fn(),
       delete: jest.fn(),
     },
+    event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
+    task_assign: { count: jest.fn().mockResolvedValue(0) },
+    user_apply_task: { count: jest.fn().mockResolvedValue(0) },
+    $transaction: jest.fn(),
     organization: {
       // Association 10 : active (gérée par OWNER) — association 11 : suspendue (gérée par OWNER)
       findUnique: jest.fn(({ where }) =>
@@ -207,12 +234,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       ['gestionnaire', () => owner()],
       ['admin', () => as(ADMIN_ID, user_role.admin)],
     ])(
-      '%s autorisé, mais suppression non implémentée (501) et aucune écriture',
+      '%s autorisé, mais un événement publié ne se supprime pas (409) et aucune écriture',
       async (_label, headers) => {
         await request(app.getHttpServer())
           .delete('/event/5')
           .set(headers())
-          .expect(501);
+          .expect(409);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
         expect(prisma.event.delete).not.toHaveBeenCalled();
         expect(prisma.event.update).not.toHaveBeenCalled();
       },
@@ -314,12 +342,71 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     });
   });
 
+  describe('Cycle de vie : jamais de publication implicite (BL-EVT-02)', () => {
+    it('la création enregistre toujours un brouillon', async () => {
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(validEvent())
+        .expect(201);
+      expect(prisma.event.create.mock.calls[0][0].data.status).toBe('draft');
+    });
+
+    it.each([
+      ['POST /event', 'post', '/event', { ...validEvent(), isPublish: true }],
+      [
+        'POST /event (statut)',
+        'post',
+        '/event',
+        { ...validEvent(), status: 'published' },
+      ],
+      [
+        'PATCH /event/:id (statut)',
+        'patch',
+        '/event/5',
+        { status: 'published' },
+      ],
+    ])('%s : champ de statut refusé (400)', async (_l, method, url, body) => {
+      await request(app.getHttpServer())
+        [method as 'post'](url)
+        .set(owner())
+        .send(body)
+        .expect(400);
+      expect(prisma.event.create).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it.each(['publish', 'close'])(
+      'POST /event/:id/%s refusé (403) à un organisateur extérieur',
+      async (action) => {
+        await request(app.getHttpServer())
+          .post(`/event/5/${action}`)
+          .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
+          .expect(403);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('POST /event/:id/cancel exige un motif (400)', async () => {
+      await request(app.getHttpServer())
+        .post('/event/5/cancel')
+        .set(owner())
+        .send({ reason: ' ' })
+        .expect(400);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('GET /event/managed exige une authentification (401)', async () => {
+      await request(app.getHttpServer()).get('/event/managed').expect(401);
+    });
+  });
+
   describe('PATCH /event/:id', () => {
     it('403 pour un organisateur qui ne gère pas l’association', async () => {
       await request(app.getHttpServer())
         .patch('/event/5')
         .set(as(OTHER_ORGANISATOR_ID, user_role.volunteer))
-        .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
+        .send({ name: 'Nouveau titre' })
         .expect(403);
       expect(prisma.event.update).not.toHaveBeenCalled();
     });
@@ -328,7 +415,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       await request(app.getHttpServer())
         .patch('/event/5')
         .set(as(VOLUNTEER_ID, user_role.volunteer))
-        .send({ id: 5, address_id: 1, status: 'pending', isPublish: false })
+        .send({ name: 'Nouveau titre' })
         .expect(403);
     });
   });
@@ -384,7 +471,7 @@ describe('DTO imbriqués (validation directe)', () => {
   });
 
   describe('UpdateEventDto.Tasks', () => {
-    const base = { id: 5, address_id: 1, status: 'pending' };
+    const base = {};
 
     it('tâche existante renvoyée par le frontend (id, task_assign, _count) acceptée', async () => {
       const errors = await check(UpdateEventDto, {

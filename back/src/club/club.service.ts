@@ -377,8 +377,7 @@ export class ClubService {
     const upcoming = await this.prismaService.event.findMany({
       where: {
         organization_id: id,
-        is_publish: true,
-        status: { not: 'end' },
+        status: { in: ['published', 'in_progress'] },
         OR: [{ start: { gte: now } }, { end: { gte: now } }],
       },
       select: { id: true, name: true, start: true },

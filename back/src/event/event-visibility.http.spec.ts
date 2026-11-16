@@ -1,5 +1,5 @@
 /**
- * Visibilité des brouillons (is_publish = false) — tests HTTP.
+ * Visibilité des brouillons (status = draft) — tests HTTP.
  * Vrais AuthGuard/RolesGuard, EventController/EventService, TaskController et ResourceAccessService ;
  * seules la base (Prisma) et les dépendances annexes sont simulées.
  */
@@ -29,14 +29,10 @@ const OWNER_ID = 1; // gère l'association 10
 const OTHER_ORGANISATOR_ID = 2;
 const VOLUNTEER_ID = 3;
 
-const baseEvent = (
-  id: number,
-  is_publish: boolean,
-  ownerId: number | null,
-) => ({
+const baseEvent = (id: number, published: boolean, ownerId: number | null) => ({
   id,
   name: `Événement ${id}`,
-  is_publish,
+  status: published ? 'published' : 'draft',
   organization_id: ownerId === null ? null : 10,
   organization:
     ownerId === null
@@ -87,6 +83,9 @@ describe('Visibilité des brouillons (HTTP)', () => {
     organization: {
       findMany: jest.fn().mockResolvedValue([{ id: 10 }]),
     },
+    event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
+    task_assign: { count: jest.fn().mockResolvedValue(0) },
+    user_apply_task: { count: jest.fn().mockResolvedValue(0) },
   };
   const taskService = {
     findOne: jest.fn((id: number) => Promise.resolve(TASKS[id] ?? null)),
@@ -246,7 +245,7 @@ describe('Visibilité des brouillons (HTTP)', () => {
         await request(app.getHttpServer()).get(url).expect(200);
         expect(whereClauses().length).toBeGreaterThan(0);
         whereClauses().forEach((where) => {
-          expect(where.is_publish).toBe(true);
+          expect(where.status).toEqual({ in: ['published', 'in_progress'] });
           // Association active, ou événement sans association (création admin)
           expect(where.AND).toEqual([
             {
@@ -263,14 +262,16 @@ describe('Visibilité des brouillons (HTTP)', () => {
     it.each(AUDIENCES_REFUSED.slice(0, 2))(
       'GET /event/homePage (%s) ne retient que les événements publiés',
       async (_label, headers) => {
-        // Compte membre d'aucune association
-        prisma.organization.findMany.mockResolvedValueOnce([]);
         await request(app.getHttpServer())
           .get('/event/homePage')
           .set(headers())
           .expect(200);
         expect(whereClauses().length).toBeGreaterThan(0);
-        whereClauses().forEach((where) => expect(where.is_publish).toBe(true));
+        // Jamais de brouillon, sauf la liste « Vos événements » restreinte aux associations gérées
+        whereClauses().forEach((where) => {
+          if (where.organization?.OR) return;
+          expect(where.status.in).not.toContain('draft');
+        });
       },
     );
 
@@ -279,23 +280,19 @@ describe('Visibilité des brouillons (HTTP)', () => {
         .get('/event/homePage')
         .set(as(OWNER_ID, user_role.volunteer))
         .expect(200);
-      // Associations possédées OU gérées (gestionnaire inclus)
-      expect(prisma.organization.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            OR: [
-              { user_id: OWNER_ID },
-              { organization_manager: { some: { user_id: OWNER_ID } } },
-            ],
-          },
-        }),
-      );
-      whereClauses().forEach((where) => {
-        // Soit une liste publique filtrée, soit « Vos événements » limité à ses associations
-        expect(where.is_publish === true || where.organization_id === 10).toBe(
-          true,
-        );
+      const clauses = whereClauses();
+      // Brouillons uniquement dans « Vos événements », restreint aux associations possédées OU gérées
+      const managed = clauses.filter((where) => where.organization?.OR);
+      expect(managed).toHaveLength(1);
+      expect(managed[0].organization).toEqual({
+        OR: [
+          { user_id: OWNER_ID },
+          { organization_manager: { some: { user_id: OWNER_ID } } },
+        ],
       });
+      clauses
+        .filter((where) => !where.organization?.OR)
+        .forEach((where) => expect(where.status.in).not.toContain('draft'));
     });
   });
 

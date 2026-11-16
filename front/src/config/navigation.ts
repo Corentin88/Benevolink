@@ -13,6 +13,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BellRing,
   Building2,
+  CalendarDays,
   CalendarPlus,
   CalendarSearch,
   History,
@@ -86,6 +87,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
     case "organizer":
       return [
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
+        { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
         { label: "Notifications", to: "/notifications", icon: BellRing },
       ];

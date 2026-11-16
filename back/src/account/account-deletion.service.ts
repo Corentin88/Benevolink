@@ -92,8 +92,7 @@ export class AccountDeletionService {
           select: {
             event: {
               where: {
-                is_publish: true,
-                status: { not: 'end' },
+                status: { in: ['published', 'in_progress'] },
                 OR: [{ start: { gte: now } }, { end: { gte: now } }],
               },
             },

@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
-import { organization_status, user_role } from 'prisma/generated/prisma/enums';
+import {
+  event_status,
+  organization_status,
+  user_role,
+} from 'prisma/generated/prisma/enums';
 
 /** Utilisateur authentifié tel que placé dans `req.user` par l'AuthGuard. */
 export interface AuthUser {
@@ -30,7 +34,7 @@ export interface OrganizationAccessInfo {
 
 /** Données minimales d'un événement nécessaires au contrôle de visibilité. */
 export interface EventAccessInfo {
-  is_publish: boolean;
+  status: event_status;
   organization:
     | (OrganizationAccessInfo & { status: organization_status })
     | null;
@@ -153,15 +157,16 @@ export class ResourceAccessService {
   }
 
   /**
-   * Un événement publié d'une association active est visible par tous ; sinon uniquement
-   * par un admin ou un membre (propriétaire/gestionnaire) de l'association qui le porte.
+   * Un événement sorti du brouillon (publié, en cours, terminé ou annulé) d'une association
+   * active est consultable par tous ; un brouillon ou l'événement d'une association non active
+   * uniquement par un admin ou un membre (propriétaire/gestionnaire) de l'association.
    */
   canViewEvent(event: EventAccessInfo, user: AuthUser | undefined): boolean {
     const organizationActive =
       !event.organization ||
       event.organization.status === organization_status.active;
     return (
-      (event.is_publish && organizationActive) ||
+      (event.status !== event_status.draft && organizationActive) ||
       this.canManage(event.organization, user)
     );
   }
@@ -310,7 +315,7 @@ export class ResourceAccessService {
       where: { id: eventId },
       select: {
         id: true,
-        is_publish: true,
+        status: true,
         organization: {
           select: ResourceAccessService.organizationAccessSelect(user),
         },

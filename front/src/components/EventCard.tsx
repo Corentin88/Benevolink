@@ -14,9 +14,17 @@ const EventCard = ({ Events }: IEventCard) => {
     return (
         <div className="card bg-black/80 text-white w-96 shadow-sm" onClick={() => navigate(`/event/${Events.id}`)}>
             <figure>
-                <img className=" max-h-57"
-                    src={Events.media_association[0].url}
-                />
+                {Events.media_association[0] ? (
+                    <img className=" max-h-57"
+                        src={Events.media_association[0].url}
+                        alt={Events.media_association[0].title}
+                    />
+                ) : (
+                    // Événement sans image : visuel neutre (plus d'image par défaut externe)
+                    <div className="h-40 w-full bg-brand-50 flex items-center justify-center text-brand-600">
+                        <CalendarDays className="w-10 h-10" aria-hidden="true" />
+                    </div>
+                )}
                 <div className="absolute top-2 left-2"><ListDomain domain={Events.event_domain} displayOne={true} /></div>
             </figure>
             <div className="card-body">

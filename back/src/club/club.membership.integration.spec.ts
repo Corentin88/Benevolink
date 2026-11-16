@@ -381,8 +381,7 @@ describe('Associations â€” gestionnaires, invitations, transferts, statuts (intÃ
           name: 'Tournoi Ã  venir',
           start: new Date(Date.now() + 7 * 86_400_000),
           end: new Date(Date.now() + 8 * 86_400_000),
-          is_publish: true,
-          status: 'pending',
+          status: 'published',
           organization_id: orgId,
           address_id: addressId,
         },
@@ -399,7 +398,7 @@ describe('Associations â€” gestionnaires, invitations, transferts, statuts (intÃ
       }
       await prisma.event.update({
         where: { id: event.id },
-        data: { is_publish: false },
+        data: { status: 'draft' },
       });
     });
 
