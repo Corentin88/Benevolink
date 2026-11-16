@@ -1,5 +1,8 @@
 import {
+  Equals,
+  IsBoolean,
   IsEmail,
+  IsOptional,
   IsString,
   IsStrongPassword,
   MaxLength,
@@ -30,4 +33,29 @@ export class ConfirmEmailChangeDto {
   @IsString()
   @MaxLength(200)
   token: string;
+}
+
+/** Mot saisi par l'utilisateur pour confirmer une action irréversible. */
+export const DELETE_CONFIRMATION_WORD = 'SUPPRIMER';
+
+export class DeleteAccountDto {
+  @IsString()
+  @MaxLength(200)
+  currentPassword: string;
+
+  @Equals(DELETE_CONFIRMATION_WORD, {
+    message: `Saisissez ${DELETE_CONFIRMATION_WORD} pour confirmer`,
+  })
+  confirmation: string;
+
+  @IsOptional()
+  @IsBoolean()
+  archiveOwnedOrganizations?: boolean;
+}
+
+/** Suppression d'un compte par un administrateur (identité de l'admin déjà établie). */
+export class AdminDeleteAccountDto {
+  @IsOptional()
+  @IsBoolean()
+  archiveOwnedOrganizations?: boolean;
 }

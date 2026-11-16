@@ -5,6 +5,7 @@ export type MailTemplateType =
   | 'email_change'
   | 'email_change_notice'
   | 'password_changed'
+  | 'account_deleted'
   | 'manager_invitation'
   | 'invitation_accepted'
   | 'invitation_declined'

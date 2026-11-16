@@ -7,6 +7,10 @@ import { PrismaService } from 'prisma/prisma.service';
 import { AuthService } from 'src/auth/auth.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
+import {
+  AccountDeletionService,
+  type DeletionOptions,
+} from './account-deletion.service';
 import type { user_role } from 'prisma/generated/prisma/enums';
 
 export const WRONG_PASSWORD_MESSAGE = 'Mot de passe actuel incorrect.';
@@ -31,6 +35,7 @@ export class AccountService {
     private readonly authService: AuthService,
     private readonly accountSecurity: AccountSecurityService,
     private readonly resourceAccess: ResourceAccessService,
+    private readonly deletion: AccountDeletionService,
   ) {}
 
   private async findAccount(userId: number) {
@@ -110,5 +115,20 @@ export class AccountService {
     const account = await this.findAccount(userId);
     await this.assertPassword(account.password, password);
     return this.accountSecurity.requestEmailChange(userId, mail);
+  }
+
+  /** Suppression de son propre compte : mot de passe actuel exigé (confirmation d'identité). */
+  async deleteOwnAccount(
+    userId: number,
+    password: string,
+    options: DeletionOptions,
+  ) {
+    const account = await this.findAccount(userId);
+    await this.assertPassword(account.password, password);
+    return this.deletion.deleteAccount(userId, options);
+  }
+
+  deletionPreview(userId: number) {
+    return this.deletion.preview(userId);
   }
 }

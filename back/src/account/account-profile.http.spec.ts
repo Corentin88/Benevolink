@@ -20,7 +20,10 @@ import { AuthService } from 'src/auth/auth.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import { ProfilController } from 'src/profil/profil.controller';
 import { ProfilService } from 'src/profil/profil.service';
-import { SkillController } from 'src/skill/skill.controller';
+import {
+  AdminSkillController,
+  SkillController,
+} from 'src/skill/skill.controller';
 import { SkillService } from 'src/skill/skill.service';
 import { AccountController } from './account.controller';
 import { AccountService } from './account.service';
@@ -37,6 +40,10 @@ describe('Compte et profil du compte connecté (HTTP)', () => {
     changePassword: jest
       .fn()
       .mockResolvedValue({ accessToken: 'acc', refreshToken: 'ref' }),
+    deletionPreview: jest.fn().mockResolvedValue({ isAdmin: false }),
+    deleteOwnAccount: jest
+      .fn()
+      .mockResolvedValue({ deleted: true, archivedOrganizations: [] }),
     requestEmailChange: jest
       .fn()
       .mockResolvedValue({ pendingMail: 'nouvelle@example.org' }),
@@ -55,7 +62,13 @@ describe('Compte et profil du compte connecté (HTTP)', () => {
     replaceMyDomains: jest.fn().mockResolvedValue([]),
     findMyMissions: jest.fn().mockResolvedValue([]),
   };
-  const skillService = { search: jest.fn().mockResolvedValue([]) };
+  const skillService = {
+    search: jest.fn().mockResolvedValue([]),
+    adminList: jest.fn().mockResolvedValue([]),
+    setStatus: jest.fn().mockResolvedValue({}),
+    merge: jest.fn().mockResolvedValue({}),
+    createApproved: jest.fn().mockResolvedValue({}),
+  };
 
   const as = (role: user_role = user_role.volunteer) => ({
     Authorization: `Bearer ${jwt.sign({ userId: USER_ID, role })}`,
@@ -65,7 +78,12 @@ describe('Compte et profil du compte connecté (HTTP)', () => {
     process.env.SECRET_KEY = SECRET;
     const moduleRef = await Test.createTestingModule({
       imports: [JwtModule.register({ secret: SECRET, global: true })],
-      controllers: [AccountController, ProfilController, SkillController],
+      controllers: [
+        AccountController,
+        ProfilController,
+        SkillController,
+        AdminSkillController,
+      ],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
@@ -238,6 +256,90 @@ describe('Compte et profil du compte connecté (HTTP)', () => {
     });
   });
 
+  describe('suppression du compte connecté', () => {
+    it.each([
+      ['get', '/account/deletion'],
+      ['delete', '/account/deletion'],
+    ] as const)('%s %s : 401 sans jeton', async (method, url) => {
+      await request(app.getHttpServer())[method](url).expect(401);
+      expect(accountService.deleteOwnAccount).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{ currentPassword: 'mdp', confirmation: 'supprimer' }],
+      [{ currentPassword: 'mdp' }],
+      [{ confirmation: 'SUPPRIMER' }],
+      [{ currentPassword: 'mdp', confirmation: 'SUPPRIMER', userId: 99 }],
+      [
+        {
+          currentPassword: 'mdp',
+          confirmation: 'SUPPRIMER',
+          archiveOwnedOrganizations: 'oui',
+        },
+      ],
+    ])('confirmation incomplète ou champ interdit → 400 (%j)', async (body) => {
+      await request(app.getHttpServer())
+        .delete('/account/deletion')
+        .set(as())
+        .send(body)
+        .expect(400);
+      expect(accountService.deleteOwnAccount).not.toHaveBeenCalled();
+    });
+
+    it('suppression du compte du jeton, cookie de session effacé', async () => {
+      const res = await request(app.getHttpServer())
+        .delete('/account/deletion')
+        .set(as())
+        .send({
+          currentPassword: 'mdp',
+          confirmation: 'SUPPRIMER',
+          archiveOwnedOrganizations: true,
+        })
+        .expect(200);
+      expect(accountService.deleteOwnAccount).toHaveBeenCalledWith(
+        USER_ID,
+        'mdp',
+        { archiveOwnedOrganizations: true },
+      );
+      expect(String(res.headers['set-cookie'])).toMatch(/refresh_token=;/);
+    });
+  });
+
+  describe('administration du catalogue de compétences', () => {
+    it.each([
+      ['get', '/admin/skills'],
+      ['post', '/admin/skills'],
+      ['patch', '/admin/skills/Cuisine/status'],
+      ['post', '/admin/skills/Cuisine/merge'],
+    ] as const)('%s %s : 403 pour un compte non admin', async (method, url) => {
+      await request(app.getHttpServer())
+        [method](url)
+        .set(as())
+        .send({})
+        .expect(403);
+      expect(skillService.adminList).not.toHaveBeenCalled();
+      expect(skillService.setStatus).not.toHaveBeenCalled();
+      expect(skillService.merge).not.toHaveBeenCalled();
+      expect(skillService.createApproved).not.toHaveBeenCalled();
+    });
+
+    it('admin : statut limité à approved / rejected', async () => {
+      await request(app.getHttpServer())
+        .patch('/admin/skills/Cuisine/status')
+        .set(as(user_role.admin))
+        .send({ status: 'pending' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .patch('/admin/skills/Cuisine/status')
+        .set(as(user_role.admin))
+        .send({ status: 'approved' })
+        .expect(200);
+      expect(skillService.setStatus).toHaveBeenCalledWith(
+        'Cuisine',
+        'approved',
+      );
+    });
+  });
   it('PUT /profil/me/skills et /domains portent sur le compte connecté', async () => {
     await request(app.getHttpServer())
       .put('/profil/me/skills')

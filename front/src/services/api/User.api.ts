@@ -23,7 +23,8 @@ export class UserApi {
         }
     }
 
+    /** Anonymisation (BL-IDENT-04) : les associations actives possédées sont archivées. */
     static async delete(id: number): Promise<void> {
-        await api.delete(`user/${id}`);
+        await api.delete(`user/${id}`, { data: { archiveOwnedOrganizations: true } });
     }
 }

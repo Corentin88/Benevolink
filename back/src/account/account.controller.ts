@@ -19,6 +19,7 @@ import { AccountService } from './account.service';
 import {
   ChangePasswordDto,
   ConfirmEmailChangeDto,
+  DeleteAccountDto,
   RequestEmailChangeDto,
 } from './dto/account.dto';
 
@@ -26,6 +27,7 @@ const HOUR_MS = 3_600_000;
 export const PASSWORD_CHANGE_LIMIT = 10; // par heure
 export const EMAIL_CHANGE_LIMIT = 5; // par heure
 export const EMAIL_CONFIRM_LIMIT = 30; // par heure
+export const DELETE_ACCOUNT_LIMIT = 5; // par heure
 
 /** Compte de l'utilisateur connecté : aucune route ne prend d'identifiant de compte. */
 @Controller('account')
@@ -86,5 +88,31 @@ export class AccountController {
   @Throttle({ default: { limit: EMAIL_CONFIRM_LIMIT, ttl: HOUR_MS } })
   confirmEmailChange(@Body() body: ConfirmEmailChangeDto) {
     return this.accountSecurity.confirmEmailChange(body.token);
+  }
+
+  /** Ce que la suppression implique (associations à résoudre, missions à venir…). */
+  @Get('deletion')
+  deletionPreview(@Req() req: AuthenticatedRequest) {
+    return this.accountService.deletionPreview(req.user.userId);
+  }
+
+  /**
+   * Suppression (anonymisation) du compte connecté : mot de passe actuel + mot de confirmation.
+   * La session est fermée (cookie effacé, refresh token révoqué).
+   */
+  @Delete('deletion')
+  @Throttle({ default: { limit: DELETE_ACCOUNT_LIMIT, ttl: HOUR_MS } })
+  async deleteAccount(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: DeleteAccountDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.accountService.deleteOwnAccount(
+      req.user.userId,
+      body.currentPassword,
+      { archiveOwnedOrganizations: body.archiveOwnedOrganizations },
+    );
+    response.clearCookie('refresh_token', { path: '/auth' });
+    return result;
   }
 }

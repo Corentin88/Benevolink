@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { CreateProfilDto } from './dto/create-profil.dto';
 import type { SkillLevelDto } from './dto/profile-interests.dto';
+import { SkillService } from 'src/skill/skill.service';
+import { cleanSkillName, normalizeSkillName } from 'src/skill/skill-name';
 import { UpdateProfilDto } from './dto/update-profil.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { profil } from 'prisma/generated/prisma/client';
@@ -16,6 +18,7 @@ export class ProfilService {
   constructor(
     private prismaService: PrismaService,
     private addressService: AddressService,
+    private readonly skillService: SkillService,
   ) {}
 
   async create(userId: number, createProfilDto: CreateProfilDto) {
@@ -98,63 +101,57 @@ export class ProfilService {
 
   // ───────────────────────────── Compétences et domaines d'intérêt ─────────────────────────────
 
-  findMySkills(userId: number) {
-    return this.prismaService.user_skill.findMany({
+  /** Compétences du compte, avec leur état dans le catalogue (pending : en attente de validation). */
+  async findMySkills(userId: number) {
+    const rows = await this.prismaService.user_skill.findMany({
       where: { user_id: userId },
-      select: { skill_name: true, level: true },
+      select: {
+        skill_name: true,
+        level: true,
+        skill: { select: { status: true } },
+      },
       orderBy: { skill_name: 'asc' },
     });
+    return rows.map(({ skill, ...row }) => ({ ...row, status: skill.status }));
   }
 
   /**
-   * Remplace les compétences du compte (BL-PROF-01, facultatives). Les noms sont normalisés
-   * (espaces) et dédoublonnés sans tenir compte de la casse ; une compétence absente du
-   * catalogue y est ajoutée. Transaction : jamais d'état partiel.
+   * Remplace les compétences du compte (BL-PROF-01, facultatives). Une saisie nouvelle est
+   * rattachée au profil tout de suite mais créée `pending` (jamais suggérée aux autres) ; une
+   * variante d'une compétence existante (casse, accents, ponctuation) réutilise celle-ci.
+   * Doublons : première orthographe, dernier niveau. Transaction : jamais d'état partiel.
    */
   async replaceMySkills(userId: number, skills: SkillLevelDto[]) {
     const byKey = new Map<string, SkillLevelDto>();
     for (const skill of skills) {
-      const name = skill.name.trim().replace(/\s+/g, ' ');
-      if (!name) throw new BadRequestException('Nom de compétence vide');
-      // Doublon (casse ignorée) : première orthographe conservée, dernier niveau retenu
-      const key = name.toLowerCase();
+      const name = cleanSkillName(skill.name);
+      const key = normalizeSkillName(name);
+      if (!key) throw new BadRequestException('Nom de compétence invalide');
       byKey.set(key, {
         name: byKey.get(key)?.name ?? name,
         level: skill.level,
       });
     }
-    const wanted = [...byKey.values()];
 
     await this.prismaService.$transaction(async (tx) => {
-      // Réutilise l'orthographe du catalogue si la compétence existe déjà (collation insensible à la casse)
-      const existing = await tx.skill.findMany({
-        where: { name: { in: wanted.map((s) => s.name) } },
-        select: { name: true },
-      });
-      const catalog = new Map(
-        existing.map((s) => [s.name.toLowerCase(), s.name]),
+      const canonical = await this.skillService.resolveForProfile(
+        tx,
+        [...byKey.values()].map((s) => s.name),
       );
-      const missing = wanted.filter((s) => !catalog.has(s.name.toLowerCase()));
-      if (missing.length) {
-        await tx.skill.createMany({
-          data: missing.map((s) => ({ name: s.name })),
-          skipDuplicates: true,
-        });
-      }
       await tx.user_skill.deleteMany({ where: { user_id: userId } });
-      if (wanted.length) {
+      if (byKey.size) {
         await tx.user_skill.createMany({
-          data: wanted.map((s) => ({
+          data: [...byKey.entries()].map(([key, s]) => ({
             user_id: userId,
-            skill_name: catalog.get(s.name.toLowerCase()) ?? s.name,
+            skill_name: canonical.get(key)!,
             level: s.level,
           })),
+          skipDuplicates: true,
         });
       }
     });
     return this.findMySkills(userId);
   }
-
   async findMyDomains(userId: number): Promise<string[]> {
     const rows = await this.prismaService.user_domain.findMany({
       where: { user_id: userId },

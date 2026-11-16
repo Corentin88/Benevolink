@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Plus, X } from "lucide-react";
 import Alert from "../../components/ui/Alert";
+import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import LoadingState from "../../components/ui/LoadingState";
@@ -33,6 +34,10 @@ interface EditorProps {
 const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) => {
   const [skills, setSkills] = useState<SkillLevelInput[]>(() =>
     initialSkills.map((s) => ({ name: s.skill_name, level: s.level })),
+  );
+  // État dans le catalogue (pending : proposée, en attente de validation) des compétences enregistrées
+  const [statuses, setStatuses] = useState(
+    () => new Map(initialSkills.map((s) => [normalize(s.skill_name), s.status])),
   );
   const [domains, setDomains] = useState<string[]>(initialDomains);
   const [draftName, setDraftName] = useState("");
@@ -79,7 +84,8 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
   const save = async () => {
     setSaved(false);
     try {
-      await replaceSkills.mutateAsync(skills);
+      const savedSkills = await replaceSkills.mutateAsync(skills);
+      setStatuses(new Map(savedSkills.map((s) => [normalize(s.skill_name), s.status])));
       await replaceDomains.mutateAsync(domains);
       setSaved(true);
     } catch {
@@ -142,13 +148,24 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
           </Button>
         </div>
 
+        <p className="text-xs text-ink-subtle mb-3">
+          Une compétence absente des suggestions apparaît tout de suite sur votre profil ; elle est proposée à
+          l&apos;équipe Bénévolink avant d&apos;être suggérée aux autres bénévoles.
+        </p>
         {skills.length === 0 ? (
           <p className="text-sm text-ink-muted">Aucune compétence renseignée. Vous pouvez en ajouter, ce n&apos;est pas obligatoire.</p>
         ) : (
           <ul className="divide-y divide-line">
             {skills.map((skill) => (
               <li key={normalize(skill.name)} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="flex-1 min-w-32 text-sm font-medium text-ink break-words">{skill.name}</span>
+                <span className="flex-1 min-w-32 text-sm font-medium text-ink break-words">
+                  {skill.name}
+                  {statuses.get(normalize(skill.name)) === "pending" && (
+                    <Badge tone="warning" className="ml-2 align-middle">
+                      En attente de validation
+                    </Badge>
+                  )}
+                </span>
                 <select
                   aria-label={`Niveau de ${skill.name}`}
                   className="select select-bordered select-sm bg-surface text-ink"

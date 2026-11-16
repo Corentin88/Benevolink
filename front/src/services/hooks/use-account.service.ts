@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AccountApi } from "../api/Account.api";
 import type {
   AccountOverview,
+  AdminSkill,
   ChangePasswordPayload,
+  DeleteAccountPayload,
+  DeletionPreview,
+  SkillStatus,
   RequestEmailChangePayload,
   SkillLevelInput,
 } from "../../interfaces/Account";
@@ -96,6 +100,72 @@ export function useReplaceMyDomains() {
 
 export function useMyMissions() {
   return useQuery({ queryKey: ["profil", "missions"], queryFn: () => AccountApi.getMyMissions() });
+}
+
+// ── Suppression du compte ──
+export function useDeletionPreview(enabled = true) {
+  return useQuery<DeletionPreview>({
+    queryKey: ["account", "deletion"],
+    queryFn: () => AccountApi.deletionPreview(),
+    enabled,
+    retry: false,
+  });
+}
+
+/** Après suppression : session locale vidée, retour à l'accueil (comme une déconnexion). */
+export function useDeleteAccount() {
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DeleteAccountPayload) => AccountApi.deleteAccount(body),
+    onSuccess: () => {
+      clearAuth();
+      queryClient.clear();
+    },
+  });
+}
+
+// ── Administration du catalogue de compétences ──
+const ADMIN_SKILLS_KEY = ["admin", "skills"] as const;
+
+export function useAdminSkills(status?: SkillStatus) {
+  return useQuery<AdminSkill[]>({
+    queryKey: [...ADMIN_SKILLS_KEY, status ?? "all"],
+    queryFn: () => AccountApi.adminSkills(status),
+  });
+}
+
+function useInvalidateAdminSkills() {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: ADMIN_SKILLS_KEY });
+    queryClient.invalidateQueries({ queryKey: ["skills"] });
+  };
+}
+
+export function useAdminSetSkillStatus() {
+  const invalidate = useInvalidateAdminSkills();
+  return useMutation({
+    mutationFn: ({ name, status }: { name: string; status: "approved" | "rejected" }) =>
+      AccountApi.adminSetSkillStatus(name, status),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAdminMergeSkill() {
+  const invalidate = useInvalidateAdminSkills();
+  return useMutation({
+    mutationFn: ({ name, into }: { name: string; into: string }) => AccountApi.adminMergeSkill(name, into),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAdminCreateSkill() {
+  const invalidate = useInvalidateAdminSkills();
+  return useMutation({
+    mutationFn: (name: string) => AccountApi.adminCreateSkill(name),
+    onSuccess: invalidate,
+  });
 }
 
 export function useSkillSuggestions(q: string) {

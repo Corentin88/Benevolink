@@ -19,6 +19,7 @@ import { AddressService } from 'src/address/address.service';
 import { UserController } from './user.controller';
 import { SAFE_USER_OMIT, UserService } from './user.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
+import { AccountDeletionService } from 'src/account/account-deletion.service';
 
 const SECRET = 'test-secret-user-admin';
 const ADMIN_ID = 1;
@@ -51,6 +52,11 @@ describe('Administration des utilisateurs (HTTP)', () => {
     issueEmailVerification: jest.fn().mockResolvedValue(undefined),
     invalidateMailTokens: jest.fn().mockResolvedValue({ count: 0 }),
   };
+  const accountDeletion = {
+    deleteAccount: jest
+      .fn()
+      .mockResolvedValue({ deleted: true, archivedOrganizations: [] }),
+  };
   const authService = {
     hash: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
   };
@@ -79,6 +85,7 @@ describe('Administration des utilisateurs (HTTP)', () => {
         { provide: AuthService, useValue: authService },
         { provide: AddressService, useValue: {} },
         { provide: AccountSecurityService, useValue: accountSecurity },
+        { provide: AccountDeletionService, useValue: accountDeletion },
       ],
     }).compile();
 
@@ -309,6 +316,48 @@ describe('Administration des utilisateurs (HTTP)', () => {
     });
   });
 
+  describe('suppression de compte (BL-IDENT-04)', () => {
+    it('DELETE /user/:id anonymise via le service dédié, jamais de suppression physique', async () => {
+      await request(app.getHttpServer())
+        .delete(`/user/${TARGET_ID}`)
+        .set(admin())
+        .send({ archiveOwnedOrganizations: true })
+        .expect(200);
+      expect(accountDeletion.deleteAccount).toHaveBeenCalledWith(TARGET_ID, {
+        archiveOwnedOrganizations: true,
+      });
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('un admin ne peut pas supprimer son propre compte (403)', async () => {
+      await request(app.getHttpServer())
+        .delete(`/user/${ADMIN_ID}`)
+        .set(admin())
+        .expect(403);
+      expect(accountDeletion.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('compte inexistant → 404 ; option invalide → 400', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      await request(app.getHttpServer())
+        .delete('/user/999')
+        .set(admin())
+        .expect(404);
+      await request(app.getHttpServer())
+        .delete(`/user/${TARGET_ID}`)
+        .set(admin())
+        .send({ archiveOwnedOrganizations: 'oui' })
+        .expect(400);
+      expect(accountDeletion.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('GET /user ne liste pas les comptes supprimés', async () => {
+      await request(app.getHttpServer()).get('/user').set(admin()).expect(200);
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { deleted_at: null } }),
+      );
+    });
+  });
   describe('confidentialité des réponses', () => {
     it('GET /user/:id exclut le hash du mot de passe et le refresh token', async () => {
       await request(app.getHttpServer())

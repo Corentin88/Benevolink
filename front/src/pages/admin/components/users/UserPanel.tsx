@@ -9,7 +9,9 @@ import EditUserModal from "./Editusermodal";
 import DeleteModal from "../../../../components/DeleteModal";
 import { usePagination } from "../../../../services/hooks/use-pagination";
 import PaginationButtons from "../shared/Paginationbuttons";
+import Alert from "../../../../components/ui/Alert";
 import Badge from "../../../../components/ui/Badge";
+import { getApiErrorMessage } from "../../../../services/utils/api-error";
 import Button from "../../../../components/ui/Button";
 import LoadingState from "../../../../components/ui/LoadingState";
 import FilterChips from "../../../../components/ui/FilterChips";
@@ -44,7 +46,7 @@ interface UserPanelProps {
 const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
   const { data: user, isLoading, refetch } = useGetUserDetails(userId);
   const { mutate: updateRole, isPending: isUpdatingRole } = useUpdateUserRole();
-  const { mutate: deleteUser, isPending: isDeleting } = useDeleteUser();
+  const { mutate: deleteUser, isPending: isDeleting, error: deleteError, reset: resetDelete } = useDeleteUser();
   const titleId = useId();
 
   const [itemFilter, setItemFilter] = useState<ItemFilter>("events");
@@ -86,6 +88,8 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
         setIsDeleteModalOpen(false);
         onDelete(); // remonte l'événement pour que UsersPage rafraîchisse la liste
       },
+      // Erreur (ex. événements publiés à venir) affichée dans le panneau
+      onError: () => setIsDeleteModalOpen(false),
     });
   };
 
@@ -178,15 +182,29 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                   >
                     Modifier
                   </Button>
-                  <Button
-                    variant="danger-soft"
-                    size="sm"
-                    icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                    onClick={() => setIsDeleteModalOpen(true)}
-                  >
-                    Supprimer
-                  </Button>
+                  {/* Compte administrateur protégé (BL-IDENT-04) : retirer d'abord le rôle */}
+                  {user.role !== "admin" && (
+                    <Button
+                      variant="danger-soft"
+                      size="sm"
+                      icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                      onClick={() => {
+                        resetDelete();
+                        setIsDeleteModalOpen(true);
+                      }}
+                    >
+                      Supprimer
+                    </Button>
+                  )}
                 </div>
+                {user.role === "admin" && (
+                  <p className="text-xs text-ink-subtle mt-2">
+                    Compte administrateur protégé : retirez le rôle administrateur avant toute suppression.
+                  </p>
+                )}
+                {deleteError && !isDeleteModalOpen && (
+                  <Alert className="mt-3">{getApiErrorMessage(deleteError, "La suppression du compte a échoué.")}</Alert>
+                )}
               </section>
 
               <hr className="border-line" />
@@ -347,7 +365,7 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
       <DeleteModal
         isOpen={isDeleteModalOpen}
         title="Supprimer le compte"
-        message="Êtes-vous sûr ? Cette action est irréversible et supprimera toutes ses données."
+        message="Le compte sera anonymisé : données personnelles effacées, connexion impossible, missions et candidatures à venir annulées, associations actives dont il est propriétaire archivées. L'historique passé est conservé sans donnée personnelle. Action irréversible."
         loading={isDeleting}
         onConfirm={handleDelete}
         onCancel={() => setIsDeleteModalOpen(false)}

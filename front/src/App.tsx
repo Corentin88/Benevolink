@@ -34,6 +34,7 @@ import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import AdminClubsPage from "./pages/admin/AdminClubsPage";
 import UsersPage from "./pages/admin/components/users/UsersPage";
 import DomainsPage from "./pages/admin/components/domains/DomainsPage";
+import SkillsAdminPage from "./pages/admin/components/skills/SkillsAdminPage";
 import VerifyEmailPage from "./pages/auth/VerifyEmailPage";
 import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
@@ -55,6 +56,7 @@ const App = () => {
                 <Route path="users" element={<UsersPage />} />
                 <Route path="associations" element={<AdminClubsPage />} />
                 <Route path="domains" element={<DomainsPage />} />
+                <Route path="skills" element={<SkillsAdminPage />} />
               </Route>
             </Route>
 

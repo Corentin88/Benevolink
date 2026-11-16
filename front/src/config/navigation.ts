@@ -142,4 +142,5 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Utilisateurs", to: "/admin/users", icon: Users },
   { label: "Associations", to: "/admin/associations", icon: Building2 },
   { label: "Domaines", to: "/admin/domains", icon: Tags },
+  { label: "Compétences", to: "/admin/skills", icon: Sparkles },
 ];

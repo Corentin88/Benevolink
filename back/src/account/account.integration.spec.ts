@@ -11,7 +11,11 @@ import {
 } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { PrismaService } from 'prisma/prisma.service';
-import { user_role, user_token_type } from 'prisma/generated/prisma/enums';
+import {
+  skill_status,
+  user_role,
+  user_token_type,
+} from 'prisma/generated/prisma/enums';
 import { AccountService, WRONG_PASSWORD_MESSAGE } from './account.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
@@ -20,6 +24,8 @@ import { MailService } from 'src/mail/mail.service';
 import type { RenderedMail } from 'src/mail/templates';
 import { ProfilService } from 'src/profil/profil.service';
 import { AddressService } from 'src/address/address.service';
+import { SkillService } from 'src/skill/skill.service';
+import { AccountDeletionService } from './account-deletion.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.2c.${SUFFIX}@test.fr`;
@@ -134,6 +140,8 @@ describe('Compte multi-activités et profil (intégration)', () => {
         AccountSecurityService,
         ResourceAccessService,
         ProfilService,
+        SkillService,
+        AccountDeletionService,
         { provide: AuthService, useValue: authService },
         { provide: MailService, useValue: mail },
         { provide: AddressService, useValue: {} },
@@ -344,8 +352,12 @@ describe('Compte multi-activités et profil (intégration)', () => {
           { name: `Cuisine ${SUFFIX}`, level: 1 },
         ]),
       ).resolves.toEqual([
-        { skill_name: `Cuisine ${SUFFIX}`, level: 1 },
-        { skill_name: skill, level: 4 },
+        {
+          skill_name: `Cuisine ${SUFFIX}`,
+          level: 1,
+          status: skill_status.pending,
+        },
+        { skill_name: skill, level: 4, status: skill_status.pending },
       ]);
       await expect(profils.replaceMySkills(u.id, [])).resolves.toEqual([]);
       // Le catalogue conserve les compétences créées

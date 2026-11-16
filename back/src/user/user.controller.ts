@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Body,
+  Req,
   Patch,
   Param,
   Delete,
@@ -10,6 +11,8 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { UserService } from './user.service';
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
+import { AdminDeleteAccountDto } from 'src/account/dto/account.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import {
   AdminUpdateCredentialsDto,
@@ -69,9 +72,16 @@ export class UserController {
     return this.userService.updateCredentials(id, dto);
   }
 
+  /** Anonymisation (BL-IDENT-04) ; 409 si des associations actives possédées restent à résoudre. */
   @Delete(':id')
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.userService.remove(id);
+  remove(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+    @Body() body: AdminDeleteAccountDto,
+  ) {
+    return this.userService.remove(id, req.user.userId, {
+      archiveOwnedOrganizations: body?.archiveOwnedOrganizations,
+    });
   }
 
   @Get(':id/details')

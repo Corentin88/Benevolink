@@ -107,6 +107,24 @@ export function passwordChangedMail(params: {
     ],
   });
 }
+export function accountDeletedMail(params: {
+  firstName?: string | null;
+}): RenderedMail {
+  return renderLayout({
+    type: 'account_deleted',
+    subject: 'Votre compte Bénévolink a été supprimé',
+    title: 'Compte supprimé',
+    paragraphs: [
+      greeting(params.firstName),
+      'Votre compte Bénévolink a été supprimé. Vos données personnelles (profil, coordonnées, compétences, centres d’intérêt) ont été effacées et vous ne pouvez plus vous connecter.',
+      'L’historique de vos missions passées est conservé de façon anonyme pour les associations concernées.',
+    ],
+    notes: [
+      'Cet e-mail est le dernier envoyé à cette adresse. Vous pouvez recréer un compte à tout moment.',
+      'Si vous n’êtes pas à l’origine de cette suppression, contactez l’équipe Bénévolink.',
+    ],
+  });
+}
 export function managerInvitationMail(params: {
   organizationName: string;
   inviter: PersonName;
