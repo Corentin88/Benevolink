@@ -7,12 +7,15 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import { event_status } from 'prisma/generated/prisma/enums';
 import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
+import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 
 const SYNC_INTERVAL_MS = 60_000;
 
 /**
  * Transitions automatiques (BL-EVT-05, BL-EVT-06) : un événement publié passe `in_progress`
  * à son début et `end` à son heure de fin. Chaque transition est historisée (user_id nul).
+ * Les reconfirmations sans réponse au début de leur créneau expirent (jalon 3c) : avant la
+ * clôture, pour qu'aucune demande ne reste en attente sur un événement terminé.
  * Exécution au démarrage puis chaque minute, désactivée sous Jest.
  */
 @Injectable()
@@ -21,7 +24,10 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
-  constructor(private readonly prismaService: PrismaService) {}
+  constructor(
+    private readonly prismaService: PrismaService,
+    private readonly reconfirmations: ReconfirmationService,
+  ) {}
 
   onModuleInit() {
     if (process.env.JEST_WORKER_ID !== undefined) return;
@@ -38,6 +44,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
+      await this.reconfirmations.expireDue();
       await this.syncTimeBasedStatuses();
     } catch (error) {
       this.logger.error('Synchronisation des statuts impossible', error);

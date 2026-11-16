@@ -31,12 +31,12 @@ export class CreateTaskDto {
   @IsEnum(task_type)
   type: task_type;
 
-  /** Catégories de compétences recherchées (facultatif) */
+  /** Compétences recherchées : noms de compétences publiées du catalogue (facultatif) */
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
   @IsString({ each: true })
-  skill_category?: string[];
+  skills?: string[];
 
   @IsArray()
   @ArrayMinSize(1, { message: 'Ajoutez au moins un créneau' })

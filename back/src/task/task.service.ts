@@ -8,6 +8,9 @@ import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import {
   event_status,
+  schedule_change_kind,
+  schedule_change_scope,
+  skill_status,
   task_slot_status,
   task_status,
   task_type,
@@ -28,9 +31,12 @@ import { UpdateSlotDto } from './dto/update-slot.dto';
 import { AddSlotDto } from './dto/add-slot.dto';
 import {
   ACTIVE_APPLICATION_STATES,
+  ENGAGED_ASSIGNMENT_STATUSES,
+  SEAT_HOLDING,
   TASK_INCLUDE,
   presentTask,
 } from './task-view';
+import { deriveTaskPeriod, refreshTaskDerived } from './task-derived';
 
 type Tx = Prisma.TransactionClient;
 
@@ -64,7 +70,9 @@ const STALE = () =>
  *  - droits vérifiés sur l'association de l'événement (propriétaire, gestionnaire, admin) ;
  *  - événement clôturé ou annulé : lecture seule ;
  *  - aucun créneau supprimé ni aucune capacité réduite sous les affectations existantes ;
- *  - horaires d'un créneau figés dès qu'il a des inscrits ou candidats (reconfirmation, jalon 3c) ;
+ *  - horaires d'un créneau occupé modifiables uniquement par le report avec reconfirmation
+ *    (`POST /task-slot/:id/reschedule`, ScheduleService) ; changements mineurs historisés ;
+ *  - compétences recherchées : compétences publiées du catalogue (`task_skill`) ;
  *  - verrou optimiste (`version`) contre les éditions concurrentes et verrou de ligne
  *    (SELECT … FOR UPDATE) sur la tâche / le créneau pendant la modification, que la future
  *    acceptation des candidatures (lot 4) prendra aussi ;
@@ -134,13 +142,13 @@ export class TaskService {
   async createTask(eventId: number, dto: CreateTaskDto, user: AuthUser) {
     await this.resourceAccess.assertCanManageEvent(eventId, user);
     const event = await this.loadEditableEvent(eventId);
-    const categories = await this.resolveCategories(dto.skill_category ?? []);
+    const skills = await this.resolveSkills(dto.skills ?? []);
     dto.slots.forEach((slot, index) =>
       this.assertSlotValid(event, dto.type, slot, `Créneau ${index + 1}`),
     );
 
     const created = await this.prismaService.$transaction(async (tx) => {
-      const derived = this.derive(
+      const derived = deriveTaskPeriod(
         dto.slots.map((s) => ({ ...s, status: task_slot_status.open })),
       );
       const task = await tx.task.create({
@@ -162,10 +170,8 @@ export class TaskService {
               capacity,
             })),
           },
-          task_skill_category: {
-            create: categories.map((name) => ({
-              skill_category: { connect: { name } },
-            })),
+          task_skill: {
+            create: skills.map((skill_name) => ({ skill_name })),
           },
         },
         select: { id: true },
@@ -178,9 +184,9 @@ export class TaskService {
 
   async updateTask(taskId: number, dto: UpdateTaskDto, user: AuthUser) {
     const { event } = await this.loadTaskForWrite(taskId, user);
-    const categories =
-      dto.skill_category !== undefined
-        ? await this.resolveCategories(dto.skill_category)
+    const skills =
+      dto.skills !== undefined
+        ? await this.resolveSkills(dto.skills)
         : undefined;
 
     await this.prismaService.$transaction(async (tx) => {
@@ -211,12 +217,10 @@ export class TaskService {
           description: dto.description?.trim(),
           type: dto.type,
           version: { increment: 1 },
-          task_skill_category: categories
+          task_skill: skills
             ? {
                 deleteMany: {},
-                create: categories.map((name) => ({
-                  skill_category: { connect: { name } },
-                })),
+                create: skills.map((skill_name) => ({ skill_name })),
               }
             : undefined,
         },
@@ -286,7 +290,7 @@ export class TaskService {
           capacity: dto.capacity,
         },
       });
-      await this.refreshTask(tx, taskId);
+      await refreshTaskDerived(tx, taskId);
       await this.assertStillPublishable(tx, event);
     });
     return this.presentOne(taskId);
@@ -307,7 +311,7 @@ export class TaskService {
           status: true,
           _count: {
             select: {
-              task_assign: true,
+              task_assign: { where: SEAT_HOLDING },
               user_apply_task: {
                 where: { state: { in: ACTIVE_APPLICATION_STATES } },
               },
@@ -316,6 +320,12 @@ export class TaskService {
         },
       });
       if (current.version !== dto.version) throw STALE();
+      const engagedAssignments = await tx.task_assign.count({
+        where: {
+          slot_id: slotId,
+          status: { in: ENGAGED_ASSIGNMENT_STATUSES },
+        },
+      });
       if (current.status === task_slot_status.cancelled)
         throw conflict(
           'Ce créneau est annulé : il ne peut plus être modifié.',
@@ -323,7 +333,7 @@ export class TaskService {
         );
 
       const assigned = current._count.task_assign;
-      const engaged = assigned + current._count.user_apply_task;
+      const engaged = engagedAssignments + current._count.user_apply_task;
       if (
         dto.capacity !== undefined &&
         (!Number.isInteger(dto.capacity) || dto.capacity < 1)
@@ -346,7 +356,7 @@ export class TaskService {
       if (timesChanged) {
         if (engaged > 0)
           throw conflict(
-            'Des bénévoles sont inscrits ou candidats sur ce créneau : un changement d’horaires nécessite leur reconfirmation individuelle.',
+            'Des bénévoles sont inscrits ou candidats sur ce créneau : utilisez « Modifier les horaires » pour leur demander une reconfirmation individuelle.',
             'RECONFIRMATION_REQUIRED',
             { participants: engaged },
           );
@@ -363,7 +373,42 @@ export class TaskService {
           version: { increment: 1 },
         },
       });
-      await this.refreshTask(tx, task.id);
+      // Historique (hors brouillon) : horaires sans engagement, fermeture / réouverture
+      if (event.status !== event_status.draft) {
+        const base = {
+          event_id: event.id,
+          slot_id: slotId,
+          scope: schedule_change_scope.slot,
+          old_start: current.start,
+          old_end: current.end,
+          new_start: start,
+          new_end: end,
+          user_id: user.userId,
+        };
+        if (timesChanged)
+          await tx.schedule_change.create({
+            data: {
+              ...base,
+              kind: schedule_change_kind.dates,
+              reason: 'Horaires modifiés (aucun bénévole engagé)',
+            },
+          });
+        if (dto.status && dto.status !== current.status)
+          await tx.schedule_change.create({
+            data: {
+              ...base,
+              kind:
+                dto.status === task_slot_status.closed
+                  ? schedule_change_kind.closure
+                  : schedule_change_kind.reopening,
+              reason:
+                dto.status === task_slot_status.closed
+                  ? 'Inscriptions fermées (affectations conservées)'
+                  : 'Inscriptions rouvertes',
+            },
+          });
+      }
+      await refreshTaskDerived(tx, task.id);
       await this.assertStillPublishable(tx, event);
     });
     return this.presentOne(task.id);
@@ -397,7 +442,7 @@ export class TaskService {
           'LAST_SLOT',
         );
       await tx.task_slot.delete({ where: { id: slotId } });
-      await this.refreshTask(tx, task.id);
+      await refreshTaskDerived(tx, task.id);
       await this.assertStillPublishable(tx, event);
     });
     return this.presentOne(task.id);
@@ -479,42 +524,6 @@ export class TaskService {
       );
   }
 
-  /** Période et nombre de bénévoles dérivés des créneaux non annulés. */
-  private derive(
-    slots: {
-      start: Date;
-      end: Date;
-      capacity: number;
-      status: task_slot_status;
-    }[],
-  ) {
-    const live = liveSlots(slots);
-    if (live.length === 0) return { start: null, end: null, capacity: 0 };
-    return {
-      start: new Date(Math.min(...live.map((s) => s.start.getTime()))),
-      end: new Date(Math.max(...live.map((s) => s.end.getTime()))),
-      capacity: live.reduce((sum, s) => sum + s.capacity, 0),
-    };
-  }
-
-  private async refreshTask(tx: Tx, taskId: number) {
-    const slots = await tx.task_slot.findMany({
-      where: { task_id: taskId },
-      select: { start: true, end: true, capacity: true, status: true },
-    });
-    const derived = this.derive(slots);
-    await tx.task.update({
-      where: { id: taskId },
-      data: {
-        // Sans créneau actif, la période précédente est conservée (historique)
-        start: derived.start ?? undefined,
-        end: derived.end ?? undefined,
-        number_of_volunteer: derived.capacity,
-        version: { increment: 1 },
-      },
-    });
-  }
-
   /** Un événement publié ou en cours doit rester publiable (BL-EVT-02) : sinon annulation. */
   private async assertStillPublishable(tx: Tx, event: EventContext) {
     if (event.status === event_status.draft) return;
@@ -557,15 +566,21 @@ export class TaskService {
       });
   }
 
-  private async resolveCategories(names: string[]) {
+  /** Compétences recherchées : uniquement des compétences publiées du catalogue (décision 3c). */
+  private async resolveSkills(names: string[]) {
     const unique = [...new Set(names.map((n) => n.trim()).filter(Boolean))];
     if (unique.length === 0) return [];
-    const found = await this.prismaService.skill_category.findMany({
-      where: { name: { in: unique } },
+    const found = await this.prismaService.skill.findMany({
+      where: { name: { in: unique }, status: skill_status.approved },
       select: { name: true },
     });
-    if (found.length !== unique.length)
-      throw new BadRequestException('Catégorie de compétences inconnue');
-    return found.map((c) => c.name);
+    if (found.length !== unique.length) {
+      const known = new Set(found.map((s) => s.name.toLowerCase()));
+      const missing = unique.filter((n) => !known.has(n.toLowerCase()));
+      throw new BadRequestException(
+        `Compétence inconnue ou non publiée au catalogue : ${missing.join(', ')}`,
+      );
+    }
+    return found.map((s) => s.name);
   }
 }

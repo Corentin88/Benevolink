@@ -4,6 +4,7 @@
  * Prisma et services annexes simulés. Aucune écriture en base réelle.
  */
 import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { SEAT_HOLDING } from 'src/task/task-view';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -27,6 +28,7 @@ import { TaskService } from 'src/task/task.service';
 import { UpdateClubDto } from 'src/club/dto/update-club.dto';
 import { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { UpdateSlotDto } from 'src/task/dto/update-slot.dto';
+import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SECRET = 'test-secret-event-sensitive';
 const OWNER_ID = 1; // gère l'association 10, qui porte l'événement 5
@@ -38,7 +40,7 @@ const validTask = () => ({
   name: 'Accueil',
   description: 'Accueil du public',
   type: 'during',
-  skill_category: ['Autre'],
+  skills: ['Premiers secours'],
   slots: [
     {
       start: '2030-01-01T08:00:00.000Z',
@@ -117,6 +119,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
     event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
     task_assign: { count: jest.fn().mockResolvedValue(0) },
     user_apply_task: { count: jest.fn().mockResolvedValue(0) },
+    assignment_reconfirmation: { count: jest.fn().mockResolvedValue(0) },
     $transaction: jest.fn(),
     organization: {
       // Association 10 : active (gérée par OWNER) — association 11 : suspendue (gérée par OWNER)
@@ -166,6 +169,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         },
         EventService,
         ResourceAccessService,
+        {
+          provide: ScheduleNotificationService,
+          useValue: {
+            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
+            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: PrismaService, useValue: prisma },
         {
           provide: TaskService,
@@ -399,7 +409,13 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         for (const [args] of prisma.event.findMany.mock.calls) {
           const taskInclude = args.include.task.include;
           expect(taskInclude.task_assign).toBeUndefined();
-          expect(taskInclude._count).toEqual({ select: { task_assign: true } });
+          // Compteur seulement, limité aux affectations qui occupent une place
+          expect(Object.keys(taskInclude._count.select)).toEqual([
+            'task_assign',
+          ]);
+          expect(taskInclude._count.select.task_assign).toEqual({
+            where: SEAT_HOLDING,
+          });
         }
       },
     );

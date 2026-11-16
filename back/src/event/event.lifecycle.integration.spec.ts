@@ -30,6 +30,8 @@ import {
 import type { CreateEventDto } from './dto/create-event.dto';
 import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { TaskService } from 'src/task/task.service';
+import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
+import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3a.${SUFFIX}@test.fr`;
@@ -69,6 +71,12 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     });
     const eventIds = evts.map((e) => e.id);
     const taskWhere = { task: { event_id: { in: eventIds } } };
+    await prisma.assignment_reconfirmation.deleteMany({
+      where: { slot: taskWhere },
+    });
+    await prisma.schedule_change.deleteMany({
+      where: { event_id: { in: eventIds } },
+    });
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_skill_category.deleteMany({ where: taskWhere });
@@ -142,6 +150,17 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         TaskService,
         EventLifecycleService,
         ResourceAccessService,
+        {
+          provide: ScheduleNotificationService,
+          useValue: {
+            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
+            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
+          },
+        },
+        {
+          provide: ReconfirmationService,
+          useValue: { expireDue: jest.fn().mockResolvedValue(0) },
+        },
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -414,7 +433,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('dates : modifiables sans inscrit, reconfirmation exigée avec inscrits (rien de muté)', async () => {
+    it('dates : changement mineur historisé avec inscrits si aucun créneau ne bouge ; créneau hors période refusé (rien de muté)', async () => {
       const event = await prisma.event.findUniqueOrThrow({
         where: { id: eventId },
         include: { task: true },
@@ -424,7 +443,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       const firstSlot = await prisma.task_slot.findFirstOrThrow({
         where: { task_id: event.task[0].id },
       });
-      await prisma.task_assign.create({
+      const assign = await prisma.task_assign.create({
         data: {
           task_id: event.task[0].id,
           slot_id: firstSlot.id,
@@ -432,19 +451,45 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
           slot_task: [],
         },
       });
-      const err = await events
-        .update(eventId, { EndDate: inDays(10, 10) }, users.owner)
-        .catch((e) => e);
-      expect(err).toBeInstanceOf(ConflictException);
-      expect((err.getResponse() as { code: string }).code).toBe(
-        'RECONFIRMATION_REQUIRED',
+      // Créneaux inchangés : l'engagement du bénévole n'est pas touché, pas de reconfirmation
+      const laterEnd = inDays(10, 10);
+      await events.update(eventId, { EndDate: laterEnd }, users.owner);
+      expect(
+        (
+          await prisma.task_assign.findUniqueOrThrow({
+            where: { id: assign.id },
+          })
+        ).status,
+      ).toBe('active');
+      expect(
+        await prisma.assignment_reconfirmation.count({
+          where: { slot_id: firstSlot.id },
+        }),
+      ).toBe(0);
+      const change = await prisma.schedule_change.findFirstOrThrow({
+        where: { event_id: eventId, scope: 'event' },
+        orderBy: { id: 'desc' },
+      });
+      expect(change.requires_reconfirmation).toBe(false);
+      expect(Math.floor(change.new_end!.getTime() / 1000)).toBe(
+        Math.floor(laterEnd.getTime() / 1000),
       );
+
+      // Fin avant la fin des créneaux : refus, rien de muté
+      const err = await events
+        .update(
+          eventId,
+          { EndDate: new Date(event.start!.getTime() + 60_000) },
+          users.owner,
+        )
+        .catch((e) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
       const after = await prisma.event.findUniqueOrThrow({
         where: { id: eventId },
       });
       // DATETIME(0) : précision à la seconde
       expect(Math.floor(after.end!.getTime() / 1000)).toBe(
-        Math.floor(newEnd.getTime() / 1000),
+        Math.floor(laterEnd.getTime() / 1000),
       );
     });
 
@@ -488,10 +533,13 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       expect(cancelled.status).toBe(event_status.cancelled);
       expect(cancelled.cancellation_reason).toBe('Intempéries');
       expect(cancelled.cancelledApplications).toBe(1);
-      expect(cancelled.assignedVolunteers).toBe(1);
-      expect(
-        await prisma.task_assign.count({ where: { task_id: task.id } }),
-      ).toBe(1);
+      expect(cancelled.cancelledAssignments).toBe(1);
+      // Affectation conservée (historique), passée « cancelled » avec le motif
+      const assign = await prisma.task_assign.findFirstOrThrow({
+        where: { task_id: task.id },
+      });
+      expect(assign.status).toBe('cancelled');
+      expect(assign.cancel_reason).toContain('Intempéries');
       const app = await prisma.user_apply_task.findFirstOrThrow({
         where: { task_id: task.id },
       });

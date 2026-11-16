@@ -131,7 +131,10 @@ export class AccountDeletionService {
           select: { organization: { select: { id: true, name: true } } },
         }),
         this.prisma.task_assign.count({
-          where: this.activeTaskWhere(userId, now),
+          where: {
+            ...this.activeTaskWhere(userId, now),
+            status: { not: 'cancelled' as const },
+          },
         }),
         this.prisma.user_apply_task.count({
           where: this.activeTaskWhere(userId, now),
@@ -252,6 +255,7 @@ export class AccountDeletionService {
           status: { not: 'approved' },
           user_skill: { none: {} },
           skill_has_category: { none: {} },
+          task_skill: { none: {} },
         },
       });
       await tx.user_domain.deleteMany({ where: { user_id: userId } });

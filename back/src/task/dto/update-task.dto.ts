@@ -33,7 +33,7 @@ export class UpdateTaskDto {
   @IsArray()
   @ArrayMaxSize(10)
   @IsString({ each: true })
-  skill_category?: string[];
+  skills?: string[];
 
   @IsInt()
   @Min(0)

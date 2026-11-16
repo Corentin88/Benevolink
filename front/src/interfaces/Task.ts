@@ -29,7 +29,10 @@ export interface Task {
     end: string;
     version: number;
     _count: { task_assign: number };
-    skill_category: string[];
+    /** Compétences recherchées : compétences publiées du catalogue (indicatives) */
+    skills: string[];
+    /** Anciennes catégories (archive, lecture seule) à remplacer par des compétences */
+    legacy_skill_categories: string[];
     slots: TaskSlot[];
 }
 
@@ -43,5 +46,5 @@ export interface TaskInput {
     name: string;
     description: string;
     type: TaskPhase;
-    skill_category: string[];
+    skills: string[];
 }

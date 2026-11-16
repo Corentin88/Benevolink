@@ -38,10 +38,4 @@ export class TaskApi {
         const { data } = await api.delete(`task-slot/${slotId}`, { params: { version } })
         return data
     }
-
-    /** Catégories de compétences proposées (référentiel en base) */
-    static async getCategories(): Promise<{ name: string }[]> {
-        const { data } = await api.get("skill_category")
-        return data
-    }
 }

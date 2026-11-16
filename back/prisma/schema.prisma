@@ -70,6 +70,7 @@ model event {
   media_association   media_association[]
   task                task[]
   status_history      event_status_history[]
+  schedule_changes    schedule_change[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
   @@index([address_id], map: "address_id")
@@ -241,6 +242,7 @@ model skill {
   created_at         DateTime             @default(now()) @db.DateTime(0)
   skill_has_category skill_has_category[]
   user_skill         user_skill[]
+  task_skill         task_skill[]
 
   @@index([name], map: "SKILL_index_0")
 }
@@ -287,7 +289,10 @@ model task {
   feedback_organization feedback_organization[]
   event                 event                   @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_ibfk_1")
   task_assign           task_assign[]
+  /// Archive (lecture seule depuis 3c) : anciennes catégories recherchées ; voir task_skill
   task_skill_category   task_skill_category[]
+  /// Compétences recherchées : compétences publiées du catalogue (indicatives, BL-CAND-01)
+  task_skill            task_skill[]
   task_tracking         task_tracking[]
   user_apply_task       user_apply_task[]
   slots                 task_slot[]
@@ -298,39 +303,124 @@ model task {
 /// Créneau de participation d'une tâche (BL-TASK-01..03) : horaires libres (UTC), capacité positive.
 /// Places restantes = capacité − affectations du créneau (calculées, jamais stockées).
 model task_slot {
-  id              Int               @id @default(autoincrement())
-  task_id         Int
-  start           DateTime          @db.DateTime(0)
-  end             DateTime          @db.DateTime(0)
-  capacity        Int
-  status          task_slot_status  @default(open)
+  id               Int                         @id @default(autoincrement())
+  task_id          Int
+  start            DateTime                    @db.DateTime(0)
+  end              DateTime                    @db.DateTime(0)
+  capacity         Int
+  status           task_slot_status            @default(open)
   /// Verrou optimiste du créneau (modification concurrente → 409)
-  version         Int               @default(0)
-  created_at      DateTime          @default(now()) @db.DateTime(0)
-  updated_at      DateTime          @updatedAt @db.DateTime(0)
-  task            task              @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  task_assign     task_assign[]
-  user_apply_task user_apply_task[]
+  version          Int                         @default(0)
+  created_at       DateTime                    @default(now()) @db.DateTime(0)
+  updated_at       DateTime                    @updatedAt @db.DateTime(0)
+  task             task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_assign      task_assign[]
+  user_apply_task  user_apply_task[]
+  schedule_changes schedule_change[]
+  reconfirmations  assignment_reconfirmation[]
 
   @@index([task_id, start])
 }
 
+/// Affectation d'un bénévole à un créneau (BL-TASK-03, BL-CAND-05). Depuis 3c : clé technique `id`,
+/// plusieurs créneaux d'une même tâche possibles ; une seule affectation non annulée par
+/// (créneau, bénévole), garantie par le service sous verrou. Jamais supprimée : annulée.
 model task_assign {
-  task_id    Int
-  user_id    Int
-  created_at DateTime   @default(now()) @db.DateTime(0)
-  updated_at DateTime   @updatedAt @db.DateTime(0)
-  slot_task  Json
+  id              Int                         @id @default(autoincrement())
+  task_id         Int
+  user_id         Int
+  status          assignment_status           @default(active)
+  cancelled_at    DateTime?                   @db.DateTime(0)
+  cancel_reason   String?                     @db.VarChar(255)
+  created_at      DateTime                    @default(now()) @db.DateTime(0)
+  updated_at      DateTime                    @updatedAt @db.DateTime(0)
+  slot_task       Json
   /// Créneau affecté (BL-TASK-03) ; suppression du créneau impossible tant qu'il est référencé
-  slot_id    Int?
-  slot       task_slot? @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  task       task       @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
-  user       user       @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+  slot_id         Int?
+  slot            task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
+  user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+  reconfirmations assignment_reconfirmation[]
 
-  @@id([task_id, user_id])
-  @@unique([task_id, user_id], map: "TASK_ASSIGN_index_0")
+  @@index([task_id, user_id])
+  @@index([user_id, status])
   @@index([user_id], map: "user_id")
+  @@index([slot_id, user_id])
   @@index([slot_id])
+}
+
+/// Historique des changements de dates d'événement et d'horaires de créneau (BL-EVT-03).
+/// `requires_reconfirmation` : modification importante (engagements concernés).
+model schedule_change {
+  id                      Int                         @id @default(autoincrement())
+  event_id                Int
+  /// null : changement des dates de l'événement lui-même
+  slot_id                 Int?
+  scope                   schedule_change_scope
+  kind                    schedule_change_kind        @default(dates)
+  old_start               DateTime?                   @db.DateTime(0)
+  old_end                 DateTime?                   @db.DateTime(0)
+  new_start               DateTime?                   @db.DateTime(0)
+  new_end                 DateTime?                   @db.DateTime(0)
+  reason                  String?                     @db.Text
+  requires_reconfirmation Boolean                     @default(false)
+  user_id                 Int?
+  created_at              DateTime                    @default(now()) @db.DateTime(0)
+  event                   event                       @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  slot                    task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  user                    user?                       @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reconfirmations         assignment_reconfirmation[]
+
+  @@index([event_id, created_at])
+  @@index([slot_id])
+  @@index([user_id])
+}
+
+/// Demande individuelle de reconfirmation après un changement d'horaire (BL-EVT-03, REC-08).
+/// Vise une affectation (place conservée, statut `change_pending`) ou une candidature en attente.
+/// `previous_*` : dernier horaire accepté par le bénévole ; le silence ne vaut jamais accord :
+/// à `respond_before` (début du créneau) une demande en attente expire et l'engagement est annulé.
+model assignment_reconfirmation {
+  id             Int                   @id @default(autoincrement())
+  change_id      Int
+  assignment_id  Int?
+  application_id Int?
+  user_id        Int
+  slot_id        Int
+  previous_start DateTime              @db.DateTime(0)
+  previous_end   DateTime              @db.DateTime(0)
+  proposed_start DateTime              @db.DateTime(0)
+  proposed_end   DateTime              @db.DateTime(0)
+  status         reconfirmation_status @default(pending)
+  respond_before DateTime              @db.DateTime(0)
+  responded_at   DateTime?             @db.DateTime(0)
+  response_note  String?               @db.VarChar(255)
+  created_at     DateTime              @default(now()) @db.DateTime(0)
+  updated_at     DateTime              @updatedAt @db.DateTime(0)
+  change         schedule_change       @relation(fields: [change_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignment     task_assign?          @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  application    user_apply_task?      @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user           user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot           task_slot             @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id, status])
+  @@index([slot_id, status])
+  @@index([status, respond_before])
+  @@index([assignment_id])
+  @@index([application_id])
+  @@index([change_id])
+}
+
+/// Compétence recherchée pour une tâche (décision 3c) : uniquement des compétences `approved`.
+model task_skill {
+  task_id    Int
+  skill_name String   @db.VarChar(100)
+  created_at DateTime @default(now()) @db.DateTime(0)
+  task       task     @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  skill      skill    @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: Cascade)
+
+  @@id([task_id, skill_name])
+  @@index([skill_name])
 }
 
 model task_preset {
@@ -408,6 +498,8 @@ model user {
   user_token                      user_token[]
   event_status_history            event_status_history[]
   user_domain                     user_domain[]
+  schedule_changes                schedule_change[]
+  reconfirmations                 assignment_reconfirmation[]
 
   @@index([mail], map: "USER_index_0")
 }
@@ -430,18 +522,19 @@ model user_token {
 }
 
 model user_apply_task {
-  id         Int                   @id @default(autoincrement())
-  task_id    Int
-  user_id    Int
-  state      user_apply_task_state
-  slot_task  Json
+  id              Int                         @id @default(autoincrement())
+  task_id         Int
+  user_id         Int
+  state           user_apply_task_state
+  slot_task       Json
   /// Créneau visé par la candidature (BL-TASK-03)
-  slot_id    Int?
-  slot       task_slot?            @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  created_at DateTime              @default(now()) @db.DateTime(0)
-  updated_at DateTime              @updatedAt @db.DateTime(0)
-  task       task                  @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
-  user       user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
+  slot_id         Int?
+  slot            task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  created_at      DateTime                    @default(now()) @db.DateTime(0)
+  updated_at      DateTime                    @updatedAt @db.DateTime(0)
+  task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
+  user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
+  reconfirmations assignment_reconfirmation[]
 
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
@@ -509,6 +602,43 @@ enum user_apply_task_state {
   in_progress
   denied
   /// Candidature close par l'annulation de l'événement (BL-EVT-04), conservée pour l'historique
+  cancelled
+}
+
+/// Affectation (BL-CAND-05) : active ; change_pending (nouvel horaire à reconfirmer, place
+/// conservée) ; cancellation_requested (lot 4) ; cancelled ; completed / no_show (présence, lot 6)
+enum assignment_status {
+  active
+  change_pending
+  cancellation_requested
+  cancelled
+  completed
+  no_show
+}
+
+/// dates : nouvelles dates / nouveaux horaires ; cancellation : créneau annulé ;
+/// closure / reopening : inscriptions fermées / rouvertes sur le créneau
+enum schedule_change_kind {
+  dates
+  cancellation
+  closure
+  reopening
+}
+
+enum schedule_change_scope {
+  event
+  slot
+}
+
+/// pending : en attente ; accepted / refused : réponse du bénévole ; expired : sans réponse au
+/// début du créneau ; superseded : remplacée par un nouveau changement ; cancelled : créneau ou
+/// événement annulé
+enum reconfirmation_status {
+  pending
+  accepted
+  refused
+  expired
+  superseded
   cancelled
 }
 

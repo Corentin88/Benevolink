@@ -14,16 +14,6 @@ export function useTaskOneEventVolunteer(eventId: number) {
     })
 }
 
-export function useSkillCategories() {
-    return useQuery({
-        queryKey: ["skillCategories"],
-        queryFn: () => TaskApi.getCategories(),
-        refetchOnWindowFocus: false,
-        retry: false,
-        staleTime: 30 * 60 * 1000,
-    })
-}
-
 /** Racines des clés de cache impactées par une écriture de tâche ou de créneau. */
 const KEY_ROOTS = ["event", "events", "homePage", "page", "task"];
 

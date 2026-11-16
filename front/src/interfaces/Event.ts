@@ -42,6 +42,8 @@ export interface IEvent{
     publishIssues ?: string[];
     /** Détail, équipe uniquement : inscrits et candidatures actives */
     activeParticipants ?: number;
+    /** Reconfirmations en attente de réponse (équipe de l'association) */
+    pendingReconfirmations ?: number;
     status_history ?: EventStatusHistoryEntry[];
 }
 

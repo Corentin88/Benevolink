@@ -254,6 +254,7 @@ export class UserService {
           },
         },
         task_assign: {
+          where: { status: { not: 'cancelled' as const } },
           select: {
             task: {
               select: {

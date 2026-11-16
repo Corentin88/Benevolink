@@ -73,7 +73,10 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
   const timezone = event?.timezone ?? DEFAULT_EVENT_TIMEZONE;
   const status = event?.status ?? "draft";
   const isDraft = status === "draft";
-  const datesLocked = !isDraft && (status === "in_progress" || (event?.activeParticipants ?? 0) > 0);
+  // En cours : dates figées. Publié : dates modifiables tant que les créneaux restent valides
+  // (aucun créneau déplacé) ; le report avec reconfirmation se fait depuis « Tâches et créneaux ».
+  const datesLocked = !isDraft && status === "in_progress";
+  const hasParticipants = !isDraft && (event?.activeParticipants ?? 0) > 0;
 
   const {
     register,
@@ -247,10 +250,17 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
             <span className="text-xs text-ink-subtle">Heure locale : {timezone}</span>
           </div>
           {datesLocked && (
-            <Alert tone="warning">
-              {status === "in_progress"
-                ? "L'événement a commencé : ses dates ne sont plus modifiables."
-                : "Des bénévoles sont déjà inscrits : un changement de dates nécessitera leur reconfirmation individuelle (bientôt disponible)."}
+            <Alert tone="warning">L'événement a commencé : ses dates ne sont plus modifiables.</Alert>
+          )}
+          {!datesLocked && hasParticipants && (
+            <Alert tone="info">
+              Des bénévoles sont inscrits. Modifier ici les dates de l'événement ne déplace aucun créneau (les créneaux
+              doivent rester dans la nouvelle période). Pour décaler aussi les créneaux et demander la reconfirmation des
+              bénévoles, utilisez{" "}
+              <Link to={`/event/${eventId}/taches`} className="font-medium underline">
+                « Reporter l'événement »
+              </Link>
+              .
             </Alert>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

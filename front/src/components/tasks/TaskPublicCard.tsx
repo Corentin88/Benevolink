@@ -48,10 +48,10 @@ const TaskPublicCard = ({ task, timezone }: { task: Task; timezone: string }) =>
         {task.status === "canceled" && <Badge tone="danger">Annulée</Badge>}
       </div>
       {task.description && <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>}
-      {task.skill_category.length > 0 && (
+      {task.skills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-ink-subtle">Compétences recherchées :</span>
-          {task.skill_category.map((c) => (
+          {task.skills.map((c) => (
             <Badge key={c} tone="neutral">
               {c}
             </Badge>

@@ -57,6 +57,8 @@ export class FeedbackOrganizationService {
       where: {
         task_id: { in: [...new Set(createDtos.map((dto) => dto.task_id))] },
         task: { event_id: eventId },
+        // Une affectation annulée n'ouvre pas droit à évaluation
+        status: { not: 'cancelled' as const },
       },
       select: { task_id: true, user_id: true },
     });
@@ -127,6 +129,7 @@ export class FeedbackOrganizationService {
           select: {
             id: true,
             task_assign: {
+              where: { status: { not: 'cancelled' as const } },
               select: { user_id: true }, // On ne récupère que l'ID de l'utilisateur assigné
             },
             feedback_organization: {
@@ -190,6 +193,7 @@ export class FeedbackOrganizationService {
             id: true,
             name: true,
             task_assign: {
+              where: { status: { not: 'cancelled' as const } },
               select: {
                 user: {
                   select: {

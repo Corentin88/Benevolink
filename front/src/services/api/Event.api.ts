@@ -94,7 +94,7 @@ export class EventApi {
         return data
     }
 
-    static async cancelEvent(id: number, reason: string): Promise<IEvent & { cancelledApplications: number; assignedVolunteers: number }> {
+    static async cancelEvent(id: number, reason: string): Promise<IEvent & { cancelledApplications: number; cancelledAssignments: number; cancelledReconfirmations: number }> {
         const { data } = await api.post(`event/${id}/cancel`, { reason })
         return data
     }

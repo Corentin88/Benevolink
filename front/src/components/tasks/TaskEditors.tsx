@@ -4,6 +4,7 @@ import Modal from "../ui/Modal";
 import { ModalBody, ModalFooter, ModalHeader } from "../ui/ModalSections";
 import Button from "../ui/Button";
 import Alert from "../ui/Alert";
+import SkillPicker from "./SkillPicker";
 import { TASK_PHASE_META, TASK_PHASES } from "../../config/taskDisplay";
 import type { SlotInput, Task, TaskInput, TaskPhase, TaskSlot } from "../../interfaces/Task";
 import type { ITaskPreset } from "../../services/api/TaskPreset.api";
@@ -126,7 +127,6 @@ export const TaskEditorModal = ({
   timezone,
   defaultDate,
   presets,
-  categories,
   onClose,
   onSave,
 }: {
@@ -136,7 +136,6 @@ export const TaskEditorModal = ({
   timezone: string;
   defaultDate: string;
   presets: ITaskPreset[];
-  categories: string[];
   onClose: () => void;
   onSave: (input: TaskInput, slots: SlotInput[]) => Promise<unknown>;
 }) => {
@@ -145,7 +144,7 @@ export const TaskEditorModal = ({
   const [name, setName] = useState(task?.name ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
   const [type, setType] = useState<TaskPhase>(task?.type ?? "during");
-  const [skills, setSkills] = useState<string[]>(task?.skill_category ?? []);
+  const [skills, setSkills] = useState<string[]>(task?.skills ?? []);
   const [slots, setSlots] = useState<SlotFields[]>(() => [emptySlot(defaultDate)]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -155,7 +154,6 @@ export const TaskEditorModal = ({
     if (!preset) return;
     setName(preset.name);
     setType(preset.type);
-    setSkills(preset.taskpreset_skill_category.map((c) => c.skill_CATEGORY).filter((c) => categories.includes(c)));
     setSlots((list) => list.map((s, i) => (i === 0 ? { ...s, capacity: String(preset.number_of_volunteer || 1) } : s)));
   };
 
@@ -172,7 +170,7 @@ export const TaskEditorModal = ({
     }
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), description: description.trim(), type, skill_category: skills }, inputs);
+      await onSave({ name: name.trim(), description: description.trim(), type, skills }, inputs);
       onClose();
     } catch (e) {
       setError(getApiErrorMessage(e, "L'enregistrement de la tâche a échoué."));
@@ -236,25 +234,17 @@ export const TaskEditorModal = ({
           </div>
         </fieldset>
         <fieldset>
-          <legend className="text-sm font-medium text-ink mb-2">Compétences recherchées (facultatif)</legend>
-          <div className="flex flex-wrap gap-2">
-            {categories.map((c) => {
-              const active = skills.includes(c);
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSkills((list) => (active ? list.filter((x) => x !== c) : [...list, c]))}
-                  className={`ds-motion text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-                    active ? "bg-brand-100 text-brand-700 border-brand-200" : "bg-surface text-ink-muted border-line-strong hover:text-ink"
-                  }`}
-                >
-                  {c}
-                </button>
-              );
-            })}
-          </div>
+          <legend className="text-sm font-medium text-ink mb-1">Compétences recherchées (facultatif)</legend>
+          <p className="text-xs text-ink-subtle mb-2">
+            Compétences publiées du catalogue Bénévolink. Elles restent indicatives : tout bénévole peut candidater.
+          </p>
+          <SkillPicker value={skills} onChange={setSkills} fieldClassName={fieldClasses} />
+          {(task?.legacy_skill_categories.length ?? 0) > 0 && (
+            <p className="text-xs text-ink-subtle mt-2">
+              Anciennes catégories conservées en archive : {task!.legacy_skill_categories.join(", ")}. Choisissez les
+              compétences du catalogue correspondantes.
+            </p>
+          )}
         </fieldset>
 
         {!isEdit && (
@@ -353,8 +343,9 @@ export const SlotEditorModal = ({
       <ModalBody className="flex flex-col gap-4">
         {timesLocked && (
           <Alert tone="warning">
-            {slot!.assigned} bénévole{slot!.assigned > 1 ? "s sont inscrits" : " est inscrit"} : les horaires sont figés
-            (une reconfirmation sera nécessaire) et la capacité ne peut pas descendre sous ce nombre.
+            {slot!.assigned} bénévole{slot!.assigned > 1 ? "s sont inscrits" : " est inscrit"} : la capacité ne peut pas
+            descendre sous ce nombre. Pour changer les horaires, utilisez « Nouvel horaire » : chaque bénévole devra
+            reconfirmer.
           </Alert>
         )}
         <SlotFieldsRow value={fields} onChange={setFields} timesLocked={timesLocked} minCapacity={Math.max(slot?.assigned ?? 1, 1)} />

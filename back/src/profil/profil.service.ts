@@ -188,7 +188,11 @@ export class ProfilService {
    */
   async findMyMissions(userId: number) {
     const assignments = await this.prismaService.task_assign.findMany({
-      where: { user_id: userId, task: { event: { status: { not: 'draft' } } } },
+      where: {
+        user_id: userId,
+        status: { not: 'cancelled' as const },
+        task: { event: { status: { not: 'draft' } } },
+      },
       orderBy: { task: { start: 'desc' } },
       take: 100,
       select: {

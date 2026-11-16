@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Ban, CalendarClock, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { SlotRow } from "../../components/tasks/TaskPublicCard";
 import { SlotEditorModal, TaskEditorModal } from "../../components/tasks/TaskEditors";
+import { CancelSlotModal, RescheduleEventModal, RescheduleSlotModal } from "../../components/schedule/ScheduleModals";
+import { ReconfirmationPanel, ScheduleHistoryPanel } from "../../components/schedule/OrganizerPanels";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
@@ -15,8 +17,9 @@ import UiEmptyState from "../../components/ui/EmptyState";
 import { buttonClasses } from "../../components/ui/button.styles";
 import { TASK_PHASE_META, TASK_PHASES } from "../../config/taskDisplay";
 import type { Task, TaskSlot } from "../../interfaces/Task";
+import type { ScheduleImpact } from "../../interfaces/Schedule";
 import { useOneEvent } from "../../services/hooks/use-event.service";
-import { useSkillCategories, useTaskMutations } from "../../services/hooks/use-task.service";
+import { useTaskMutations } from "../../services/hooks/use-task.service";
 import { useTablePreset } from "../../services/hooks/use-task_preset.service";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
 import { DEFAULT_EVENT_TIMEZONE, isoToZonedInput } from "../../utils/event-time";
@@ -25,6 +28,23 @@ type Editor =
   | { kind: "task"; task?: Task }
   | { kind: "slot"; task: Task; slot?: TaskSlot }
   | null;
+
+/** Changements importants : aperçu des conséquences puis confirmation (jalon 3c) */
+type ScheduleAction =
+  | { kind: "slot"; task: Task; slot: TaskSlot }
+  | { kind: "cancelSlot"; task: Task; slot: TaskSlot }
+  | { kind: "event" }
+  | null;
+
+/** Message de fin d'un report / d'une annulation, à partir des conséquences réelles. */
+function impactNotice(impact: ScheduleImpact, mode: "reschedule" | "cancel") {
+  const n = impact.affected.length;
+  if (mode === "cancel")
+    return n === 0 ? "Créneau annulé." : `Créneau annulé : ${n} engagement${n > 1 ? "s annulés" : " annulé"}, bénévoles informés.`;
+  return n === 0
+    ? "Nouveaux horaires enregistrés (modification mineure)."
+    : `Nouveaux horaires enregistrés : ${n} bénévole${n > 1 ? "s doivent" : " doit"} reconfirmer.`;
+}
 
 type Pending =
   | { kind: "deleteTask"; task: Task }
@@ -39,11 +59,11 @@ const EventTasksPage = () => {
   const params = useParams();
   const eventId = Number(params.id);
   const { data: event, isLoading, isError } = useOneEvent(Number.isInteger(eventId) ? eventId : 0);
-  const { data: categories = [] } = useSkillCategories();
   const { data: presets = [] } = useTablePreset();
   const m = useTaskMutations();
   const [editor, setEditor] = useState<Editor>(null);
   const [pending, setPending] = useState<Pending>(null);
+  const [scheduleAction, setScheduleAction] = useState<ScheduleAction>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -80,6 +100,13 @@ const EventTasksPage = () => {
   const tz = event.timezone ?? DEFAULT_EVENT_TIMEZONE;
   const tasks = (event.task ?? []) as Task[];
   const readOnly = event.status === "end" || event.status === "cancelled";
+  const isDraft = event.status === "draft";
+  /**
+   * Créneau modifiable avec reconfirmation : événement publié ou en cours, créneau ni annulé ni
+   * terminé (l'API refuse aussi un créneau déjà commencé, avec un message explicite).
+   */
+  const canReschedule = (slot: TaskSlot) =>
+    !readOnly && !isDraft && slot.status !== "cancelled" && slot.availability !== "past";
   const defaultDate = event.start ? isoToZonedInput(event.start, tz).slice(0, 10) : new Date().toISOString().slice(0, 10);
   const totalCapacity = tasks.reduce((sum, t) => sum + t.number_of_volunteer, 0);
   const totalAssigned = tasks.reduce((sum, t) => sum + t._count.task_assign, 0);
@@ -104,9 +131,20 @@ const EventTasksPage = () => {
               <span>Heure locale : {tz}</span>
             </div>
             {!readOnly && (
-              <Button icon={<ListPlus className="w-4 h-4" />} onClick={() => setEditor({ kind: "task" })}>
-                Ajouter une tâche
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {event.status === "published" && event.start && event.end && (
+                  <Button
+                    variant="secondary"
+                    icon={<CalendarClock className="w-4 h-4" />}
+                    onClick={() => setScheduleAction({ kind: "event" })}
+                  >
+                    Reporter l'événement
+                  </Button>
+                )}
+                <Button icon={<ListPlus className="w-4 h-4" />} onClick={() => setEditor({ kind: "task" })}>
+                  Ajouter une tâche
+                </Button>
+              </div>
             )}
           </div>
 
@@ -114,6 +152,12 @@ const EventTasksPage = () => {
             <Alert tone="info">
               Cet événement est {event.status === "cancelled" ? "annulé" : "clôturé"} : ses tâches et créneaux sont en
               lecture seule.
+            </Alert>
+          )}
+          {(event.pendingReconfirmations ?? 0) > 0 && (
+            <Alert tone="warning">
+              {event.pendingReconfirmations} bénévole{(event.pendingReconfirmations ?? 0) > 1 ? "s n'ont" : " n'a"} pas
+              encore répondu à un changement d'horaire : voir « Reconfirmations » ci-dessous.
             </Alert>
           )}
           {notice && <Alert tone="success">{notice}</Alert>}
@@ -142,12 +186,18 @@ const EventTasksPage = () => {
                         <div className="min-w-0">
                           <h3 className="text-base font-semibold text-ink">{task.name}</h3>
                           <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>
-                          {task.skill_category.length > 0 && (
+                          {task.skills.length > 0 && (
                             <div className="flex flex-wrap gap-1.5 mt-2">
-                              {task.skill_category.map((c) => (
+                              {task.skills.map((c) => (
                                 <Badge key={c}>{c}</Badge>
                               ))}
                             </div>
+                          )}
+                          {task.skills.length === 0 && task.legacy_skill_categories.length > 0 && !readOnly && (
+                            <p className="text-xs text-ink-subtle mt-2">
+                              Anciennes catégories en archive ({task.legacy_skill_categories.join(", ")}) : choisissez les
+                              compétences du catalogue via « Modifier la tâche ».
+                            </p>
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-sm text-ink-muted">
@@ -172,6 +222,16 @@ const EventTasksPage = () => {
                                 >
                                   Modifier
                                 </Button>
+                                {canReschedule(slot) && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon={<CalendarClock className="w-3.5 h-3.5" />}
+                                    onClick={() => setScheduleAction({ kind: "slot", task, slot })}
+                                  >
+                                    Nouvel horaire
+                                  </Button>
+                                )}
                                 <Button
                                   size="sm"
                                   variant="ghost"
@@ -204,6 +264,16 @@ const EventTasksPage = () => {
                                   }
                                   onClick={() => setPending({ kind: "deleteSlot", slot })}
                                 />
+                                {canReschedule(slot) && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    icon={<Ban className="w-3.5 h-3.5" />}
+                                    aria-label="Annuler le créneau"
+                                    title="Annuler le créneau (bénévoles informés)"
+                                    onClick={() => setScheduleAction({ kind: "cancelSlot", task, slot })}
+                                  />
+                                )}
                               </div>
                             )}
                           </div>
@@ -247,6 +317,13 @@ const EventTasksPage = () => {
             })
           )}
 
+          {!isDraft && (
+            <>
+              <ReconfirmationPanel eventId={event.id} timezone={tz} />
+              <ScheduleHistoryPanel eventId={event.id} timezone={tz} />
+            </>
+          )}
+
           <div className="flex justify-end">
             <Link to={`/event/${event.id}`} className={buttonClasses({ variant: "secondary" })}>
               {event.status === "draft" ? "Prévisualiser l'événement" : "Voir la fiche publique"}
@@ -262,7 +339,6 @@ const EventTasksPage = () => {
           timezone={tz}
           defaultDate={defaultDate}
           presets={presets}
-          categories={categories.map((c) => c.name)}
           onClose={() => setEditor(null)}
           onSave={async (input, slots) => {
             if (editor.task) {
@@ -294,6 +370,38 @@ const EventTasksPage = () => {
               setNotice("Créneau ajouté.");
             }
           }}
+        />
+      )}
+
+      {scheduleAction?.kind === "slot" && (
+        <RescheduleSlotModal
+          slot={scheduleAction.slot}
+          taskName={scheduleAction.task.name}
+          timezone={tz}
+          onClose={() => setScheduleAction(null)}
+          onDone={(impact) => setNotice(impactNotice(impact, "reschedule"))}
+        />
+      )}
+      {scheduleAction?.kind === "cancelSlot" && (
+        <CancelSlotModal
+          slot={scheduleAction.slot}
+          taskName={scheduleAction.task.name}
+          timezone={tz}
+          onClose={() => setScheduleAction(null)}
+          onDone={(impact) => setNotice(impactNotice(impact, "cancel"))}
+        />
+      )}
+      {scheduleAction?.kind === "event" && event.start && event.end && (
+        <RescheduleEventModal
+          event={{ id: event.id, start: new Date(event.start).toISOString(), end: new Date(event.end).toISOString(), timezone: tz }}
+          onClose={() => setScheduleAction(null)}
+          onDone={(impact) =>
+            setNotice(
+              `Événement reporté : ${impact.slots.length} créneau${impact.slots.length > 1 ? "x déplacés" : " déplacé"}${
+                impact.affected.length > 0 ? `, ${impact.affected.length} bénévole(s) à reconfirmer` : ""
+              }.`,
+            )
+          }
         />
       )}
 

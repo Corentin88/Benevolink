@@ -23,6 +23,7 @@ import { SkillCategoryService } from 'src/skill_category/skill_category.service'
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { TaskService } from 'src/task/task.service';
 import { TaskController } from 'src/task/task.controller';
+import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SECRET = 'test-secret-visibility';
 const OWNER_ID = 1; // gère l'association 10
@@ -86,6 +87,7 @@ describe('Visibilité des brouillons (HTTP)', () => {
     event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
     task_assign: { count: jest.fn().mockResolvedValue(0) },
     user_apply_task: { count: jest.fn().mockResolvedValue(0) },
+    assignment_reconfirmation: { count: jest.fn().mockResolvedValue(0) },
   };
   const taskService = {
     findOne: jest.fn((id: number) => Promise.resolve(TASKS[id] ?? null)),
@@ -125,6 +127,13 @@ describe('Visibilité des brouillons (HTTP)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         EventService,
         ResourceAccessService,
+        {
+          provide: ScheduleNotificationService,
+          useValue: {
+            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
+            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         { provide: PrismaService, useValue: prisma },
         { provide: TaskService, useValue: taskService },
         { provide: ClubService, useValue: clubService },

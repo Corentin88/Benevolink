@@ -12,8 +12,12 @@ import { DomainService } from 'src/domain/domain.service';
 import { SkillCategoryService } from 'src/skill_category/skill_category.service';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import {
+  assignment_status,
   event_status,
   organization_status,
+  reconfirmation_status,
+  schedule_change_kind,
+  schedule_change_scope,
   task_slot_status,
   task_status,
   user_apply_task_state,
@@ -26,9 +30,15 @@ import {
 } from 'src/auth/access/resource-access.service';
 import {
   ACTIVE_APPLICATION_STATES,
+  ENGAGED_ASSIGNMENT_STATUSES,
+  SEAT_HOLDING,
   TASK_INCLUDE,
   presentTask,
 } from 'src/task/task-view';
+import {
+  CancelledEngagement,
+  ScheduleNotificationService,
+} from 'src/schedule/schedule-notification.service';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -132,6 +142,7 @@ export class EventService {
     private categoryService: SkillCategoryService,
     private geocodingService: GeocodingService,
     private resourceAccess: ResourceAccessService,
+    private scheduleNotifications: ScheduleNotificationService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -213,9 +224,11 @@ export class EventService {
 
   /**
    * Modification (BL-EVT-03). Brouillon : tout est modifiable. Publié : informations générales
-   * corrigeables ; changement de dates refusé si des bénévoles sont inscrits (la proposition
-   * de modification avec reconfirmation relève du jalon cycle de vie). En cours : dates figées.
-   * Terminé ou annulé : lecture seule. L'événement publié doit rester publiable.
+   * corrigeables ; les dates de l'événement peuvent changer tant que les créneaux restent
+   * valides (aucun créneau n'est déplacé : modification mineure, historisée). Déplacer des
+   * créneaux occupés passe par le report (`POST /event/:id/reschedule`, reconfirmations).
+   * En cours : dates figées. Terminé ou annulé : lecture seule. L'événement publié doit rester
+   * publiable.
    */
   async update(id: number, updateEventDto: UpdateEventDto, user: AuthUser) {
     const {
@@ -289,13 +302,6 @@ export class EventService {
             "Les dates d'un événement en cours ne peuvent plus être modifiées.",
             'EVENT_DATES_LOCKED',
           );
-        const participants = await this.countActiveParticipants(id);
-        if (participants > 0)
-          throw conflict(
-            'Des bénévoles sont déjà inscrits : un changement de dates nécessite leur reconfirmation individuelle.',
-            'RECONFIRMATION_REQUIRED',
-            { participants },
-          );
         if (start && start.getTime() <= Date.now())
           throw new BadRequestException(
             "Le début d'un événement publié doit rester dans le futur.",
@@ -350,6 +356,21 @@ export class EventService {
         },
       });
 
+      if (!isDraft && datesChanged)
+        await tx.schedule_change.create({
+          data: {
+            event_id: id,
+            scope: schedule_change_scope.event,
+            kind: schedule_change_kind.dates,
+            old_start: current.start,
+            old_end: current.end,
+            new_start: start,
+            new_end: end,
+            reason: 'Dates de l’événement modifiées (créneaux inchangés)',
+            user_id: user.userId,
+          },
+        });
+
       // Un événement publié ne doit jamais devenir incomplet (annulation de la transaction)
       if (!isDraft) {
         const after = await tx.event.findUniqueOrThrow({
@@ -403,8 +424,10 @@ export class EventService {
   }
 
   /**
-   * Annulation (BL-EVT-04) : motif obligatoire, arrêt des candidatures, candidatures actives
-   * passées `cancelled`, tâches `canceled`. Inscriptions et historique conservés.
+   * Annulation (BL-EVT-04) : motif obligatoire, arrêt des candidatures, candidatures actives,
+   * affectations à venir et reconfirmations en attente passées `cancelled` (lignes et motif
+   * conservés), tâches `canceled`, bénévoles informés. Les missions déjà réalisées
+   * (completed / no_show) ne sont jamais modifiées.
    */
   async cancel(id: number, reason: string, user: AuthUser) {
     await this.resourceAccess.assertCanManageEvent(id, user);
@@ -446,6 +469,23 @@ export class EventService {
             },
             data: { status: task_slot_status.cancelled },
           });
+          const cancelledAt = new Date();
+          const engaged = await tx.task_assign.findMany({
+            where: {
+              task: { event_id: id },
+              status: { in: ENGAGED_ASSIGNMENT_STATUSES },
+              // Créneaux terminés : mission réalisée, validée au lot présence
+              OR: [{ slot_id: null }, { slot: { end: { gt: cancelledAt } } }],
+            },
+            select: { user_id: true, slot_id: true },
+          });
+          const pendingApplicants = await tx.user_apply_task.findMany({
+            where: {
+              task: { event_id: id },
+              state: { in: ACTIVE_APPLICATION_STATES },
+            },
+            select: { user_id: true, slot_id: true },
+          });
           const applications = await tx.user_apply_task.updateMany({
             where: {
               task: { event_id: id },
@@ -453,17 +493,52 @@ export class EventService {
             },
             data: { state: user_apply_task_state.cancelled },
           });
-          const assignedVolunteers = await tx.task_assign.count({
-            where: { task: { event_id: id } },
+          const assignments = await tx.task_assign.updateMany({
+            where: {
+              task: { event_id: id },
+              status: { in: ENGAGED_ASSIGNMENT_STATUSES },
+              // Créneaux terminés : mission réalisée, validée au lot présence
+              OR: [{ slot_id: null }, { slot: { end: { gt: cancelledAt } } }],
+            },
+            data: {
+              status: assignment_status.cancelled,
+              cancelled_at: cancelledAt,
+              cancel_reason: `Événement annulé : ${reason}`.slice(0, 255),
+            },
           });
+          const reconfirmations = await tx.assignment_reconfirmation.updateMany(
+            {
+              where: {
+                slot: { task: { event_id: id } },
+                status: reconfirmation_status.pending,
+              },
+              data: { status: reconfirmation_status.cancelled },
+            },
+          );
+          const toNotify = new Map<string, CancelledEngagement>();
+          for (const e of [...engaged, ...pendingApplicants])
+            if (e.slot_id !== null)
+              toNotify.set(`${e.user_id}:${e.slot_id}`, {
+                userId: e.user_id,
+                slotId: e.slot_id,
+              });
           return {
             cancelledApplications: applications.count,
-            assignedVolunteers,
+            cancelledAssignments: assignments.count,
+            cancelledReconfirmations: reconfirmations.count,
+            toNotify: [...toNotify.values()],
           };
         },
       },
     );
-    return { ...(await this.findOne(id, user)), ...result };
+    if (result)
+      void this.scheduleNotifications.engagementsCancelled(
+        result.toNotify,
+        reason,
+        'event',
+      );
+    const { toNotify: _notified, ...counts } = result ?? { toNotify: [] };
+    return { ...(await this.findOne(id, user)), ...counts };
   }
 
   /** Clôture manuelle (BL-EVT-05) : uniquement après l'heure de fin prévue, une seule fois. */
@@ -615,7 +690,11 @@ export class EventService {
   async findEventVolunteer(user: AuthUser) {
     const events = await this.prismaService.event.findMany({
       where: {
-        task: { some: { task_assign: { some: { user_id: user.userId } } } },
+        task: {
+          some: {
+            task_assign: { some: { user_id: user.userId, ...SEAT_HOLDING } },
+          },
+        },
         start: { gte: new Date() },
         status: { in: [...LISTED_EVENT_STATUSES, event_status.cancelled] },
       },
@@ -795,6 +874,13 @@ export class EventService {
               ? collectPublishIssues(event, new Date())
               : [],
           activeParticipants: await this.countActiveParticipants(id),
+          pendingReconfirmations:
+            await this.prismaService.assignment_reconfirmation.count({
+              where: {
+                slot: { task: { event_id: id } },
+                status: reconfirmation_status.pending,
+              },
+            }),
         }
       : {};
 
@@ -883,11 +969,14 @@ export class EventService {
     });
   }
 
-  /** Bénévoles inscrits (affectations) et candidatures actives sur l'événement. */
+  /** Bénévoles affectés (places occupées) et candidatures actives sur l'événement. */
   private async countActiveParticipants(eventId: number) {
     const [assigned, applications] = await Promise.all([
       this.prismaService.task_assign.count({
-        where: { task: { event_id: eventId } },
+        where: {
+          task: { event_id: eventId },
+          status: { in: ENGAGED_ASSIGNMENT_STATUSES },
+        },
       }),
       this.prismaService.user_apply_task.count({
         where: {

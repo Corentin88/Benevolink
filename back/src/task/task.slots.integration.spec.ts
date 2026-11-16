@@ -26,6 +26,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
+import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3b.${SUFFIX}@test.fr`;
@@ -65,6 +66,12 @@ describe('Tâches et créneaux (intégration)', () => {
     });
     const eventIds = evts.map((e) => e.id);
     const taskWhere = { task: { event_id: { in: eventIds } } };
+    await prisma.assignment_reconfirmation.deleteMany({
+      where: { slot: taskWhere },
+    });
+    await prisma.schedule_change.deleteMany({
+      where: { event_id: { in: eventIds } },
+    });
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_skill_category.deleteMany({ where: taskWhere });
@@ -118,7 +125,7 @@ describe('Tâches et créneaux (intégration)', () => {
     name: 'Bar',
     description: 'Tenue du bar',
     type: task_type.during,
-    skill_category: ['Restauration'],
+    skills: ['Service en salle'],
     slots: [
       { start: at(10, 10), end: at(10, 14), capacity: 3 },
       // Traverse minuit : 22 h → 2 h
@@ -145,6 +152,13 @@ describe('Tâches et créneaux (intégration)', () => {
         TaskService,
         EventService,
         ResourceAccessService,
+        {
+          provide: ScheduleNotificationService,
+          useValue: {
+            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
+            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -169,6 +183,11 @@ describe('Tâches et créneaux (intégration)', () => {
         create: { name },
       });
     }
+    await prisma.skill.upsert({
+      where: { name: 'Service en salle' },
+      update: { status: 'approved' },
+      create: { name: 'Service en salle', status: 'approved' },
+    });
     await prisma.domain.upsert({
       where: { name: 'Autre' },
       update: {},
@@ -230,7 +249,7 @@ describe('Tâches et créneaux (intégration)', () => {
       expect(task.number_of_volunteer).toBe(9);
       expect(task.start.getTime()).toBe(at(10, 10).getTime());
       expect(task.end.getTime()).toBe(at(11, 14).getTime());
-      expect(task.skill_category).toEqual(['Restauration']);
+      expect(task.skills).toEqual(['Service en salle']);
       expect(task.slots.map((s) => s.remaining)).toEqual([3, 2, 4]);
       expect(task.slots.every((s) => s.availability === 'open')).toBe(true);
     });
@@ -475,11 +494,11 @@ describe('Tâches et créneaux (intégration)', () => {
       });
       const updated = await tasks.updateTask(
         taskId,
-        { name: 'Bar principal', skill_category: [], version: t.version },
+        { name: 'Bar principal', skills: [], version: t.version },
         users.manager,
       );
       expect(updated.name).toBe('Bar principal');
-      expect(updated.skill_category).toEqual([]);
+      expect(updated.skills).toEqual([]);
       expect(
         await prisma.task_slot.findMany({ where: { task_id: taskId } }),
       ).toEqual(slotsBefore);
