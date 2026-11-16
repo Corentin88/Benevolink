@@ -133,6 +133,14 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       data: { city: 'Nancy', postal_code: '54000', country: 'France' },
     });
     addressId = address.id;
+
+    // Domaine par défaut de ClubService (create/update sans domaine) : donnée de référence
+    // absente d'une base neuve (CI éphémère), comme dans club.integration.spec.ts
+    await prisma.domain.upsert({
+      where: { name: 'Autre' },
+      update: {},
+      create: { name: 'Autre' },
+    });
   });
 
   afterAll(async () => {
