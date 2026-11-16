@@ -49,9 +49,7 @@ describe('Administration des utilisateurs (HTTP)', () => {
   };
   const accountSecurity = {
     issueEmailVerification: jest.fn().mockResolvedValue(undefined),
-    invalidateEmailVerificationTokens: jest
-      .fn()
-      .mockResolvedValue({ count: 0 }),
+    invalidateMailTokens: jest.fn().mockResolvedValue({ count: 0 }),
   };
   const authService = {
     hash: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
@@ -250,10 +248,11 @@ describe('Administration des utilisateurs (HTTP)', () => {
           data: { mail: 'nouveau@example.org', email_verified_at: null },
           omit: SAFE_USER_OMIT,
         });
-        // Anciens liens caducs, puis e-mail de vérification à la nouvelle adresse
-        expect(
-          accountSecurity.invalidateEmailVerificationTokens,
-        ).toHaveBeenCalledWith(prisma, TARGET_ID);
+        // Liens envoyés à l'ancienne adresse caducs, puis vérification de la nouvelle
+        expect(accountSecurity.invalidateMailTokens).toHaveBeenCalledWith(
+          prisma,
+          TARGET_ID,
+        );
         expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(
           TARGET_ID,
         );
@@ -331,8 +330,33 @@ describe('Administration des utilisateurs (HTTP)', () => {
         'hashed(motdepasse)',
       );
       // Compte créé non vérifié : e-mail de vérification envoyé
+      expect(prisma.user.create.mock.calls[0][0].data).not.toHaveProperty(
+        'email_verified_at',
+      );
       expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(50);
     });
+
+    it.each([
+      ['email_verified_at', new Date().toISOString()],
+      ['emailVerified', true],
+    ])(
+      'POST /user : un admin ne peut pas créer un compte déjà vérifié (%s → 400)',
+      async (field, value) => {
+        await request(app.getHttpServer())
+          .post('/user')
+          .set(admin())
+          .send({
+            mail: 'nouveau@example.org',
+            password: 'motdepasse',
+            role: 'volunteer',
+            profil: { first_name: 'A', last_name: 'B' },
+            [field]: value,
+          })
+          .expect(400);
+        expect(prisma.user.create).not.toHaveBeenCalled();
+        expect(accountSecurity.issueEmailVerification).not.toHaveBeenCalled();
+      },
+    );
 
     it('GET /user ne sélectionne ni mot de passe ni refresh token', async () => {
       await request(app.getHttpServer()).get('/user').set(admin()).expect(200);

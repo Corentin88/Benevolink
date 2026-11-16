@@ -9,6 +9,7 @@ import { useVerifyEmail } from "../../services/hooks/use-auth.service";
 import { getApiErrorStatus } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { getSpaceShortcut, getUserSpaces } from "../../config/navigation";
+import { consumeUrlToken } from "../../services/utils/url-token";
 
 /**
  * Confirmation de l'adresse e-mail via le lien reçu : /verifier-email?token=…
@@ -22,11 +23,12 @@ const VerifyEmailPage = () => {
   const verify = useVerifyEmail();
   const { mutate: verifyToken } = verify;
 
-  // Jeton conservé en mémoire uniquement (lu au premier rendu, avant nettoyage de l'URL)
-  const [token] = useState(() => new URLSearchParams(window.location.search).get("token"));
+  // Jeton conservé en mémoire uniquement ; l'URL est nettoyée dès le premier rendu
+  const [token] = useState(consumeUrlToken);
   // Garde-fou StrictMode : l'effet est rejoué en développement, l'appel ne doit partir qu'une fois
   const requested = useRef(false);
 
+  // Resynchronise l'état interne du routeur avec l'URL déjà nettoyée
   useEffect(() => {
     if (location.search) navigate({ pathname: location.pathname, search: "" }, { replace: true });
   }, [location.pathname, location.search, navigate]);
@@ -49,6 +51,8 @@ const VerifyEmailPage = () => {
 
   return (
     <div className="px-4 py-12 sm:py-16">
+      {/* Aucune URL de cette page n'est transmise comme référent (React 19 place la balise dans <head>) */}
+      <meta name="referrer" content="no-referrer" />
       <Card elevated className="max-w-md mx-auto text-center">
         {isPending ? (
           <LoadingState label="Vérification de votre adresse e-mail…" className="py-10" />

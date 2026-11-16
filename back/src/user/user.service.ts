@@ -32,8 +32,9 @@ export class UserService {
   }
 
   /**
-   * Création de compte (inscription publique ou back-office). Le compte n'est pas vérifié :
-   * un e-mail de vérification est envoyé sans bloquer la réponse.
+   * Création de compte (inscription publique ou back-office). Le compte n'est jamais créé
+   * vérifié, y compris par un admin (le DTO n'expose pas `email_verified_at`) : un e-mail de
+   * vérification est envoyé sans bloquer la réponse.
    */
   async create(body: CreateUserDto): Promise<SafeUser> {
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
@@ -123,8 +124,8 @@ export class UserService {
   /**
    * Modification de l'e-mail et/ou du mot de passe par un admin.
    * Un nouveau mot de passe révoque toutes les sessions ouvertes du compte.
-   * Une nouvelle adresse n'est plus vérifiée : les anciens liens de vérification deviennent
-   * caducs et un e-mail de vérification est envoyé à la nouvelle adresse.
+   * Une nouvelle adresse n'est plus vérifiée : les liens envoyés à l'ancienne (vérification,
+   * réinitialisation) deviennent caducs et un e-mail de vérification part à la nouvelle.
    */
   async updateCredentials(
     id: number,
@@ -164,7 +165,7 @@ export class UserService {
         data,
         omit: SAFE_USER_OMIT,
       });
-      await this.accountSecurity.invalidateEmailVerificationTokens(tx, id);
+      await this.accountSecurity.invalidateMailTokens(tx, id);
       return result;
     });
     void this.accountSecurity.issueEmailVerification(id);

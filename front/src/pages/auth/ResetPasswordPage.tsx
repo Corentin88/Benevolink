@@ -9,6 +9,7 @@ import { buttonClasses } from "../../components/ui/button.styles";
 import { useResetPassword } from "../../services/hooks/use-auth.service";
 import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
 import { authFieldClasses } from "./authField.styles";
+import { consumeUrlToken } from "../../services/utils/url-token";
 
 interface ResetPasswordForm {
   password: string;
@@ -30,11 +31,13 @@ const ResetPasswordPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const reset = useResetPassword();
-  const [token] = useState(() => new URLSearchParams(window.location.search).get("token"));
+  // Jeton conservé en mémoire uniquement ; l'URL est nettoyée dès le premier rendu
+  const [token] = useState(consumeUrlToken);
   const [showPassword, setShowPassword] = useState(false);
   const [invalidLink, setInvalidLink] = useState(false);
   const [error, setError] = useState("");
 
+  // Resynchronise l'état interne du routeur avec l'URL déjà nettoyée
   useEffect(() => {
     if (location.search) navigate({ pathname: location.pathname, search: "" }, { replace: true });
   }, [location.pathname, location.search, navigate]);
@@ -187,6 +190,8 @@ const ResetPasswordPage = () => {
 
   return (
     <div className="px-4 py-12 sm:py-16">
+      {/* Aucune URL de cette page n'est transmise comme référent (React 19 place la balise dans <head>) */}
+      <meta name="referrer" content="no-referrer" />
       <Card elevated className="max-w-md mx-auto">
         {content}
       </Card>

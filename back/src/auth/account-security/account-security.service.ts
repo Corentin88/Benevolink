@@ -298,6 +298,10 @@ export class AccountSecurityService {
   /**
    * Nouveau mot de passe : jeton consommé, mot de passe haché (argon2), toutes les sessions
    * révoquées (refreshToken = null) et autres jetons de réinitialisation invalidés.
+   * Le lien ayant été reçu à l'adresse du compte, celle-ci est aussi considérée vérifiée
+   * (date de vérification existante conservée ; liens de vérification en attente caducs).
+   * Les jetons de réinitialisation sont invalidés à chaque changement d'adresse : un lien
+   * envoyé à une ancienne adresse ne peut donc jamais valider la nouvelle.
    */
   async resetPassword(
     rawToken: string,
@@ -329,7 +333,16 @@ export class AccountSecurityService {
         data: { password: hashed, refreshToken: null },
         select: { id: true },
       });
+      await tx.user.updateMany({
+        where: { id: userId, email_verified_at: null },
+        data: { email_verified_at: new Date() },
+      });
       await this.invalidateTokens(tx, userId, user_token_type.password_reset);
+      await this.invalidateTokens(
+        tx,
+        userId,
+        user_token_type.email_verification,
+      );
       return true;
     });
     if (!reset) throw new BadRequestException(INVALID_LINK_MESSAGE);
@@ -338,15 +351,14 @@ export class AccountSecurityService {
 
   // ───────────────────────────── Changement d'adresse ─────────────────────────────
 
-  /** À appeler dans la transaction qui change l'adresse : les anciens liens deviennent caducs. */
-  invalidateEmailVerificationTokens(
-    tx: Prisma.TransactionClient,
-    userId: number,
-  ) {
-    return this.invalidateTokens(
-      tx,
-      userId,
-      user_token_type.email_verification,
-    );
+  /**
+   * À appeler dans la transaction qui change l'adresse : tous les liens envoyés à l'ancienne
+   * adresse (vérification et réinitialisation) deviennent caducs.
+   */
+  invalidateMailTokens(tx: Prisma.TransactionClient, userId: number) {
+    return tx.user_token.updateMany({
+      where: { user_id: userId, used_at: null },
+      data: { used_at: new Date() },
+    });
   }
 }

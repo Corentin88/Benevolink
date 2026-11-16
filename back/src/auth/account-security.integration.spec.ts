@@ -237,14 +237,14 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         const { body } = await errorBody(security.verifyEmail(token));
         expect(body.message).toBe('Lien invalide ou expiré.');
       }
-      // Le jeton de réinitialisation n'a pas été consommé par la tentative
+      // Les tentatives n'ont rien vérifié ni consommé
+      const unchanged = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      expect(unchanged.email_verified_at).toBeNull();
       await expect(
         security.resetPassword(reset, 'nouveau-mdp'),
       ).resolves.toEqual({ reset: true });
-      const after = await prisma.user.findUniqueOrThrow({
-        where: { id: u.userId },
-      });
-      expect(after.email_verified_at).toBeNull();
     });
 
     it('compte déjà vérifié avec un jeton valide → 200 idempotent', async () => {
@@ -387,6 +387,97 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         security.resetPassword(token, 'second-mdp'),
       ]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    });
+
+    it('reset réussi : adresse non vérifiée validée, liens de vérification caducs', async () => {
+      const u = await createUser('reset-verifie', false);
+      const verification = await insertToken(
+        u.userId,
+        user_token_type.email_verification,
+      );
+      const token = await insertToken(u.userId, user_token_type.password_reset);
+      await expect(
+        security.resetPassword(token, 'nouveau-mdp'),
+      ).resolves.toEqual({ reset: true });
+
+      const after = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      expect(after.email_verified_at).toBeInstanceOf(Date);
+      await expect(
+        sessions.isActive({ userId: u.userId, role: u.role }),
+      ).resolves.toBeNull(); // sessions révoquées
+      await expect(security.verifyEmail(verification)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(
+        await prisma.user_token.count({
+          where: { user_id: u.userId, used_at: null },
+        }),
+      ).toBe(0);
+    });
+
+    it('reset réussi sur un compte déjà vérifié : date de vérification conservée', async () => {
+      const u = await createUser('reset-deja-verifie', true);
+      const before = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      const token = await insertToken(u.userId, user_token_type.password_reset);
+      await security.resetPassword(token, 'nouveau-mdp');
+      const after = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      expect(after.email_verified_at).toEqual(before.email_verified_at);
+    });
+
+    it('reset refusé (jeton invalide) : adresse toujours non vérifiée', async () => {
+      const u = await createUser('reset-refuse', false);
+      const expired = await insertToken(
+        u.userId,
+        user_token_type.password_reset,
+        { expiresInMs: -1000 },
+      );
+      await expect(
+        security.resetPassword(expired, 'nouveau-mdp'),
+      ).rejects.toThrow(BadRequestException);
+      const after = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      expect(after.email_verified_at).toBeNull();
+    });
+
+    it('changement d’adresse : un lien de réinitialisation envoyé à l’ancienne ne valide pas la nouvelle', async () => {
+      const u = await createUser('reset-ancienne-adresse', true);
+      const reset = await insertToken(u.userId, user_token_type.password_reset);
+      const verification = await insertToken(
+        u.userId,
+        user_token_type.email_verification,
+      );
+      // Même séquence que UserService.updateCredentials
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: u.userId },
+          data: {
+            mail: mailOf('reset-nouvelle-adresse'),
+            email_verified_at: null,
+          },
+        });
+        await security.invalidateMailTokens(tx, u.userId);
+      });
+
+      await expect(
+        security.resetPassword(reset, 'nouveau-mdp'),
+      ).rejects.toThrow(BadRequestException);
+      await expect(security.verifyEmail(verification)).rejects.toThrow(
+        BadRequestException,
+      );
+      const after = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
+      expect(after.email_verified_at).toBeNull();
+      await expect(argon2.verify(after.password, 'ancien-mdp')).resolves.toBe(
+        true,
+      );
     });
 
     it('adresse inconnue : aucun jeton, aucun e-mail, aucune erreur', async () => {
