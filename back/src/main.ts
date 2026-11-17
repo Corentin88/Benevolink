@@ -1,11 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { corsOrigins } from './utils/cors-origins';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableCors({
-    origin: process.env.FRONTEND_URL,
+    // FRONTEND_URL et, en local, son alias localhost / 127.0.0.1 (une session par hôte)
+    origin: corsOrigins(process.env.FRONTEND_URL),
     credentials: true,
   });
   app.useGlobalPipes(

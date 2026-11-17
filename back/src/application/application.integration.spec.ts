@@ -365,6 +365,32 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     });
   });
 
+  describe('compteurs « Mes événements » (4e)', () => {
+    it('à décider, liste d’attente et propositions distingués ; réservés à l’équipe', async () => {
+      const { eventId, barId, A, B } = await setup();
+      await apps.apply(A, {}, users.v3);
+      const holder = await assignDirect(barId, B, users.owner);
+      await apps.apply(B, { waitlist: true }, users.v1);
+      await apps.apply(B, { waitlist: true }, users.v2);
+      await prisma.task_assign.update({
+        where: { id: holder.id },
+        data: { status: assignment_status.cancelled, active_slot_id: null },
+      });
+      await apps.offerSeat(B, {}, users.owner);
+      const managed = await events.findManaged(users.owner, {});
+      expect(
+        managed.events.find((e) => e.id === eventId)?.applicationCounts,
+      ).toEqual({
+        toDecide: 1,
+        waitlisted: 1,
+        offered: 1,
+        withdrawalsToReview: 0,
+      });
+      const outsider = await events.findManaged(users.v1, {});
+      expect(outsider.events.some((e) => e.id === eventId)).toBe(false);
+    });
+  });
+
   describe('liste d’attente', () => {
     it('créneau complet : refus sans demande, sinon liste d’attente ordonnée', async () => {
       const { barId, B } = await setup();

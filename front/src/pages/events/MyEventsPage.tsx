@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { CalendarDays, CalendarPlus, MapPin, Pencil, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, ClipboardCheck, MapPin, Pencil, Users } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
+import Badge from "../../components/ui/Badge";
 import Card from "../../components/ui/Card";
 import FilterChips from "../../components/ui/FilterChips";
 import UiEmptyState from "../../components/ui/EmptyState";
@@ -30,6 +31,8 @@ const fieldClasses =
 const EventRow = ({ event }: { event: ManagedEvent }) => {
   const editable = ["draft", "published", "in_progress"].includes(event.status);
   const cover = event.media_association[0]?.url;
+  const c = event.applicationCounts;
+  const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
   return (
     <Card as="article" flush className="flex flex-col sm:flex-row">
       <div className="sm:w-44 h-32 sm:h-auto bg-brand-50 shrink-0">
@@ -64,10 +67,33 @@ const EventRow = ({ event }: { event: ManagedEvent }) => {
             {(event.task?.length ?? 0) > 1 ? "s" : ""}
           </span>
         </div>
+        {c && c.toDecide + c.waitlisted + c.offered + c.withdrawalsToReview > 0 && (
+          <div className="flex flex-wrap gap-1.5" aria-label="À traiter">
+            {c.toDecide > 0 && (
+              <Badge tone="warning" dot>
+                {plural(c.toDecide, "candidature à décider", "candidatures à décider")}
+              </Badge>
+            )}
+            {c.offered > 0 && <Badge tone="info">{plural(c.offered, "place proposée", "places proposées")}</Badge>}
+            {c.waitlisted > 0 && <Badge tone="neutral">{c.waitlisted} en liste d'attente</Badge>}
+            {c.withdrawalsToReview > 0 && (
+              <Badge tone="violet">{plural(c.withdrawalsToReview, "désistement à examiner", "désistements à examiner")}</Badge>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 mt-2">
           <Link to={`/event/${event.id}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
             {event.status === "draft" ? "Prévisualiser" : "Voir la fiche"}
           </Link>
+          {event.status !== "draft" && (
+            <Link
+              to={`/event/${event.id}/candidatures`}
+              className={buttonClasses({ variant: c?.toDecide ? "primary" : "secondary", size: "sm" })}
+            >
+              <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              Gérer les candidatures
+            </Link>
+          )}
           {editable && (
             <Link to={`/event/${event.id}/edit`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />

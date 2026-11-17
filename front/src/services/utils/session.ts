@@ -1,6 +1,7 @@
 import axios from "axios";
 import type { AuthResponse } from "../../interfaces/User";
 import { useAuthStore } from "../../store/auth.store";
+import { API_URL } from "./api-url";
 
 /**
  * Renouvellement de session « single-flight » : un seul appel à /auth/refresh-token à la fois
@@ -15,7 +16,7 @@ let inflight: Promise<AuthResponse> | null = null;
 export function refreshSession(): Promise<AuthResponse> {
   if (!inflight) {
     inflight = axios
-      .get<AuthResponse>(`${import.meta.env.VITE_API_URL}/auth/refresh-token`, { withCredentials: true })
+      .get<AuthResponse>(`${API_URL}/auth/refresh-token`, { withCredentials: true })
       .then(({ data }) => {
         useAuthStore.getState().setSession(data.user, data.accessToken);
         return data;

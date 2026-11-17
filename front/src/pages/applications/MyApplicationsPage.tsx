@@ -27,12 +27,10 @@ import { useMyAttendance } from "../../services/hooks/use-attendance.service";
 import MissionAttendance from "../../components/attendance/MissionAttendance";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
+import { awaitsAttendance, canWithdraw, classifyMyApplications, isOpenApplication } from "../../utils/my-applications";
 
 type Tab = "current" | "history";
 type Feedback = { key: string; tone: "success" | "error"; text: string } | null;
-
-const ENGAGED = ["active", "change_pending", "cancellation_requested"];
-const OPEN_APPLICATIONS = ["in_progress", "waitlisted"];
 
 const SlotLine = ({ slot }: { slot: MissionSlot }) => (
   <div className="min-w-0">
@@ -76,11 +74,7 @@ const MyApplicationsPage = () => {
 
   const applications = data?.applications ?? [];
   const assignments = data?.assignments ?? [];
-  const offers = applications.filter((a) => a.state === "waitlisted" && a.offer?.status === "pending");
-  const openApps = applications.filter((a) => OPEN_APPLICATIONS.includes(a.state) && !offers.includes(a));
-  const missions = assignments.filter((a) => ENGAGED.includes(a.status));
-  const pastApps = applications.filter((a) => !OPEN_APPLICATIONS.includes(a.state));
-  const pastMissions = assignments.filter((a) => !ENGAGED.includes(a.status));
+  const { offers, openApps, missions, history } = classifyMyApplications(applications, assignments, now);
   const currentCount = offers.length + openApps.length + missions.length;
 
   return (
@@ -110,7 +104,7 @@ const MyApplicationsPage = () => {
                 label="Afficher"
                 options={[
                   { value: "current", label: "En cours", count: currentCount },
-                  { value: "history", label: "Historique", count: pastApps.length + pastMissions.length },
+                  { value: "history", label: "Historique", count: history.length },
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -172,39 +166,6 @@ const MyApplicationsPage = () => {
                     </section>
                   )}
 
-                  {missions.length > 0 && (
-                    <section aria-labelledby="missions-title" className="flex flex-col gap-3">
-                      <h2 id="missions-title" className="text-lg font-semibold text-ink">Missions confirmées</h2>
-                      {missions.map((m) => (
-                        <Card as="article" key={`m${m.id}`} className="flex flex-col gap-2">
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <SlotLine slot={m.slot} />
-                            <Badge tone={ASSIGNMENT_STATUS_META[m.status].tone} dot>
-                              {ASSIGNMENT_STATUS_META[m.status].label}
-                            </Badge>
-                          </div>
-                          {new Date(m.slot.end).getTime() <= now && (
-                            <p className="text-xs text-ink-subtle">
-                              Mission terminée : l'équipe organisatrice doit encore confirmer votre participation.
-                            </p>
-                          )}
-                          {m.pendingReconfirmationId && (
-                            <Alert tone="warning">
-                              L'horaire a changé : <Link to="/mes-reconfirmations" className="font-medium underline">confirmez ou refusez le nouvel horaire</Link>.
-                            </Alert>
-                          )}
-                          {feedbackFor(`m${m.id}`)}
-                          {/* Mission commencée : l'API refuse avec un message explicite */}
-                          <div>
-                            <Button size="sm" variant="danger-soft" icon={<LogOut className="w-4 h-4" />} onClick={() => setWithdrawMission(m)}>
-                              Me désister
-                            </Button>
-                          </div>
-                        </Card>
-                      ))}
-                    </section>
-                  )}
-
                   {openApps.length > 0 && (
                     <section aria-labelledby="apps-title" className="flex flex-col gap-3">
                       <h2 id="apps-title" className="text-lg font-semibold text-ink">Candidatures</h2>
@@ -233,47 +194,95 @@ const MyApplicationsPage = () => {
                       ))}
                     </section>
                   )}
+
+                  {missions.length > 0 && (
+                    <section aria-labelledby="missions-title" className="flex flex-col gap-3">
+                      <h2 id="missions-title" className="text-lg font-semibold text-ink">Missions confirmées</h2>
+                      {missions.map((m) => (
+                        <Card as="article" key={`m${m.id}`} className="flex flex-col gap-2">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <SlotLine slot={m.slot} />
+                            <Badge tone={ASSIGNMENT_STATUS_META[m.status].tone} dot>
+                              {ASSIGNMENT_STATUS_META[m.status].label}
+                            </Badge>
+                          </div>
+                          {new Date(m.slot.start).getTime() <= now && (
+                            <p className="text-xs text-ink-subtle">
+                              Mission en cours : pour tout empêchement, contactez l'équipe organisatrice.
+                            </p>
+                          )}
+                          {m.pendingReconfirmationId && (
+                            <Alert tone="warning">
+                              L'horaire a changé : <Link to="/mes-reconfirmations" className="font-medium underline">confirmez ou refusez le nouvel horaire</Link>.
+                            </Alert>
+                          )}
+                          {feedbackFor(`m${m.id}`)}
+                          {/* Jamais après le début (l'API refuse aussi) */}
+                          {canWithdraw(m, now) && (
+                            <div>
+                              <Button size="sm" variant="danger-soft" icon={<LogOut className="w-4 h-4" />} onClick={() => setWithdrawMission(m)}>
+                                Me désister
+                              </Button>
+                            </div>
+                          )}
+                        </Card>
+                      ))}
+                    </section>
+                  )}
                 </>
               )}
 
               {tab === "history" && (
                 <ul className="flex flex-col gap-3">
-                  {pastMissions.map((m) => (
-                    <Card as="li" key={`hm${m.id}`} className="flex flex-col gap-1.5">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <SlotLine slot={m.slot} />
-                        <Badge tone={ASSIGNMENT_STATUS_META[m.status].tone}>Mission · {ASSIGNMENT_STATUS_META[m.status].label}</Badge>
-                      </div>
-                      {m.cancel_reason && <p className="text-sm text-ink-muted">{m.cancel_reason}</p>}
-                      <MissionAttendance
-                        mission={m}
-                        result={attendance.data?.find((r) => r.assignmentId === m.id)}
-                      />
-                      {m.withdrawal && (
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
-                          <Badge tone={WITHDRAWAL_STATUS_META[m.withdrawal.status].tone}>
-                            {WITHDRAWAL_STATUS_META[m.withdrawal.status].label}
-                          </Badge>
-                          {m.withdrawal.late && <span>Désistement à {m.withdrawal.hours_before} h du début</span>}
-                          {m.withdrawal.attachment && (
-                            <span className="inline-flex items-center gap-1">
-                              <Paperclip className="w-3 h-3" aria-hidden="true" />
-                              {m.withdrawal.attachment.purged_at ? "Justificatif supprimé (conservation écoulée)" : m.withdrawal.attachment.file_name}
-                            </span>
+                  {history.map(({ kind, item }) => {
+                    if (kind === "mission") {
+                      const m = item;
+                      return (
+                        <Card as="li" key={`hm${m.id}`} className="flex flex-col gap-1.5">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <SlotLine slot={m.slot} />
+                            {awaitsAttendance(m, now, !!attendance.data?.some((r) => r.assignmentId === m.id)) ? (
+                              <Badge tone="warning">Mission · Participation à confirmer</Badge>
+                            ) : (
+                              <Badge tone={ASSIGNMENT_STATUS_META[m.status].tone}>Mission · {ASSIGNMENT_STATUS_META[m.status].label}</Badge>
+                            )}
+                          </div>
+                          {m.cancel_reason && <p className="text-sm text-ink-muted">{m.cancel_reason}</p>}
+                          <MissionAttendance
+                            mission={m}
+                            result={attendance.data?.find((r) => r.assignmentId === m.id)}
+                          />
+                          {m.withdrawal && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
+                              <Badge tone={WITHDRAWAL_STATUS_META[m.withdrawal.status].tone}>
+                                {WITHDRAWAL_STATUS_META[m.withdrawal.status].label}
+                              </Badge>
+                              {m.withdrawal.late && <span>Désistement à {m.withdrawal.hours_before} h du début</span>}
+                              {m.withdrawal.attachment && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Paperclip className="w-3 h-3" aria-hidden="true" />
+                                  {m.withdrawal.attachment.purged_at ? "Justificatif supprimé (conservation écoulée)" : m.withdrawal.attachment.file_name}
+                                </span>
+                              )}
+                              {m.withdrawal.review_note && <span>· « {m.withdrawal.review_note} »</span>}
+                            </div>
                           )}
-                          {m.withdrawal.review_note && <span>· « {m.withdrawal.review_note} »</span>}
-                        </div>
-                      )}
-                    </Card>
-                  ))}
-                  {pastApps.map((a) => (
-                    <Card as="li" key={`ha${a.id}`} className="flex flex-wrap items-start justify-between gap-2">
-                      <SlotLine slot={a.slot} />
-                      <Badge tone={APPLICATION_STATE_META[a.state].tone}>Candidature · {APPLICATION_STATE_META[a.state].label}</Badge>
-                      {a.decision_note && <p className="text-sm text-ink-muted">Motif de l'organisateur : « {a.decision_note} »</p>}
-                    </Card>
-                  ))}
-                  {pastApps.length + pastMissions.length === 0 && <p className="text-sm text-ink-muted">Aucun historique.</p>}
+                        </Card>
+                      );
+                    }
+                    const a = item;
+                    return (
+                      <Card as="li" key={`ha${a.id}`} className="flex flex-wrap items-start justify-between gap-2">
+                        <SlotLine slot={a.slot} />
+                        <Badge tone={APPLICATION_STATE_META[a.state].tone}>Candidature · {APPLICATION_STATE_META[a.state].label}</Badge>
+                        {a.decision_note && <p className="text-sm text-ink-muted">Motif de l'organisateur : « {a.decision_note} »</p>}
+                        {isOpenApplication(a) && (
+                          <p className="w-full text-sm text-ink-muted">Créneau terminé ou annulé avant une décision : candidature sans suite.</p>
+                        )}
+                      </Card>
+                    );
+                  })}
+                  {history.length === 0 && <p className="text-sm text-ink-muted">Aucun historique.</p>}
                 </ul>
               )}
             </>

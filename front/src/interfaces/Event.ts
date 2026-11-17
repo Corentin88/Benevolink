@@ -47,8 +47,21 @@ export interface IEvent{
     status_history ?: EventStatusHistoryEntry[];
 }
 
+/** Compteurs « à traiter » d'un événement géré (créneaux encore éligibles) — lot 4e */
+export interface ApplicationCounts {
+    /** Candidatures en attente de décision */
+    toDecide: number;
+    /** Liste d'attente sans proposition en cours */
+    waitlisted: number;
+    /** Propositions de place envoyées, sans réponse */
+    offered: number;
+    /** Désistements tardifs à examiner */
+    withdrawalsToReview: number;
+}
+
 export type ManagedEvent = IEvent & {
     organization: { id: number; name: string; status: string } | null;
+    applicationCounts: ApplicationCounts;
 };
 
 export interface ManagedEventsResponse {
