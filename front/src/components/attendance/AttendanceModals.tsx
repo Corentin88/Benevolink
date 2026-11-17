@@ -56,6 +56,15 @@ export const RecordAttendanceModal = ({
   const [outcome, setOutcome] = useState<AttendanceOutcome>(initialOutcome);
   const [absence, setAbsence] = useState<AbsenceStatus>(current?.absenceStatus ?? "pending");
   const [minutes, setMinutes] = useState(String(current?.minutesWorked ?? ""));
+  // Remplaçant de dernière minute parti avant la fin : décision explicite sur le bonus
+  const hasBonus = assignment.lateReplacement !== null;
+  const [bonus, setBonus] = useState<"" | "yes" | "no">(
+    current?.outcome === "partial" && assignment.lateReplacement === "confirmed"
+      ? "yes"
+      : current?.outcome === "partial" && assignment.lateReplacement === "dismissed"
+        ? "no"
+        : "",
+  );
   const [note, setNote] = useState(current?.note ?? "");
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -71,6 +80,10 @@ export const RecordAttendanceModal = ({
       setError(`Indiquez une durée entre 1 et ${total - 1} minutes.`);
       return;
     }
+    if (outcome === "partial" && hasBonus && !bonus) {
+      setError("Indiquez si le départ anticipé est justifié (bonus retenu) ou non (aucun bonus).");
+      return;
+    }
     if (isCorrection && !reason.trim()) {
       setError("Indiquez le motif de la correction.");
       return;
@@ -82,6 +95,7 @@ export const RecordAttendanceModal = ({
           outcome,
           absenceStatus: outcome === "absent" ? absence : undefined,
           minutesWorked: outcome === "partial" ? minutesWorked : undefined,
+          replacementBonus: outcome === "partial" && hasBonus ? bonus === "yes" : undefined,
           note: note.trim() || undefined,
           expectedRecordId: current?.id ?? null,
           correctionReason: isCorrection ? reason.trim() : undefined,
@@ -138,6 +152,19 @@ export const RecordAttendanceModal = ({
               onChange={(e) => setMinutes(e.target.value)}
             />
           </label>
+        )}
+        {outcome === "partial" && hasBonus && (
+          <fieldset className="flex flex-col gap-2 rounded-xl border border-line bg-surface-muted p-3">
+            <legend className="px-1 text-sm font-medium text-ink">Bonus de remplacement de dernière minute</legend>
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input type="radio" name="bonus" className="radio radio-sm mt-0.5" checked={bonus === "yes"} onChange={() => setBonus("yes")} />
+              <span>Départ justifié : bonus retenu</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input type="radio" name="bonus" className="radio radio-sm mt-0.5" checked={bonus === "no"} onChange={() => setBonus("no")} />
+              <span>Départ non justifié ou bonus refusé : aucun bonus</span>
+            </label>
+          </fieldset>
         )}
         {outcome === "absent" && (
           <label className="text-sm font-medium text-ink">

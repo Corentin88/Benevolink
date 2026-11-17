@@ -68,12 +68,15 @@ export function attendanceTimingError(
  * Événements de karma attendus pour un pointage (au plus un par nature et par affectation) :
  *  - participation : présence ou départ anticipé confirmés ;
  *  - no_show : absence (à examiner → en attente, injustifiée → retenue, justifiée → écartée) ;
- *  - late_replacement : bonus retenu seulement après participation effective, écarté sinon.
+ *  - late_replacement : participation complète → retenu ; départ anticipé → décision explicite
+ *    de l'équipe (`bonus` : true retenu, false écarté ; un départ non justifié n'y ouvre pas
+ *    droit) ; absence → écarté.
  * null : aucun événement à créer (un événement existant est alors écarté).
  */
 export function karmaPlan(
   outcome: Outcome,
   absence: AbsenceStatus | null,
+  bonus: boolean | null = null,
 ): {
   participation: KarmaStatus | null;
   no_show: KarmaStatus | null;
@@ -89,6 +92,9 @@ export function karmaPlan(
         : absence === 'justified'
           ? 'dismissed'
           : 'pending',
-    late_replacement: attended ? 'confirmed' : 'dismissed',
+    late_replacement:
+      outcome === 'present' || (outcome === 'partial' && bonus === true)
+        ? 'confirmed'
+        : 'dismissed',
   };
 }

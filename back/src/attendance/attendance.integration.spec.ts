@@ -455,6 +455,77 @@ describe('Suivi des participations (intégration)', () => {
     ]);
   });
 
+  it('bonus de remplacement : départ anticipé = décision explicite ; corrections sans doublon', async () => {
+    const { a1, done } = await setup();
+    await prisma.karma_event.create({
+      data: {
+        user_id: users.v1.userId,
+        kind: 'late_replacement',
+        slot_id: done.id,
+        assignment_id: a1.id,
+      },
+    });
+    const bonus = () =>
+      prisma.karma_event.findMany({
+        where: { assignment_id: a1.id, kind: 'late_replacement' },
+      });
+    await expect(
+      attendance
+        .record(
+          a1.id,
+          { outcome: 'partial', minutesWorked: 60, expectedRecordId: null },
+          users.owner,
+        )
+        .catch((e) => codeOf(e)),
+    ).resolves.toBe('BONUS_DECISION_REQUIRED');
+    const r1 = await attendance.record(
+      a1.id,
+      {
+        outcome: 'partial',
+        minutesWorked: 60,
+        replacementBonus: true,
+        expectedRecordId: null,
+      },
+      users.owner,
+    );
+    expect((await bonus()).map((k) => k.status)).toEqual(['confirmed']);
+    // Correction : départ non justifié → bonus écarté, même ligne
+    const r2 = await attendance.record(
+      a1.id,
+      {
+        outcome: 'partial',
+        minutesWorked: 60,
+        replacementBonus: false,
+        expectedRecordId: r1.id,
+        correctionReason: 'Départ non justifié',
+      },
+      users.owner,
+    );
+    let ks = await bonus();
+    expect(ks).toHaveLength(1);
+    expect(ks[0]).toMatchObject({ status: 'dismissed', attendance_id: r2.id });
+    // Correction : participation complète → bonus retenu
+    const r3 = await attendance.record(
+      a1.id,
+      {
+        outcome: 'present',
+        expectedRecordId: r2.id,
+        correctionReason: 'Erreur de saisie',
+      },
+      users.owner,
+    );
+    ks = await bonus();
+    expect(ks).toHaveLength(1);
+    expect(ks[0]).toMatchObject({ status: 'confirmed', attendance_id: r3.id });
+    const all = await prisma.karma_event.findMany({
+      where: { assignment_id: a1.id },
+    });
+    expect(all.map((k) => k.kind).sort()).toEqual([
+      'late_replacement',
+      'participation',
+    ]);
+  });
+
   it('affectation ou créneau annulé : aucun pointage', async () => {
     const { a1, a2, done } = await setup();
     await prisma.task_assign.update({

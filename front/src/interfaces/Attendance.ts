@@ -79,6 +79,8 @@ export interface RecordAttendanceInput {
     outcome: AttendanceOutcome;
     absenceStatus?: AbsenceStatus;
     minutesWorked?: number;
+    /** Départ anticipé d'un remplaçant tardif : bonus retenu (true) ou écarté (false) */
+    replacementBonus?: boolean;
     note?: string;
     expectedRecordId: number | null;
     correctionReason?: string;

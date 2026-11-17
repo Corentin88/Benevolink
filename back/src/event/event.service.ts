@@ -39,6 +39,7 @@ import {
   CancelledEngagement,
   ScheduleNotificationService,
 } from 'src/schedule/schedule-notification.service';
+import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -517,6 +518,12 @@ export class EventService {
               cancel_reason: `Événement annulé : ${reason}`.slice(0, 255),
             },
           });
+          await dismissCancelledReplacementBonuses(
+            tx,
+            { task: { event_id: id } },
+            cancelledAt,
+            `Événement annulé : ${reason}`,
+          );
           const reconfirmations = await tx.assignment_reconfirmation.updateMany(
             {
               where: {

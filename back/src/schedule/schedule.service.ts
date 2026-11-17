@@ -46,7 +46,10 @@ import {
   CancelledEngagement,
   ScheduleNotificationService,
 } from './schedule-notification.service';
-import { readCommitted } from './transaction';
+import {
+  dismissCancelledReplacementBonuses,
+  readCommitted,
+} from './transaction';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -521,6 +524,12 @@ export class ScheduleService {
             cancel_reason: cancelReason,
           },
         });
+        await dismissCancelledReplacementBonuses(
+          tx,
+          { slot_id: slotId },
+          now,
+          cancelReason,
+        );
         await tx.user_apply_task.updateMany({
           where: { slot_id: slotId, state: { in: ACTIVE_APPLICATION_STATES } },
           data: {

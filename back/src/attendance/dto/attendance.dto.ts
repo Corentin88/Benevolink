@@ -35,6 +35,14 @@ export class RecordAttendanceDto {
   @MaxLength(1000)
   note?: string;
 
+  /**
+   * Départ anticipé d'un remplaçant tardif : décision explicite sur le bonus (true : départ
+   * justifié, bonus retenu ; false : départ non justifié ou bonus refusé). Ignoré sinon.
+   */
+  @ValidateIf((o: RecordAttendanceDto) => o.replacementBonus !== undefined)
+  @IsBoolean()
+  replacementBonus?: boolean;
+
   /** Pointage en vigueur connu du client (null : aucun) — protège les corrections simultanées */
   @ValidateIf((o: RecordAttendanceDto) => o.expectedRecordId !== null)
   @IsInt()

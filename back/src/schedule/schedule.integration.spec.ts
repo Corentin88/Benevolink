@@ -88,6 +88,7 @@ describe('Reports et reconfirmations (intégration)', () => {
     await prisma.schedule_change.deleteMany({
       where: { event_id: { in: eventIds } },
     });
+    await prisma.karma_event.deleteMany({ where: { user_id: { in: ids } } });
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
@@ -693,6 +694,14 @@ describe('Reports et reconfirmations (intégration)', () => {
       const a = await assign(bar.id, bar.slots[0], users.v1);
       await move(bar.slots[0], at(10, 11), at(10, 15));
       const r = await pendingOf(a.id);
+      const bonus = await prisma.karma_event.create({
+        data: {
+          user_id: users.v1.userId,
+          kind: 'late_replacement',
+          slot_id: bar.slots[0],
+          assignment_id: a.id,
+        },
+      });
       const impact = await schedule.cancelSlot(
         bar.slots[0],
         { reason: REASON, version: await versionOf(bar.slots[0]) },
@@ -712,6 +721,14 @@ describe('Reports et reconfirmations (intégration)', () => {
         where: { id: bar.slots[0] },
       });
       expect(slot.status).toBe(task_slot_status.cancelled);
+      // Remplacement tardif non effectué : bonus écarté, jamais laissé en attente
+      expect(
+        (
+          await prisma.karma_event.findUniqueOrThrow({
+            where: { id: bonus.id },
+          })
+        ).status,
+      ).toBe('dismissed');
       const last = await schedule
         .cancelSlot(
           bar.slots[1],

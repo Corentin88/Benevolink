@@ -60,4 +60,15 @@ describe('attendance-rules', () => {
     expect(karmaPlan('absent', 'unjustified').no_show).toBe('confirmed');
     expect(karmaPlan('absent', 'justified').no_show).toBe('dismissed');
   });
+
+  it('bonus de remplacement : départ anticipé = décision explicite, absence = aucun', () => {
+    expect(karmaPlan('partial', null, true).late_replacement).toBe('confirmed');
+    expect(karmaPlan('partial', null, false).late_replacement).toBe(
+      'dismissed',
+    );
+    expect(karmaPlan('partial', null).late_replacement).toBe('dismissed');
+    expect(karmaPlan('absent', 'justified', true).late_replacement).toBe(
+      'dismissed',
+    );
+  });
 });

@@ -247,6 +247,10 @@ export class AttendanceService {
             where: { superseded_at: null },
             select: { id: true, outcome: true, absence_status: true },
           },
+          karma_events: {
+            where: { kind: karma_event_kind.late_replacement },
+            select: { id: true },
+          },
         },
       });
       if (a.status === assignment_status.cancelled)
@@ -281,6 +285,18 @@ export class AttendanceService {
         dto.minutesWorked,
       );
       if (timing) throw conflict(timing.message, timing.code);
+      // Remplaçant tardif parti avant la fin : le bonus se décide explicitement
+      const hasBonus = a.karma_events.length > 0;
+      if (
+        hasBonus &&
+        dto.outcome === attendance_outcome.partial &&
+        dto.replacementBonus === undefined
+      )
+        throw new BadRequestException({
+          message:
+            'Remplacement de dernière minute : indiquez si le départ anticipé est justifié (bonus retenu) ou non (aucun bonus).',
+          code: 'BONUS_DECISION_REQUIRED',
+        });
 
       const absence =
         dto.outcome === 'absent' ? (dto.absenceStatus ?? 'pending') : null;
@@ -318,7 +334,13 @@ export class AttendanceService {
         userId: head.user_id,
         slotId: head.slot_id,
         recordId: created.id,
-        plan: karmaPlan(dto.outcome, absence),
+        plan: karmaPlan(
+          dto.outcome,
+          absence,
+          dto.outcome === attendance_outcome.partial
+            ? (dto.replacementBonus ?? null)
+            : null,
+        ),
         deciderId: user.userId,
         now,
       });
@@ -600,7 +622,7 @@ export class AttendanceService {
   ) {
     const existing = await tx.karma_event.findMany({
       where: { assignment_id: p.assignmentId },
-      select: { id: true, kind: true, status: true },
+      select: { id: true, kind: true, status: true, attendance_id: true },
     });
     const apply = async (
       kind: karma_event_kind,
@@ -611,6 +633,7 @@ export class AttendanceService {
       const row = existing.find((e) => e.kind === kind);
       const target = status ?? karma_event_status.dismissed;
       if (row) {
+        // Correction : même ligne mise à jour (jamais de doublon), reliée au pointage en vigueur
         if (row.status !== target)
           await tx.karma_event.update({
             where: { id: row.id },
@@ -619,6 +642,15 @@ export class AttendanceService {
               attendance_id: p.recordId,
               decided_by_id: p.deciderId,
               decided_at: p.now,
+              ...(kind === karma_event_kind.late_replacement ? { note } : {}),
+            },
+          });
+        else if (row.attendance_id !== p.recordId)
+          await tx.karma_event.update({
+            where: { id: row.id },
+            data: {
+              attendance_id: p.recordId,
+              ...(kind === karma_event_kind.late_replacement ? { note } : {}),
             },
           });
         return;
@@ -655,7 +687,9 @@ export class AttendanceService {
       karma_event_kind.late_replacement,
       p.plan.late_replacement,
       false,
-      '',
+      p.plan.late_replacement === 'confirmed'
+        ? 'Bonus retenu : participation confirmée par l’équipe'
+        : 'Bonus écarté : absence, départ non justifié ou bonus refusé',
     );
   }
 
