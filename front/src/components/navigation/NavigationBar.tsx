@@ -15,6 +15,7 @@ import {
 } from "../../config/navigation";
 import { buttonClasses } from "../ui/button.styles";
 import AccountMenu from "./AccountMenu";
+import NotificationBell from "../notifications/NotificationBell";
 import LogoutButton from "./LogoutButton";
 import { navPillClasses, navRowClasses } from "./navLinkClasses";
 
@@ -85,7 +86,10 @@ const NavigationBar = () => {
             // Restauration de session en cours : emplacement réservé, sans texte parasite
             <span className="loading loading-spinner loading-sm text-brand-600" role="status" aria-label="Chargement de la session" />
           ) : user ? (
-            <AccountMenu />
+            <>
+              <NotificationBell />
+              <AccountMenu />
+            </>
           ) : (
             <div className="hidden lg:flex items-center gap-2">
               <Link

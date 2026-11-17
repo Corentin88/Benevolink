@@ -9,6 +9,7 @@ import NotFoundPage from "./pages/base/NotFoundPage";
 
 import ProfilClub from "./pages/ProfileClub";
 import EventFormPage from "./pages/events/EventFormPage";
+import MyNotificationsPage from "./pages/notifications/MyNotificationsPage";
 import MyEventsPage from "./pages/events/MyEventsPage";
 import EventTasksPage from "./pages/events/EventTasksPage";
 import MyReconfirmationsPage from "./pages/events/MyReconfirmationsPage";
@@ -98,6 +99,7 @@ const App = () => {
                 {/* Bénévole : réponses aux changements d'horaires de ses missions */}
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
                 <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
+                <Route path="/mes-notifications" element={<MyNotificationsPage />} />
 
                 <Route
                   path="/profile-benevole/create"

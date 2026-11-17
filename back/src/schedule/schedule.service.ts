@@ -50,6 +50,12 @@ import {
   dismissCancelledReplacementBonuses,
   readCommitted,
 } from './transaction';
+import {
+  describeSlot,
+  notify,
+  slotContext,
+  type NotificationInput,
+} from 'src/notification/notify';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -571,6 +577,23 @@ export class ScheduleService {
           },
         });
         await refreshTaskDerived(tx, ctx.task.id);
+        const label = await slotContext(tx, slotId);
+        if (label)
+          await notify(
+            tx,
+            [...new Set(engagements.map((e) => e.userId))].map((userId) => ({
+              userId,
+              kind: 'engagement_cancelled' as const,
+              title: 'Créneau annulé',
+              body: `Ce créneau a été annulé par l’organisateur : ${describeSlot(label)}.`,
+              link: '/mes-candidatures',
+              resourceType: 'task_slot',
+              resourceId: slotId,
+              eventId: label.eventId,
+              dedupeKey: `slot:${slotId}:cancelled`,
+            })),
+            user.userId,
+          );
         return {
           impact: toImpact(engagements, slot, false),
           cancelled: engagements.map<CancelledEngagement>((e) => ({
@@ -732,6 +755,7 @@ export class ScheduleService {
     userId: number,
   ) {
     const reconfirmationIds: number[] = [];
+    const requests: { id: number; userId: number; slotId: number }[] = [];
     const affected: AffectedEngagement[] = [];
     for (const move of moves) {
       await this.lockEngagements(tx, move.slotId);
@@ -797,6 +821,11 @@ export class ScheduleService {
           select: { id: true },
         });
         reconfirmationIds.push(created.id);
+        requests.push({
+          id: created.id,
+          userId: e.userId,
+          slotId: move.slotId,
+        });
         if (e.kind === 'assignment' && e.status === assignment_status.active)
           await tx.task_assign.update({
             where: { id: e.id },
@@ -817,6 +846,24 @@ export class ScheduleService {
         });
       }
     }
+    // Bénévoles concernés : nouvel horaire à confirmer (libellé sur l'horaire proposé)
+    const notices: NotificationInput[] = [];
+    for (const r of requests) {
+      const ctx = await slotContext(tx, r.slotId);
+      if (ctx)
+        notices.push({
+          userId: r.userId,
+          kind: 'reconfirmation_requested',
+          title: 'Changement d’horaire à confirmer',
+          body: `Nouvel horaire proposé : ${describeSlot(ctx)}. Confirmez ou refusez avant le début du créneau.`,
+          link: '/mes-reconfirmations',
+          resourceType: 'reconfirmation',
+          resourceId: r.id,
+          eventId: ctx.eventId,
+          dedupeKey: `reconfirmation:${r.id}:request`,
+        });
+    }
+    await notify(tx, notices, userId);
     // Conflits évalués après déplacement de tous les créneaux (état final de la transaction)
     for (const a of affected)
       a.conflict = await this.hasConflict(

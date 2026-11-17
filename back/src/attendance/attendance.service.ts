@@ -32,6 +32,12 @@ import type { UploadedJustification } from 'src/application/application.service'
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import {
+  describeSlot,
+  eventTeam,
+  notify,
+  slotContext,
+} from 'src/notification/notify';
+import {
   attendanceTimingError,
   karmaPlan,
   slotPhase,
@@ -400,6 +406,27 @@ export class AttendanceService {
       });
       if (count === 0)
         throw conflict('Cette demande a déjà été traitée.', 'CLAIM_NOT_OPEN');
+      const ctx = await slotContext(tx, a.slot_id!);
+      if (ctx)
+        await notify(
+          tx,
+          [
+            {
+              userId: claim.user_id,
+              kind: 'attendance_claim_resolved',
+              title: dto.accepted
+                ? 'Demande de présence acceptée'
+                : 'Demande de présence rejetée',
+              body: `L’équipe a traité votre demande : ${describeSlot(ctx)}.${dto.accepted ? ' Le pointage peut avoir été corrigé.' : ''}`,
+              link: '/mes-candidatures',
+              resourceType: 'attendance_claim',
+              resourceId: claimId,
+              eventId: ctx.eventId,
+              dedupeKey: `claim:${claimId}:resolved`,
+            },
+          ],
+          user.userId,
+        );
       const purge = attachmentPurgeDate(
         now,
         ATTACHMENT_RETENTION_AFTER_REVIEW_DAYS,
@@ -488,6 +515,26 @@ export class AttendanceService {
         },
         select: { id: true },
       });
+      const ctx = await slotContext(tx, head.slot_id);
+      if (ctx)
+        await notify(
+          tx,
+          (await eventTeam(tx, ctx.eventId)).map((userId) => ({
+            userId,
+            kind: 'attendance_claim_received' as const,
+            title:
+              dto.kind === attendance_claim_kind.justification
+                ? 'Justification d’absence à examiner'
+                : 'Demande de correction de pointage',
+            body: `Un bénévole conteste ou justifie son pointage : ${describeSlot(ctx)}.`,
+            link: `/event/${ctx.eventId}/presences`,
+            resourceType: 'attendance_claim',
+            resourceId: created.id,
+            eventId: ctx.eventId,
+            dedupeKey: `claim:${created.id}:received`,
+          })),
+          user.userId,
+        );
       return created.id;
     });
     return this.claimView(claimId);

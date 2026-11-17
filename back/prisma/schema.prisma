@@ -71,6 +71,7 @@ model event {
   task                task[]
   status_history      event_status_history[]
   schedule_changes    schedule_change[]
+  notifications       notification[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
   @@index([address_id], map: "address_id")
@@ -714,6 +715,7 @@ model user {
   withdrawal_reviews              assignment_withdrawal[]           @relation("withdrawal_reviewer")
   karma_events                    karma_event[]                     @relation("karma_user")
   karma_decisions                 karma_event[]                     @relation("karma_decider")
+  notifications                   notification[]
   waitlist_offers_made            waitlist_offer[]
   application_decisions           user_apply_task[]                 @relation("application_decider")
   attendance_records              attendance_record[]               @relation("attendance_recorder")
@@ -968,4 +970,46 @@ enum user_token_type {
   password_reset
   /// Changement d'adresse : la nouvelle adresse (new_mail) n'est appliquée qu'après confirmation
   email_change
+}
+
+/// Notification interne (lot 5a, BL-NOTIF-01) : un destinataire, un texte court sans donnée
+/// personnelle d'un tiers, un lien interne (les droits sont revérifiés à l'ouverture de la page).
+/// Idempotence : une seule notification par (destinataire, dedupe_key) — une action rejouée ou
+/// concurrente ne crée pas de doublon.
+model notification {
+  id            Int               @id @default(autoincrement())
+  user_id       Int
+  kind          notification_kind
+  title         String            @db.VarChar(160)
+  body          String            @db.VarChar(500)
+  /// Chemin interne de l'application (jamais une URL externe)
+  link          String            @db.VarChar(255)
+  /// Ressource concernée (ex. application, assignment, reconfirmation, claim, event)
+  resource_type String            @db.VarChar(40)
+  resource_id   Int
+  event_id      Int?
+  dedupe_key    String            @db.VarChar(120)
+  created_at    DateTime          @default(now()) @db.DateTime(0)
+  read_at       DateTime?         @db.DateTime(0)
+  user          user              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event         event?            @relation(fields: [event_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([user_id, dedupe_key])
+  @@index([user_id, read_at])
+  @@index([user_id, id])
+  @@index([event_id])
+}
+
+enum notification_kind {
+  application_received
+  late_withdrawal_review
+  attendance_claim_received
+  reconfirmation_answered
+  application_accepted
+  application_denied
+  waitlist_offer
+  reconfirmation_requested
+  engagement_cancelled
+  event_cancelled
+  attendance_claim_resolved
 }

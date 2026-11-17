@@ -42,6 +42,7 @@ import {
   ScheduleNotificationService,
 } from 'src/schedule/schedule-notification.service';
 import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
+import { notify } from 'src/notification/notify';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -555,6 +556,28 @@ export class EventService {
                 userId: e.user_id,
                 slotId: e.slot_id,
               });
+          // Un avis par bénévole concerné (missions et candidatures en cours annulées)
+          const label = await tx.event.findUniqueOrThrow({
+            where: { id },
+            select: { name: true },
+          });
+          await notify(
+            tx,
+            [...new Set([...toNotify.values()].map((e) => e.userId))].map(
+              (userId) => ({
+                userId,
+                kind: 'event_cancelled' as const,
+                title: 'Événement annulé',
+                body: `« ${label.name ?? 'Événement'} » a été annulé : vos missions et candidatures à venir sont annulées.`,
+                link: '/mes-candidatures',
+                resourceType: 'event',
+                resourceId: id,
+                eventId: id,
+                dedupeKey: `event:${id}:cancelled`,
+              }),
+            ),
+            user.userId,
+          );
           return {
             cancelledApplications: applications.count,
             cancelledAssignments: assignments.count,
