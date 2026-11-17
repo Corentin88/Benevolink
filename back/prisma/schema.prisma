@@ -319,6 +319,9 @@ model task_slot {
   user_apply_task  user_apply_task[]
   schedule_changes schedule_change[]
   reconfirmations  assignment_reconfirmation[]
+  waitlist_offers  waitlist_offer[]
+  withdrawals      assignment_withdrawal[]
+  karma_events     karma_event[]
 
   @@index([task_id, start])
 }
@@ -342,7 +345,14 @@ model task_assign {
   task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
   user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
   reconfirmations assignment_reconfirmation[]
+  /// = slot_id tant que l'affectation n'est pas annulée, sinon NULL : unicité en base d'un
+  /// engagement non annulé par (bénévole, créneau) ; maintenu par les services (lot 4a)
+  active_slot_id  Int?
+  withdrawal      assignment_withdrawal?
+  karma_events    karma_event[]
+  attendance      attendance_record[]
 
+  @@unique([user_id, active_slot_id])
   @@index([task_id, user_id])
   @@index([user_id, status])
   @@index([user_id], map: "user_id")
@@ -410,6 +420,190 @@ model assignment_reconfirmation {
   @@index([assignment_id])
   @@index([application_id])
   @@index([change_id])
+}
+
+/// Proposition d'une place libérée à un bénévole en liste d'attente (lot 4a). La place est
+/// réservée (comptée dans la capacité) tant que la proposition est `pending` ; seule
+/// l'acceptation explicite du bénévole crée l'affectation. Proposée par l'équipe de
+/// l'association (validation organisateur), expiration au plus tard au début du créneau.
+model waitlist_offer {
+  id             Int                   @id @default(autoincrement())
+  application_id Int
+  slot_id        Int
+  status         waitlist_offer_status @default(pending)
+  offered_by_id  Int?
+  offered_at     DateTime              @default(now()) @db.DateTime(0)
+  expires_at     DateTime              @db.DateTime(0)
+  responded_at   DateTime?             @db.DateTime(0)
+  application    user_apply_task       @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  slot           task_slot             @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  offered_by     user?                 @relation(fields: [offered_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  karma_events   karma_event[]
+
+  @@index([slot_id, status])
+  @@index([application_id, status])
+  @@index([status, expires_at])
+}
+
+/// Désistement d'une affectation par le bénévole (lot 4a). Effet immédiat : l'affectation est
+/// annulée, la place libérée. À 48 h ou moins du début : examen par l'organisateur (motif,
+/// justificatif facultatif) qui décide si une pénalité est applicable ; aucune note modifiée
+/// automatiquement.
+model assignment_withdrawal {
+  id                 Int                    @id @default(autoincrement())
+  assignment_id      Int                    @unique
+  user_id            Int
+  slot_id            Int
+  withdrawn_at       DateTime               @default(now()) @db.DateTime(0)
+  /// Heures restantes avant le début du créneau au moment du désistement
+  hours_before       Int
+  late               Boolean
+  reason             String?                @db.VarChar(1000)
+  status             withdrawal_status
+  reviewed_by_id     Int?
+  reviewed_at        DateTime?              @db.DateTime(0)
+  review_note        String?                @db.VarChar(1000)
+  /// Décision de l'organisateur : une pénalité de karma pourra s'appliquer (règles futures)
+  penalty_applicable Boolean?
+  assignment         task_assign            @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user               user                   @relation("withdrawal_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot               task_slot              @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewed_by        user?                  @relation("withdrawal_reviewer", fields: [reviewed_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attachment         withdrawal_attachment?
+  karma_events       karma_event[]
+
+  @@index([user_id, withdrawn_at])
+  @@index([slot_id])
+  @@index([status])
+}
+
+/// Justificatif d'un désistement tardif : stocké en base (jamais servi publiquement), lisible
+/// par le bénévole et l'équipe de l'événement uniquement ; contenu effacé (`data` NULL) après
+/// `purge_after`, métadonnées conservées pour l'historique.
+model withdrawal_attachment {
+  id            Int                    @id @default(autoincrement())
+  /// Rattachement : un désistement (4a) OU une demande sur un pointage (4c), jamais les deux
+  withdrawal_id Int?                   @unique
+  claim_id      Int?                   @unique
+  claim         attendance_claim?      @relation(fields: [claim_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  file_name     String                 @db.VarChar(150)
+  mime_type     String                 @db.VarChar(100)
+  size          Int
+  sha256        String                 @db.Char(64)
+  data          Bytes?                 @db.MediumBlob
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  purge_after   DateTime               @db.DateTime(0)
+  purged_at     DateTime?              @db.DateTime(0)
+  withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([purge_after, purged_at])
+}
+
+/// Événements métier préparant le karma (lot 4a) : traçables, sans points. Le moteur de karma
+/// (règles et barème) viendra plus tard ; aucune note n'est modifiée automatiquement.
+model karma_event {
+  id            Int                    @id @default(autoincrement())
+  user_id       Int
+  kind          karma_event_kind
+  status        karma_event_status     @default(pending)
+  slot_id       Int
+  assignment_id Int?
+  withdrawal_id Int?
+  offer_id      Int?
+  /// Pointage à l'origine de l'événement (participation, absence) — 4c
+  attendance_id Int?
+  note          String?                @db.VarChar(500)
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  decided_by_id Int?
+  decided_at    DateTime?              @db.DateTime(0)
+  user          user                   @relation("karma_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot          task_slot              @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignment    task_assign?           @relation(fields: [assignment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  offer         waitlist_offer?        @relation(fields: [offer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  decided_by    user?                  @relation("karma_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attendance    attendance_record?     @relation(fields: [attendance_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  /// Au plus un événement de chaque nature par affectation : une correction met à jour, ne duplique pas
+  @@unique([assignment_id, kind])
+  @@index([user_id, created_at])
+  @@index([kind, status])
+  @@index([attendance_id])
+}
+
+/// Pointage d'une affectation par l'équipe (lot 4c) : présence, départ anticipé ou absence.
+/// Registre en ajout seul : une correction crée un nouveau pointage qui remplace le précédent
+/// (`correction_of_id`, `superseded_at`), auteur et motifs conservés. Le pointage en vigueur est
+/// unique par affectation (`active_assignment_id` = assignment_id tant qu'il n'est pas remplacé).
+model attendance_record {
+  id                   Int                @id @default(autoincrement())
+  assignment_id        Int
+  outcome              attendance_outcome
+  /// Absence uniquement : à examiner, justifiée ou non
+  absence_status       absence_status?
+  /// Départ anticipé : durée réellement effectuée (minutes)
+  minutes_worked       Int?
+  /// Motif / observation de l'équipe (visible par le bénévole)
+  note                 String?            @db.VarChar(1000)
+  recorded_by_id       Int?
+  recorded_at          DateTime           @default(now()) @db.DateTime(0)
+  correction_of_id     Int?               @unique
+  correction_reason    String?            @db.VarChar(500)
+  superseded_at        DateTime?          @db.DateTime(0)
+  active_assignment_id Int?               @unique
+  assignment           task_assign        @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recorded_by          user?              @relation("attendance_recorder", fields: [recorded_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  correction_of        attendance_record? @relation("attendance_correction", fields: [correction_of_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  corrected_by         attendance_record? @relation("attendance_correction")
+  claims               attendance_claim[]
+  karma_events         karma_event[]
+
+  @@index([assignment_id, recorded_at])
+}
+
+/// Demande du bénévole sur un pointage (lot 4c) : justification d'absence ou demande de
+/// correction. Traitée par l'équipe (acceptée / rejetée, motif) ; justificatif privé facultatif.
+model attendance_claim {
+  id              Int                     @id @default(autoincrement())
+  record_id       Int
+  user_id         Int
+  kind            attendance_claim_kind
+  message         String?                 @db.VarChar(1000)
+  status          attendance_claim_status @default(open)
+  created_at      DateTime                @default(now()) @db.DateTime(0)
+  resolved_by_id  Int?
+  resolved_at     DateTime?               @db.DateTime(0)
+  resolution_note String?                 @db.VarChar(1000)
+  record          attendance_record       @relation(fields: [record_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user                    @relation("attendance_claim_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by     user?                   @relation("attendance_claim_resolver", fields: [resolved_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attachment      withdrawal_attachment?
+
+  @@index([record_id, status])
+  @@index([user_id, created_at])
+}
+
+enum attendance_outcome {
+  present
+  partial
+  absent
+}
+
+enum absence_status {
+  pending
+  justified
+  unjustified
+}
+
+enum attendance_claim_kind {
+  justification
+  correction
+}
+
+enum attendance_claim_status {
+  open
+  accepted
+  rejected
 }
 
 /// Compétence suggérée par un modèle de tâche (3d) : compétences `approved` du catalogue.
@@ -516,6 +710,15 @@ model user {
   user_domain                     user_domain[]
   schedule_changes                schedule_change[]
   reconfirmations                 assignment_reconfirmation[]
+  withdrawals                     assignment_withdrawal[]           @relation("withdrawal_user")
+  withdrawal_reviews              assignment_withdrawal[]           @relation("withdrawal_reviewer")
+  karma_events                    karma_event[]                     @relation("karma_user")
+  karma_decisions                 karma_event[]                     @relation("karma_decider")
+  waitlist_offers_made            waitlist_offer[]
+  application_decisions           user_apply_task[]                 @relation("application_decider")
+  attendance_records              attendance_record[]               @relation("attendance_recorder")
+  attendance_claims               attendance_claim[]                @relation("attendance_claim_user")
+  attendance_claim_decisions      attendance_claim[]                @relation("attendance_claim_resolver")
 
   @@index([mail], map: "USER_index_0")
 }
@@ -551,7 +754,25 @@ model user_apply_task {
   task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
   user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
   reconfirmations assignment_reconfirmation[]
+  /// Message facultatif du bénévole à l'organisateur
+  message         String?                     @db.VarChar(500)
+  /// Entrée en liste d'attente : ordre explicite (waitlisted_at, id)
+  waitlisted_at   DateTime?                   @db.DateTime(0)
+  /// Décision de l'organisateur (accept / denied) ou retrait par le bénévole
+  decided_at      DateTime?                   @db.DateTime(0)
+  withdrawn_at    DateTime?                   @db.DateTime(0)
+  /// = slot_id tant que la candidature est active (in_progress, waitlisted, accept), sinon NULL :
+  /// unicité en base d'une candidature active par (bénévole, créneau)
+  active_slot_id  Int?
+  offers          waitlist_offer[]
+  /// Auteur de la décision (accept / denied) : équipe de l'association (lot 4b)
+  decided_by_id   Int?
+  decided_by      user?                       @relation("application_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Motif communiqué au bénévole en cas de refus (facultatif)
+  decision_note   String?                     @db.VarChar(500)
 
+  @@unique([user_id, active_slot_id])
+  @@index([decided_by_id])
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
   @@index([slot_id])
@@ -613,12 +834,16 @@ enum user_role {
   admin
 }
 
+/// in_progress : en attente de décision ; waitlisted : liste d'attente d'un créneau complet ;
+/// accept : acceptée (affectation créée) ; denied : refusée ; withdrawn : retirée par le bénévole
 enum user_apply_task_state {
   accept
   in_progress
   denied
   /// Candidature close par l'annulation de l'événement (BL-EVT-04), conservée pour l'historique
   cancelled
+  waitlisted
+  withdrawn
 }
 
 /// Affectation (BL-CAND-05) : active ; change_pending (nouvel horaire à reconfirmer, place
@@ -656,6 +881,40 @@ enum reconfirmation_status {
   expired
   superseded
   cancelled
+}
+
+enum waitlist_offer_status {
+  pending
+  accepted
+  declined
+  expired
+  cancelled
+}
+
+/// not_required : désistement anticipé (> 48 h) ; pending_review : tardif, examen organisateur ;
+/// justified / unjustified : décision de l'organisateur
+enum withdrawal_status {
+  not_required
+  pending_review
+  justified
+  unjustified
+}
+
+/// late_withdrawal : désistement à 48 h ou moins ; no_show : absence (lot présence) ;
+/// late_replacement : place acceptée au dernier moment (bonus après participation confirmée)
+enum karma_event_kind {
+  late_withdrawal
+  no_show
+  late_replacement
+  participation
+}
+
+/// pending : en attente de décision / de confirmation ; confirmed : retenu (pénalité applicable
+/// ou participation confirmée) ; dismissed : écarté (motif justifié, remplacement non effectué)
+enum karma_event_status {
+  pending
+  confirmed
+  dismissed
 }
 
 /// open : ouvert ; closed : fermé par l'organisateur (affectations conservées) ;

@@ -7,6 +7,7 @@ import { SkillCategoryModule } from 'src/skill_category/skill_category.module';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 import { ScheduleModule } from 'src/schedule/schedule.module';
+import { ApplicationModule } from 'src/application/application.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { ScheduleModule } from 'src/schedule/schedule.module';
     SkillCategoryModule,
     ResourceAccessModule,
     ScheduleModule,
+    ApplicationModule,
   ],
   controllers: [EventController],
   providers: [EventService, EventLifecycleService, GeocodingService],

@@ -32,6 +32,7 @@ import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { TaskService } from 'src/task/task.service';
 import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
+import { ApplicationService } from 'src/application/application.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3a.${SUFFIX}@test.fr`;
@@ -160,6 +161,13 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         {
           provide: ReconfirmationService,
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },
+        },
+        {
+          provide: ApplicationService,
+          useValue: {
+            expireOffers: jest.fn().mockResolvedValue(0),
+            purgeAttachments: jest.fn().mockResolvedValue(0),
+          },
         },
         PrismaService,
         DomainService,

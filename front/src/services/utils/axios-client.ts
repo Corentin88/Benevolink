@@ -1,6 +1,7 @@
 import axios, { type AxiosInstance } from "axios";
 import { useAuthStore }              from "../../store/auth.store";
 import { refreshSession }            from "./session";
+import { API_URL }                   from "./api-url";
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -15,7 +16,7 @@ declare module "axios" {
 
 function axiosClient(): AxiosInstance {
   const api = axios.create({
-    baseURL:         `${import.meta.env.VITE_API_URL}/`,
+    baseURL:         `${API_URL}/`,
     withCredentials: true,
   });
 

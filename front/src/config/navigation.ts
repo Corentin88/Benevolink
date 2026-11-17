@@ -14,6 +14,7 @@ import {
   BellRing,
   Building2,
   CalendarClock,
+  ClipboardList,
   CalendarDays,
   CalendarPlus,
   CalendarSearch,
@@ -83,6 +84,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
       return [
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
+        { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
       ];

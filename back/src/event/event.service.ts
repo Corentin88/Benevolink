@@ -22,6 +22,8 @@ import {
   task_status,
   user_apply_task_state,
   user_role,
+  waitlist_offer_status,
+  withdrawal_status,
 } from 'prisma/generated/prisma/enums';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import {
@@ -39,6 +41,7 @@ import {
   CancelledEngagement,
   ScheduleNotificationService,
 } from 'src/schedule/schedule-notification.service';
+import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -102,6 +105,19 @@ type EventTask = Parameters<typeof presentTask>[0] & {
  * Ajoute les compteurs de bénévoles (inscrits / attendus), le nom de l'association et, pour
  * chaque créneau, les places restantes et la disponibilité.
  */
+type ApplicationCounts = {
+  toDecide: number;
+  waitlisted: number;
+  offered: number;
+  withdrawalsToReview: number;
+};
+const emptyApplicationCounts = (): ApplicationCounts => ({
+  toDecide: 0,
+  waitlisted: 0,
+  offered: 0,
+  withdrawalsToReview: 0,
+});
+
 function withVolunteerCounts<
   E extends { task: EventTask[]; organization?: { name: string } | null },
 >(event: E) {
@@ -493,7 +509,15 @@ export class EventService {
               task: { event_id: id },
               state: { in: ACTIVE_APPLICATION_STATES },
             },
-            data: { state: user_apply_task_state.cancelled },
+            data: {
+              state: user_apply_task_state.cancelled,
+              active_slot_id: null,
+            },
+          });
+          // Places proposées à la liste d'attente : propositions closes
+          await tx.waitlist_offer.updateMany({
+            where: { slot: { task: { event_id: id } }, status: 'pending' },
+            data: { status: 'cancelled', responded_at: cancelledAt },
           });
           const assignments = await tx.task_assign.updateMany({
             where: {
@@ -504,10 +528,17 @@ export class EventService {
             },
             data: {
               status: assignment_status.cancelled,
+              active_slot_id: null,
               cancelled_at: cancelledAt,
               cancel_reason: `Événement annulé : ${reason}`.slice(0, 255),
             },
           });
+          await dismissCancelledReplacementBonuses(
+            tx,
+            { task: { event_id: id } },
+            cancelledAt,
+            `Événement annulé : ${reason}`,
+          );
           const reconfirmations = await tx.assignment_reconfirmation.updateMany(
             {
               where: {
@@ -814,11 +845,92 @@ export class EventService {
     ) as Record<event_status, number>;
     for (const row of grouped) counts[row.status] = row._count._all;
 
+    const pending = await this.managedPendingCounts(events.map((e) => e.id));
     return {
-      events: events.map(withVolunteerCounts),
+      events: events.map((e) => ({
+        ...withVolunteerCounts(e),
+        applicationCounts: pending.get(e.id) ?? emptyApplicationCounts(),
+      })),
       counts,
       organizations,
     };
+  }
+
+  /**
+   * Compteurs « à traiter » par événement géré (lot 4e), en 3 requêtes groupées (jamais une par
+   * carte). Seuls les créneaux encore éligibles (non annulés, non terminés) comptent :
+   *  - toDecide : candidatures en attente de décision ;
+   *  - waitlisted : en liste d'attente, sans proposition en cours ;
+   *  - offered : propositions envoyées, non expirées, sans réponse ;
+   *  - withdrawalsToReview : désistements tardifs à examiner (tous créneaux).
+   */
+  private async managedPendingCounts(eventIds: number[]) {
+    const result = new Map<number, ApplicationCounts>();
+    if (eventIds.length === 0) return result;
+    const now = new Date();
+    const liveSlot = {
+      status: { not: task_slot_status.cancelled },
+      end: { gt: now },
+      task: { event_id: { in: eventIds } },
+    } satisfies Prisma.task_slotWhereInput;
+    const eventOf = {
+      slot: { select: { task: { select: { event_id: true } } } },
+    };
+    const [applications, offers, withdrawals] = await Promise.all([
+      this.prismaService.user_apply_task.findMany({
+        where: {
+          slot: liveSlot,
+          OR: [
+            { state: user_apply_task_state.in_progress },
+            {
+              state: user_apply_task_state.waitlisted,
+              offers: {
+                none: {
+                  status: waitlist_offer_status.pending,
+                  expires_at: { gt: now },
+                },
+              },
+            },
+          ],
+        },
+        select: { state: true, ...eventOf },
+      }),
+      this.prismaService.waitlist_offer.findMany({
+        where: {
+          status: waitlist_offer_status.pending,
+          expires_at: { gt: now },
+          slot: liveSlot,
+        },
+        select: eventOf,
+      }),
+      this.prismaService.assignment_withdrawal.findMany({
+        where: {
+          status: withdrawal_status.pending_review,
+          slot: { task: { event_id: { in: eventIds } } },
+        },
+        select: eventOf,
+      }),
+    ]);
+    const bump = (
+      row: { slot: { task: { event_id: number } } | null },
+      key: keyof ApplicationCounts,
+    ) => {
+      const id = row.slot?.task.event_id;
+      if (id === undefined) return;
+      const c = result.get(id) ?? emptyApplicationCounts();
+      c[key]++;
+      result.set(id, c);
+    };
+    for (const a of applications)
+      bump(
+        a,
+        a.state === user_apply_task_state.in_progress
+          ? 'toDecide'
+          : 'waitlisted',
+      );
+    for (const o of offers) bump(o, 'offered');
+    for (const w of withdrawals) bump(w, 'withdrawalsToReview');
+    return result;
   }
 
   async findOne(id: number, user?: AuthUser) {

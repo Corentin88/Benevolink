@@ -11,7 +11,10 @@ import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { ACTIVE_PUBLISHED_STATUSES } from 'src/event/event-rules';
 import { ENGAGED_ASSIGNMENT_STATUSES } from 'src/task/task-view';
 import { ScheduleService, conflict } from './schedule.service';
-import { readCommitted } from './transaction';
+import {
+  dismissCancelledReplacementBonuses,
+  readCommitted,
+} from './transaction';
 
 type Tx = Prisma.TransactionClient;
 
@@ -347,17 +350,25 @@ export class ReconfirmationService {
         },
         data: {
           status: assignment_status.cancelled,
+          active_slot_id: null,
           cancelled_at: now,
           cancel_reason: reason,
         },
       });
+    if (item.assignment_id)
+      await dismissCancelledReplacementBonuses(
+        tx,
+        { id: item.assignment_id },
+        now,
+        reason,
+      );
     if (item.application_id)
       await tx.user_apply_task.updateMany({
         where: {
           id: item.application_id,
           state: user_apply_task_state.in_progress,
         },
-        data: { state: user_apply_task_state.cancelled },
+        data: { state: user_apply_task_state.cancelled, active_slot_id: null },
       });
   }
 

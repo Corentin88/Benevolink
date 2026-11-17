@@ -12,6 +12,10 @@ export interface TaskSlot {
     /** Verrou optimiste (à renvoyer à chaque modification) */
     version: number;
     assigned: number;
+    /** Places réservées par une proposition à la liste d'attente */
+    offered: number;
+    /** Bénévoles en liste d'attente */
+    waitlist: number;
     remaining: number;
     availability: SlotAvailability;
 }

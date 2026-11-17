@@ -140,7 +140,11 @@ export class AccountDeletionService {
           where: this.activeTaskWhere(userId, now),
         }),
         this.prisma.task_assign.count({
-          where: { user_id: userId, task: { end: { lt: now } } },
+          where: {
+            user_id: userId,
+            status: { not: 'cancelled' as const },
+            task: { end: { lt: now } },
+          },
         }),
       ]);
     return {
@@ -240,6 +244,26 @@ export class AccountDeletionService {
       });
       await tx.task_assign.deleteMany({
         where: this.activeTaskWhere(userId, now),
+      });
+
+      // ── Désistements et demandes sur pointage : justificatifs effacés, textes libres retirés (décisions conservées) ──
+      await tx.withdrawal_attachment.updateMany({
+        where: {
+          purged_at: null,
+          OR: [
+            { withdrawal: { user_id: userId } },
+            { claim: { user_id: userId } },
+          ],
+        },
+        data: { data: null, purged_at: now },
+      });
+      await tx.attendance_claim.updateMany({
+        where: { user_id: userId, message: { not: null } },
+        data: { message: null },
+      });
+      await tx.assignment_withdrawal.updateMany({
+        where: { user_id: userId, reason: { not: null } },
+        data: { reason: null },
       });
 
       // ── Données personnelles ──
