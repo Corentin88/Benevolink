@@ -1,4 +1,4 @@
-import type { NotificationPage } from "../../interfaces/Notification";
+import type { NotificationPage, NotificationPreferences } from "../../interfaces/Notification";
 import { api } from "../utils/axios-client";
 
 /** Notifications du compte connecté (lot 5a) : le destinataire est déduit du jeton. */
@@ -15,6 +15,16 @@ export class NotificationApi {
 
     static async markRead(id: number): Promise<{ unread: number }> {
         const { data } = await api.post(`notifications/${id}/read`, undefined, { skipNotFoundRedirect: true });
+        return data;
+    }
+
+    static async preferences(): Promise<NotificationPreferences> {
+        const { data } = await api.get<NotificationPreferences>("notifications/preferences");
+        return data;
+    }
+
+    static async updatePreferences(patch: Partial<NotificationPreferences>): Promise<NotificationPreferences> {
+        const { data } = await api.patch<NotificationPreferences>("notifications/preferences", patch);
         return data;
     }
 

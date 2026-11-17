@@ -1,6 +1,7 @@
 import type { Prisma } from 'prisma/generated/prisma/client';
 import type { notification_kind } from 'prisma/generated/prisma/enums';
 import { formatPeriod } from 'src/mail/templates';
+import { loadPreferences, wantsEmail, wantsInApp } from './preferences';
 
 type Tx = Prisma.TransactionClient;
 
@@ -16,6 +17,9 @@ type Tx = Prisma.TransactionClient;
  * Lot 5b : chaque notification NOUVELLE produit aussi, dans la même transaction, son e-mail en
  * attente (`email_outbox`, unique par notification). Une notification déjà présente (rejeu,
  * transaction concurrente, notification antérieure au lot 5b) ne crée jamais d'e-mail.
+ *
+ * Lot 5c : canal décidé par `wantsEmail()` / `wantsInApp()` (préférences du destinataire), puis
+ * préférence revérifiée par l'outbox au moment de l'envoi.
  */
 export interface NotificationInput {
   userId: number;
@@ -32,14 +36,6 @@ export interface NotificationInput {
   emailDetails?: string[];
 }
 
-/**
- * Canal e-mail par type de notification. Point d'entrée des préférences du lot 5c : seule cette
- * fonction décide si une notification part aussi par e-mail.
- */
-export function wantsEmail(_userId: number, _kind: notification_kind): boolean {
-  return true;
-}
-
 const keyOf = (userId: number, dedupeKey: string) => `${userId}|${dedupeKey}`;
 
 export async function notify(
@@ -47,10 +43,19 @@ export async function notify(
   items: NotificationInput[],
   actorId?: number,
 ): Promise<number> {
-  const accepted = items
+  const candidates = items
     // Jamais à l'auteur de sa propre action
     .filter((n) => n.userId !== actorId)
     .filter((n) => n.link.startsWith('/') && !n.link.startsWith('//'));
+  if (candidates.length === 0) return 0;
+  // Lot 5c : préférences lues dans la transaction (informations facultatives, e-mails)
+  const prefs = await loadPreferences(
+    tx,
+    candidates.map((n) => n.userId),
+  );
+  const accepted = candidates.filter((n) =>
+    wantsInApp(n.kind, prefs.get(n.userId)!),
+  );
   const rows = accepted.map((n) => ({
     user_id: n.userId,
     kind: n.kind,
@@ -83,7 +88,7 @@ export async function notify(
   const fresh = new Map<string, string[] | undefined>();
   rows.forEach((r, i) => {
     const key = keyOf(r.user_id, r.dedupe_key);
-    if (!existing.has(key) && wantsEmail(r.user_id, r.kind))
+    if (!existing.has(key) && wantsEmail(r.kind, prefs.get(r.user_id)!))
       fresh.set(key, accepted[i].emailDetails);
   });
   if (count > 0 && fresh.size > 0) {

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NotificationApi } from "../api/Notification.api";
 import { useAuthStore } from "../../store/auth.store";
+import type { NotificationPreferences } from "../../interfaces/Notification";
 
 /** Actualisation de la cloche : une requête légère par minute, onglet visible et compte connecté. */
 export const NOTIFICATION_POLL_MS = 60_000;
@@ -58,4 +59,25 @@ export function useNotificationActions() {
         markRead: useMutation({ mutationFn: (id: number) => NotificationApi.markRead(id), onSettled }),
         markAllRead: useMutation({ mutationFn: () => NotificationApi.markAllRead(), onSettled }),
     };
+}
+
+/** Préférences facultatives du compte connecté (lot 5c). */
+export function useNotificationPreferences() {
+    const userId = useSessionUserId();
+    return useQuery({
+        queryKey: ["notification-preferences", userId],
+        queryFn: () => NotificationApi.preferences(),
+        enabled: userId !== null,
+        retry: false,
+    });
+}
+
+/** Enregistre un interrupteur ; le cache reprend la réponse de l'API (état réellement enregistré). */
+export function useUpdateNotificationPreferences() {
+    const userId = useSessionUserId();
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (patch: Partial<NotificationPreferences>) => NotificationApi.updatePreferences(patch),
+        onSuccess: (prefs) => queryClient.setQueryData(["notification-preferences", userId], prefs),
+    });
 }

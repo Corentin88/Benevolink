@@ -1,0 +1,105 @@
+import type { Prisma } from 'prisma/generated/prisma/client';
+import type { notification_kind } from 'prisma/generated/prisma/enums';
+
+type Db = Pick<Prisma.TransactionClient, 'notification_preference'>;
+
+/**
+ * Préférences de notification (lot 5c). Trois familles :
+ * - alertes de sécurité et de compte (vérification d'adresse, récupération, mot de passe) :
+ *   envoyées directement par MailService, hors notifications, jamais désactivables ;
+ * - changements touchant directement un engagement ou demandant une action (candidature
+ *   acceptée, proposition de place, report, annulation, examen d'un désistement…) : toujours
+ *   envoyés, en interne et par e-mail (adresse vérifiée) ;
+ * - facultatifs : rappels (mission, proposition) et informations non indispensables.
+ */
+export interface NotificationPreferences {
+  missionReminderEmail: boolean;
+  offerReminderEmail: boolean;
+  infoEmail: boolean;
+  infoInApp: boolean;
+}
+
+export const DEFAULT_PREFERENCES: Readonly<NotificationPreferences> = {
+  missionReminderEmail: true,
+  offerReminderEmail: true,
+  infoEmail: true,
+  infoInApp: true,
+};
+
+/** Informations non indispensables : notification interne et e-mail désactivables. */
+export const INFO_KINDS: ReadonlySet<notification_kind> = new Set([
+  'application_received',
+  'reconfirmation_answered',
+  'organization_verification_changed',
+] as notification_kind[]);
+
+/**
+ * Notifications internes doublant un e-mail direct déjà envoyé par le service des associations
+ * (invitation, transfert, suspension) : jamais d'e-mail supplémentaire par l'outbox.
+ */
+export const IN_APP_ONLY_KINDS: ReadonlySet<notification_kind> = new Set([
+  'organization_invitation',
+  'organization_invitation_answered',
+  'organization_transfer_requested',
+  'organization_transfer_answered',
+  'organization_status_changed',
+] as notification_kind[]);
+
+/** Rappels automatiques : validité métier revérifiée juste avant l'envoi de l'e-mail. */
+export const REMINDER_KINDS: ReadonlySet<notification_kind> = new Set([
+  'mission_reminder',
+  'waitlist_offer_reminder',
+] as notification_kind[]);
+
+/** Canal e-mail d'une notification selon son type et les préférences du destinataire. */
+export function wantsEmail(
+  kind: notification_kind,
+  prefs: NotificationPreferences,
+): boolean {
+  if (IN_APP_ONLY_KINDS.has(kind)) return false;
+  if (kind === 'mission_reminder') return prefs.missionReminderEmail;
+  if (kind === 'waitlist_offer_reminder') return prefs.offerReminderEmail;
+  if (INFO_KINDS.has(kind)) return prefs.infoInApp && prefs.infoEmail;
+  return true;
+}
+
+/** Notification interne : seules les informations non indispensables sont désactivables. */
+export function wantsInApp(
+  kind: notification_kind,
+  prefs: NotificationPreferences,
+): boolean {
+  return !INFO_KINDS.has(kind) || prefs.infoInApp;
+}
+
+export function toPreferences(
+  row: {
+    mission_reminder_email: boolean;
+    offer_reminder_email: boolean;
+    info_email: boolean;
+    info_in_app: boolean;
+  } | null,
+): NotificationPreferences {
+  if (!row) return { ...DEFAULT_PREFERENCES };
+  return {
+    missionReminderEmail: row.mission_reminder_email,
+    offerReminderEmail: row.offer_reminder_email,
+    infoEmail: row.info_email,
+    infoInApp: row.info_in_app,
+  };
+}
+
+/** Préférences de plusieurs comptes en une requête (absentes = valeurs par défaut). */
+export async function loadPreferences(
+  db: Db,
+  userIds: number[],
+): Promise<Map<number, NotificationPreferences>> {
+  const ids = [...new Set(userIds)];
+  const rows = ids.length
+    ? await db.notification_preference.findMany({
+        where: { user_id: { in: ids } },
+      })
+    : [];
+  const map = new Map(ids.map((id) => [id, { ...DEFAULT_PREFERENCES }]));
+  for (const row of rows) map.set(row.user_id, toPreferences(row));
+  return map;
+}

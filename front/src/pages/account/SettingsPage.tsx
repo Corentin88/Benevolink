@@ -18,6 +18,7 @@ import {
 import { useLogout } from "../../services/hooks/use-auth.service";
 import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
 import DeleteAccountSection from "./DeleteAccountSection";
+import NotificationPreferencesSection from "./NotificationPreferencesSection";
 
 const inputClass = "input input-bordered w-full bg-surface text-ink";
 
@@ -256,7 +257,7 @@ const SessionSection = () => {
   );
 };
 
-/** Paramètres du compte : adresse e-mail, mot de passe, session, suppression (/parametres). */
+/** Paramètres du compte : adresse e-mail, mot de passe, notifications, session, suppression (/parametres). */
 const SettingsPage = () => (
   <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
     <SectionHeader
@@ -270,6 +271,7 @@ const SettingsPage = () => (
     />
     <EmailSection />
     <PasswordSection />
+    <NotificationPreferencesSection />
     <SessionSection />
     <DeleteAccountSection />
   </div>

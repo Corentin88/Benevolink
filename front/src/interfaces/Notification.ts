@@ -10,7 +10,16 @@ export type NotificationKind =
     | "reconfirmation_requested"
     | "engagement_cancelled"
     | "event_cancelled"
-    | "attendance_claim_resolved";
+    | "attendance_claim_resolved"
+    // Lot 5c : rappels et vie des associations
+    | "mission_reminder"
+    | "waitlist_offer_reminder"
+    | "organization_invitation"
+    | "organization_invitation_answered"
+    | "organization_transfer_requested"
+    | "organization_transfer_answered"
+    | "organization_status_changed"
+    | "organization_verification_changed";
 
 export interface InAppNotification {
     id: number;
@@ -24,6 +33,14 @@ export interface InAppNotification {
     event_id: number | null;
     created_at: string;
     read_at: string | null;
+}
+
+/** Préférences facultatives (lot 5c) ; le reste n'est pas désactivable. */
+export interface NotificationPreferences {
+    missionReminderEmail: boolean;
+    offerReminderEmail: boolean;
+    infoEmail: boolean;
+    infoInApp: boolean;
 }
 
 export interface NotificationPage {

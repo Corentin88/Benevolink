@@ -12,6 +12,8 @@ import {
 } from 'prisma/generated/prisma/enums';
 import { MailDeliveryError, MailService } from 'src/mail/mail.service';
 import { notificationMail } from 'src/mail/templates';
+import { REMINDER_KINDS, toPreferences, wantsEmail } from './preferences';
+import { reminderStillValid } from './reminder.service';
 
 /** Libellé du bouton et action attendue, par type de notification. */
 const MAIL_ACTIONS: Record<
@@ -42,6 +44,33 @@ const MAIL_ACTIONS: Record<
   event_cancelled: { label: 'Voir mes candidatures', needsAction: false },
   attendance_claim_resolved: {
     label: 'Voir mes candidatures',
+    needsAction: false,
+  },
+  mission_reminder: { label: 'Voir ma mission', needsAction: false },
+  waitlist_offer_reminder: {
+    label: 'Répondre à la proposition',
+    needsAction: true,
+  },
+  // Doublons d'e-mails directs : jamais envoyés par l'outbox (IN_APP_ONLY_KINDS)
+  organization_invitation: { label: 'Voir mes invitations', needsAction: true },
+  organization_invitation_answered: {
+    label: 'Voir l’association',
+    needsAction: false,
+  },
+  organization_transfer_requested: {
+    label: 'Voir mes invitations',
+    needsAction: true,
+  },
+  organization_transfer_answered: {
+    label: 'Voir l’association',
+    needsAction: false,
+  },
+  organization_status_changed: {
+    label: 'Voir l’association',
+    needsAction: false,
+  },
+  organization_verification_changed: {
+    label: 'Voir l’association',
     needsAction: false,
   },
 };
@@ -84,6 +113,8 @@ export interface OutboxRunResult {
  * - Adresse lue au moment de l'envoi : compte supprimé ou adresse non vérifiée → « skipped » ;
  *   adresse changée → nouvelle adresse confirmée.
  * - Journaux et base : code d'erreur technique seulement, jamais l'adresse ni le contenu.
+ * - Lot 5c : préférences et validité des rappels revérifiées juste avant l'envoi
+ *   (« skipped » : PREFERENCE_OFF, OBSOLETE).
  */
 @Injectable()
 export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
@@ -187,6 +218,8 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
         notification: {
           select: {
             kind: true,
+            resource_id: true,
+            dedupe_key: true,
             title: true,
             body: true,
             link: true,
@@ -196,6 +229,7 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
                 mail: true,
                 deleted_at: true,
                 email_verified_at: true,
+                notification_preference: true,
                 profil: { select: { first_name: true }, take: 1 },
               },
             },
@@ -218,7 +252,14 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
           ? 'EMAIL_UNVERIFIED'
           : !SAFE_ADDRESS.test(n.user.mail)
             ? 'INVALID_ADDRESS'
-            : null;
+            : // Lot 5c : préférence relue à l'envoi (désactivée entre-temps → pas d'envoi)
+              !wantsEmail(n.kind, toPreferences(n.user.notification_preference))
+              ? 'PREFERENCE_OFF'
+              : // Rappel obsolète (annulation, report, offre traitée, créneau commencé)
+                REMINDER_KINDS.has(n.kind) &&
+                  !(await reminderStillValid(this.prisma, n, now))
+                ? 'OBSOLETE'
+                : null;
       if (skip) {
         await this.finish(row.id, token, {
           status: email_outbox_status.skipped,

@@ -497,4 +497,113 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       }
     });
   });
+
+  describe('notifications internes (lot 5c)', () => {
+    let orgId: number;
+    const notes = (user: AuthUser) =>
+      prisma.notification.findMany({
+        where: { user_id: user.userId, resource_type: 'organization' },
+        include: { email: true },
+        orderBy: { id: 'asc' },
+      });
+    const clear = () =>
+      prisma.notification.deleteMany({
+        where: { user_id: { in: Object.values(users).map((u) => u.userId) } },
+      });
+
+    beforeAll(async () => {
+      orgId = await createOrg(users.owner.userId, `Asso notif ${SUFFIX}`);
+    });
+    beforeEach(clear);
+    afterAll(clear);
+
+    it('invitation : invité notifié (compte existant), réponse notifiée au propriétaire, sans e-mail en double', async () => {
+      const inv = await clubs.createInvitation(
+        orgId,
+        mailOf('outsider'),
+        users.owner,
+      );
+      const [received] = await notes(users.outsider);
+      expect(received).toMatchObject({
+        kind: 'organization_invitation',
+        link: '/invitations',
+        resource_id: orgId,
+      });
+      expect(received.email).toBeNull(); // e-mail direct d'invitation inchangé
+      expect(await notes(users.owner)).toHaveLength(0); // auteur exclu
+
+      await clubs.declineInvitation(inv.id, users.outsider);
+      const [answer] = await notes(users.owner);
+      expect(answer).toMatchObject({
+        kind: 'organization_invitation_answered',
+        title: 'Invitation déclinée',
+        link: `/club/${orgId}/gestion`,
+      });
+      expect(answer.body).not.toContain('outsider'); // aucune identité de tiers
+      expect(answer.email).toBeNull();
+      await expect(
+        clubs.declineInvitation(inv.id, users.outsider),
+      ).rejects.toThrow(ConflictException);
+      expect(await notes(users.owner)).toHaveLength(1);
+
+      // Adresse sans compte : e-mail seul, aucune notification
+      const count = await prisma.notification.count();
+      await clubs.createInvitation(orgId, mailOf('nobody'), users.owner);
+      expect(await prisma.notification.count()).toBe(count);
+    });
+
+    it('transfert : destinataire puis auteur notifiés', async () => {
+      await prisma.organization_manager.create({
+        data: { organization_id: orgId, user_id: users.manager.userId },
+      });
+      const t = await clubs.requestTransfer(
+        orgId,
+        users.manager.userId,
+        users.owner,
+      );
+      const [req] = await notes(users.manager);
+      expect(req).toMatchObject({
+        kind: 'organization_transfer_requested',
+        link: '/invitations',
+      });
+      await clubs.declineTransfer(t.id, users.manager);
+      const [answer] = await notes(users.owner);
+      expect(answer).toMatchObject({
+        kind: 'organization_transfer_answered',
+        title: 'Transfert de propriété décliné',
+      });
+      expect(answer.email).toBeNull();
+    });
+
+    it('suspension, levée, vérification : équipe notifiée ; vérification inchangée = rien', async () => {
+      await clubs.suspend(orgId, 'Motif confidentiel');
+      for (const member of [users.owner, users.manager]) {
+        const [n] = await notes(member);
+        expect(n).toMatchObject({
+          kind: 'organization_status_changed',
+          title: 'Association suspendue',
+        });
+        expect(n.body).not.toContain('Motif confidentiel');
+        expect(n.email).toBeNull(); // e-mail direct au propriétaire
+      }
+      await clubs.unsuspend(orgId);
+      expect((await notes(users.manager)).map((n) => n.title)).toEqual([
+        'Association suspendue',
+        'Suspension levée',
+      ]);
+
+      await clear();
+      await clubs.setVerification(orgId, true);
+      await clubs.setVerification(orgId, true);
+      const verified = await notes(users.owner);
+      expect(verified).toHaveLength(1);
+      expect(verified[0].kind).toBe('organization_verification_changed');
+      // Pas d'e-mail direct pour la vérification : information facultative via l'outbox
+      expect(verified[0].email?.status).toBe('pending');
+      await prisma.email_outbox.updateMany({
+        where: { notification_id: verified[0].id },
+        data: { status: 'expired' },
+      });
+    });
+  });
 });

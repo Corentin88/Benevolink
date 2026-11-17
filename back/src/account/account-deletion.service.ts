@@ -312,6 +312,9 @@ export class AccountDeletionService {
       }
       // Notifications internes : propres au compte, sans valeur d'historique
       await tx.notification.deleteMany({ where: { user_id: userId } });
+      await tx.notification_preference.deleteMany({
+        where: { user_id: userId },
+      });
       await tx.user.update({
         where: { id: userId },
         data: {

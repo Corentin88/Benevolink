@@ -7,8 +7,13 @@ import {
   ClipboardList,
   LogOut,
   MessageSquareWarning,
+  AlarmClock,
+  Building2,
+  KeyRound,
+  ShieldAlert,
   Ticket,
   UserCheck,
+  UserPlus,
   UserX,
 } from "lucide-react";
 import type { InAppNotification, NotificationKind } from "../../interfaces/Notification";
@@ -26,6 +31,14 @@ const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   engagement_cancelled: { icon: CalendarX, tone: "bg-red-50 text-red-700" },
   event_cancelled: { icon: CalendarX, tone: "bg-red-50 text-red-700" },
   attendance_claim_resolved: { icon: ClipboardCheck, tone: "bg-sky-50 text-sky-700" },
+  mission_reminder: { icon: AlarmClock, tone: "bg-brand-50 text-brand-700" },
+  waitlist_offer_reminder: { icon: Ticket, tone: "bg-violet-50 text-violet-700" },
+  organization_invitation: { icon: UserPlus, tone: "bg-brand-50 text-brand-700" },
+  organization_invitation_answered: { icon: Building2, tone: "bg-sky-50 text-sky-700" },
+  organization_transfer_requested: { icon: KeyRound, tone: "bg-amber-50 text-amber-700" },
+  organization_transfer_answered: { icon: KeyRound, tone: "bg-sky-50 text-sky-700" },
+  organization_status_changed: { icon: ShieldAlert, tone: "bg-amber-50 text-amber-700" },
+  organization_verification_changed: { icon: BadgeCheck, tone: "bg-brand-50 text-brand-700" },
 };
 
 /**

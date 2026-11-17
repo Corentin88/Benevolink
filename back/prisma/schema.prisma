@@ -721,6 +721,7 @@ model user {
   attendance_records              attendance_record[]               @relation("attendance_recorder")
   attendance_claims               attendance_claim[]                @relation("attendance_claim_user")
   attendance_claim_decisions      attendance_claim[]                @relation("attendance_claim_resolver")
+  notification_preference         notification_preference?
 
   @@index([mail], map: "USER_index_0")
 }
@@ -996,6 +997,7 @@ model notification {
   email         email_outbox?
 
   @@unique([user_id, dedupe_key])
+  @@index([created_at])
   @@index([user_id, read_at])
   @@index([user_id, id])
   @@index([event_id])
@@ -1046,4 +1048,30 @@ enum notification_kind {
   engagement_cancelled
   event_cancelled
   attendance_claim_resolved
+  mission_reminder
+  waitlist_offer_reminder
+  organization_invitation
+  organization_invitation_answered
+  organization_transfer_requested
+  organization_transfer_answered
+  organization_status_changed
+  organization_verification_changed
+}
+
+/// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
+/// activé). Ne concerne que les envois facultatifs : alertes de sécurité et de compte, et
+/// changements touchant directement un engagement, ne sont jamais désactivables. Réévaluées au
+/// moment de l'envoi de l'e-mail. Supprimée à l'anonymisation du compte.
+model notification_preference {
+  user_id                Int      @id
+  /// Rappel par e-mail ~24 h avant une mission
+  mission_reminder_email Boolean  @default(true)
+  /// Rappel par e-mail avant l'expiration d'une proposition de place
+  offer_reminder_email   Boolean  @default(true)
+  /// E-mails d'information non indispensables (candidature reçue, réponse à un report…)
+  info_email             Boolean  @default(true)
+  /// Notifications internes d'information (désactivées : ni notification ni e-mail)
+  info_in_app            Boolean  @default(true)
+  updated_at             DateTime @updatedAt @db.DateTime(0)
+  user                   user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }

@@ -37,6 +37,66 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { AdminClubQueryDto } from './dto/membership.dto';
 import { ClubNotificationService } from './club-notification.service';
+import { notify, type NotificationInput } from 'src/notification/notify';
+
+type Tx = Prisma.TransactionClient;
+type OrgNotice = Pick<
+  NotificationInput,
+  'kind' | 'title' | 'body' | 'link' | 'dedupeKey'
+>;
+
+/** Propriétaire et gestionnaires actifs d'une association. */
+async function organizationTeam(tx: Tx, organizationId: number) {
+  const org = await tx.organization.findUnique({
+    where: { id: organizationId },
+    select: {
+      name: true,
+      user: { select: { id: true, deleted_at: true } },
+      organization_manager: {
+        select: { user: { select: { id: true, deleted_at: true } } },
+      },
+    },
+  });
+  if (!org) return { name: 'Association', ids: [] as number[] };
+  const people = [org.user, ...org.organization_manager.map((m) => m.user)];
+  return {
+    name: org.name,
+    ids: [...new Set(people.filter((u) => !u.deleted_at).map((u) => u.id))],
+  };
+}
+
+const organizationName = async (tx: Tx, id: number) =>
+  (
+    await tx.organization.findUniqueOrThrow({
+      where: { id },
+      select: { name: true },
+    })
+  ).name;
+
+/**
+ * Notifications internes du cycle de vie d'une association (lot 5c), écrites dans la
+ * transaction métier. L'e-mail reste l'e-mail direct existant (ClubNotificationService) ;
+ * seule la vérification, sans e-mail direct, passe par l'outbox (information facultative).
+ */
+function organizationNotice(
+  tx: Tx,
+  organizationId: number,
+  userIds: number[],
+  notice: OrgNotice,
+  actorId?: number,
+) {
+  return notify(
+    tx,
+    userIds.map((userId) => ({
+      ...notice,
+      userId,
+      resourceType: 'organization',
+      resourceId: organizationId,
+      eventId: null,
+    })),
+    actorId,
+  );
+}
 
 /** Durée de validité d'une invitation de gestionnaire. */
 export const INVITATION_TTL_DAYS = 7;
@@ -446,30 +506,56 @@ export class ClubService {
 
   async setVerification(id: number, verified: boolean) {
     await this.assertExists(id);
-    await this.prismaService.organization.update({
-      where: { id },
-      data: verified
-        ? {
-            verification: organization_verification.verified,
-            verified_at: new Date(),
-          }
-        : {
-            verification: organization_verification.unverified,
-            verified_at: null,
-          },
+    const target = verified
+      ? organization_verification.verified
+      : organization_verification.unverified;
+    await this.prismaService.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM organization WHERE id = ${id} FOR UPDATE`;
+      const before = await tx.organization.findUniqueOrThrow({
+        where: { id },
+        select: { verification: true },
+      });
+      await tx.organization.update({
+        where: { id },
+        data: verified
+          ? { verification: target, verified_at: new Date() }
+          : { verification: target, verified_at: null },
+      });
+      if (before.verification === target) return;
+      const team = await organizationTeam(tx, id);
+      await organizationNotice(tx, id, team.ids, {
+        kind: 'organization_verification_changed',
+        title: verified ? 'Association vérifiée' : 'Vérification retirée',
+        body: verified
+          ? `« ${team.name} » est désormais signalée comme association vérifiée.`
+          : `La vérification de « ${team.name} » a été retirée par l’administration.`,
+        link: `/club/${id}/gestion`,
+        dedupeKey: `org-verification:${id}:${target}:${Date.now()}`,
+      });
     });
     return this.lifecycleState(id);
   }
 
   async suspend(id: number, reason: string) {
     await this.assertExists(id);
-    await this.prismaService.organization.update({
-      where: { id },
-      data: {
-        status: organization_status.suspended,
-        suspended_at: new Date(),
-        suspension_reason: reason.trim(),
-      },
+    await this.prismaService.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id },
+        data: {
+          status: organization_status.suspended,
+          suspended_at: new Date(),
+          suspension_reason: reason.trim(),
+        },
+      });
+      // Motif réservé à l'e-mail direct du propriétaire
+      const team = await organizationTeam(tx, id);
+      await organizationNotice(tx, id, team.ids, {
+        kind: 'organization_status_changed',
+        title: 'Association suspendue',
+        body: `« ${team.name} » est suspendue par l’administration : ses actions sont bloquées.`,
+        link: `/club/${id}/gestion`,
+        dedupeKey: `org-status:${id}:suspended:${Date.now()}`,
+      });
     });
     void this.notifications.suspensionChanged(id, true);
     return this.lifecycleState(id);
@@ -480,14 +566,24 @@ export class ClubService {
     if (club.status !== organization_status.suspended) {
       throw new ConflictException("Cette association n'est pas suspendue");
     }
-    await this.prismaService.organization.update({
-      where: { id },
-      data: {
-        status: organization_status.active,
-        suspended_at: null,
-        suspension_reason: null,
-        archived_at: null,
-      },
+    await this.prismaService.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id },
+        data: {
+          status: organization_status.active,
+          suspended_at: null,
+          suspension_reason: null,
+          archived_at: null,
+        },
+      });
+      const team = await organizationTeam(tx, id);
+      await organizationNotice(tx, id, team.ids, {
+        kind: 'organization_status_changed',
+        title: 'Suspension levée',
+        body: `« ${team.name} » est de nouveau active.`,
+        link: `/club/${id}/gestion`,
+        dedupeKey: `org-status:${id}:active:${Date.now()}`,
+      });
     });
     void this.notifications.suspensionChanged(id, false);
     return this.lifecycleState(id);
@@ -631,7 +727,7 @@ export class ClubService {
           'Une invitation est déjà en attente pour cet e-mail',
         );
       }
-      return tx.organization_invitation.create({
+      const created = await tx.organization_invitation.create({
         data: {
           organization_id: id,
           mail,
@@ -642,6 +738,27 @@ export class ClubService {
         },
         select: { id: true, mail: true, expires_at: true, created_at: true },
       });
+      // Compte existant pour cette adresse : notification interne en plus de l'e-mail
+      const invitee = await tx.user.findFirst({
+        where: { mail, deleted_at: null },
+        select: { id: true },
+      });
+      if (invitee) {
+        await organizationNotice(
+          tx,
+          id,
+          [invitee.id],
+          {
+            kind: 'organization_invitation',
+            title: 'Invitation à gérer une association',
+            body: `Vous êtes invité(e) à rejoindre l’équipe de « ${await organizationName(tx, id)} ».`,
+            link: '/invitations',
+            dedupeKey: `org-invitation:${created.id}`,
+          },
+          user.userId,
+        );
+      }
+      return created;
     });
     // E-mail après persistance (lien vers /invitations, sans jeton : l'acceptation exige
     // d'être connecté avec ce même e-mail, vérifié)
@@ -792,6 +909,19 @@ export class ClubService {
         },
         update: {},
       });
+      await organizationNotice(
+        tx,
+        invitation.organization_id,
+        [invitation.organization.user_id],
+        {
+          kind: 'organization_invitation_answered',
+          title: 'Invitation acceptée',
+          body: `Une invitation à rejoindre l’équipe de « ${await organizationName(tx, invitation.organization_id)} » a été acceptée.`,
+          link: `/club/${invitation.organization_id}/gestion`,
+          dedupeKey: `org-invitation-answer:${invitationId}`,
+        },
+        user.userId,
+      );
       return {
         organizationId: invitation.organization_id,
         role: 'manager' as const,
@@ -803,7 +933,11 @@ export class ClubService {
 
   async declineInvitation(invitationId: number, user: AuthUser) {
     const result = await this.prismaService.$transaction(async (tx) => {
-      await this.loadInvitationForRecipient(tx, invitationId, user);
+      const invitation = await this.loadInvitationForRecipient(
+        tx,
+        invitationId,
+        user,
+      );
       const { count } = await tx.organization_invitation.updateMany({
         where: {
           id: invitationId,
@@ -814,6 +948,19 @@ export class ClubService {
         data: { declined_at: new Date() },
       });
       if (count === 0) throw new ConflictException('Invitation déjà traitée');
+      await organizationNotice(
+        tx,
+        invitation.organization_id,
+        [invitation.organization.user_id],
+        {
+          kind: 'organization_invitation_answered',
+          title: 'Invitation déclinée',
+          body: `Une invitation à rejoindre l’équipe de « ${await organizationName(tx, invitation.organization_id)} » a été déclinée.`,
+          link: `/club/${invitation.organization_id}/gestion`,
+          dedupeKey: `org-invitation-answer:${invitationId}`,
+        },
+        user.userId,
+      );
       return { id: invitationId, declined: true };
     });
     void this.notifications.invitationAnswered(
@@ -855,13 +1002,27 @@ export class ClubService {
       if (pending > 0) {
         throw new ConflictException('Un transfert est déjà en attente');
       }
-      return tx.organization_ownership_transfer.create({
+      const created = await tx.organization_ownership_transfer.create({
         data: {
           organization_id: id,
           from_user_id: user.userId,
           to_user_id: toUserId,
         },
       });
+      await organizationNotice(
+        tx,
+        id,
+        [toUserId],
+        {
+          kind: 'organization_transfer_requested',
+          title: 'Transfert de propriété proposé',
+          body: `La propriété de « ${await organizationName(tx, id)} » vous est proposée.`,
+          link: '/invitations',
+          dedupeKey: `org-transfer:${created.id}`,
+        },
+        user.userId,
+      );
+      return created;
     });
     void this.notifications.transferRequested(transfer.id);
     return transfer;
@@ -980,6 +1141,19 @@ export class ClubService {
         create: { organization_id: orgId, user_id: transfer.from_user_id },
         update: {},
       });
+      await organizationNotice(
+        tx,
+        orgId,
+        [transfer.from_user_id],
+        {
+          kind: 'organization_transfer_answered',
+          title: 'Transfert de propriété accepté',
+          body: `Le transfert de propriété de « ${await organizationName(tx, orgId)} » a été accepté. Vous restez gestionnaire.`,
+          link: `/club/${orgId}/gestion`,
+          dedupeKey: `org-transfer-answer:${transferId}`,
+        },
+        user.userId,
+      );
       return { organizationId: orgId, role: 'owner' as const };
     });
     void this.notifications.transferAnswered(transferId, true);
@@ -988,7 +1162,11 @@ export class ClubService {
 
   async declineTransfer(transferId: number, user: AuthUser) {
     const result = await this.prismaService.$transaction(async (tx) => {
-      await this.loadTransferForRecipient(tx, transferId, user);
+      const transfer = await this.loadTransferForRecipient(
+        tx,
+        transferId,
+        user,
+      );
       const { count } = await tx.organization_ownership_transfer.updateMany({
         where: { id: transferId, status: ownership_transfer_status.pending },
         data: {
@@ -997,6 +1175,19 @@ export class ClubService {
         },
       });
       if (count === 0) throw new ConflictException('Transfert déjà traité');
+      await organizationNotice(
+        tx,
+        transfer.organization_id,
+        [transfer.from_user_id],
+        {
+          kind: 'organization_transfer_answered',
+          title: 'Transfert de propriété décliné',
+          body: `Le transfert de propriété de « ${await organizationName(tx, transfer.organization_id)} » a été décliné.`,
+          link: `/club/${transfer.organization_id}/gestion`,
+          dedupeKey: `org-transfer-answer:${transferId}`,
+        },
+        user.userId,
+      );
       return { id: transferId, declined: true };
     });
     void this.notifications.transferAnswered(transferId, false);

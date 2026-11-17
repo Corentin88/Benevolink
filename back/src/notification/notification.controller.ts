@@ -2,8 +2,10 @@ import {
   Controller,
   Get,
   HttpCode,
+  Body,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -12,6 +14,7 @@ import { user_role } from 'prisma/generated/prisma/enums';
 import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { ListNotificationsQueryDto } from './dto/list-notifications.dto';
+import { UpdateNotificationPreferencesDto } from './dto/update-preferences.dto';
 import { NotificationService } from './notification.service';
 
 /** Notifications du compte connecté uniquement (lot 5a). */
@@ -32,6 +35,20 @@ export class NotificationController {
   @Get('unread-count')
   async unreadCount(@Req() req: AuthenticatedRequest) {
     return { unread: await this.notifications.unreadCount(req.user) };
+  }
+
+  /** Préférences facultatives du compte connecté (lot 5c). */
+  @Get('preferences')
+  preferences(@Req() req: AuthenticatedRequest) {
+    return this.notifications.getPreferences(req.user);
+  }
+
+  @Patch('preferences')
+  updatePreferences(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: UpdateNotificationPreferencesDto,
+  ) {
+    return this.notifications.updatePreferences(req.user, body);
   }
 
   @Post('read-all')

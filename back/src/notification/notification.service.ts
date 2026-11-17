@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
+import { type NotificationPreferences, toPreferences } from './preferences';
 
 export const NOTIFICATION_PAGE_MAX = 50;
 
@@ -79,5 +80,38 @@ export class NotificationService {
       data: { read_at: new Date() },
     });
     return { marked: count, unread: 0 };
+  }
+
+  /** Préférences du compte connecté ; ligne absente = valeurs par défaut (tout activé). */
+  async getPreferences(user: AuthUser): Promise<NotificationPreferences> {
+    return toPreferences(
+      await this.prisma.notification_preference.findUnique({
+        where: { user_id: user.userId },
+      }),
+    );
+  }
+
+  /** Mise à jour partielle (idempotente) ; seuls les envois facultatifs sont concernés. */
+  async updatePreferences(
+    user: AuthUser,
+    patch: Partial<NotificationPreferences>,
+  ): Promise<NotificationPreferences> {
+    const data = {
+      ...(patch.missionReminderEmail !== undefined && {
+        mission_reminder_email: patch.missionReminderEmail,
+      }),
+      ...(patch.offerReminderEmail !== undefined && {
+        offer_reminder_email: patch.offerReminderEmail,
+      }),
+      ...(patch.infoEmail !== undefined && { info_email: patch.infoEmail }),
+      ...(patch.infoInApp !== undefined && { info_in_app: patch.infoInApp }),
+    };
+    return toPreferences(
+      await this.prisma.notification_preference.upsert({
+        where: { user_id: user.userId },
+        create: { user_id: user.userId, ...data },
+        update: data,
+      }),
+    );
   }
 }

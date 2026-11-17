@@ -304,6 +304,23 @@ export function formatPeriod(start: Date, end: Date, timeZone: string): string {
     : `${day.format(start)} ${time.format(start)} – ${day.format(end)} ${time.format(end)}`;
 }
 
+/** Date et heure lisibles dans le fuseau de l'événement (ex. « samedi 12 décembre 2026 à 09:00 »). */
+export function formatInstant(date: Date, timeZone: string): string {
+  const day = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const time = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${day.format(date)} à ${time.format(date)}`;
+}
+
 /** Changement d'horaire d'une mission : reconfirmation demandée (BL-EVT-03). */
 export function scheduleChangeRequestMail(params: {
   firstName?: string | null;
