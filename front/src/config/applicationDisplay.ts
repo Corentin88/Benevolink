@@ -35,6 +35,20 @@ export const OFFER_STATUS_META: Record<OfferStatus, { label: string; tone: Badge
   cancelled: { label: "Proposition retirée", tone: "neutral" },
 };
 
+/** Résultat d'un pointage (lot 4c). */
+export function attendanceMeta(
+  outcome: "present" | "partial" | "absent",
+  absence: "pending" | "justified" | "unjustified" | null,
+): { label: string; tone: BadgeTone } {
+  if (outcome === "present") return { label: "Participation effectuée", tone: "brand" };
+  if (outcome === "partial") return { label: "Participation partielle", tone: "info" };
+  if (absence === "justified") return { label: "Absence justifiée", tone: "neutral" };
+  if (absence === "unjustified") return { label: "Absence injustifiée", tone: "danger" };
+  return { label: "Absence à examiner", tone: "warning" };
+}
+
+export const formatMinutes = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}` : `${m} min`);
+
 /** Règle validée : désistement tardif à 48 h ou moins du début du créneau. */
 export const LATE_WITHDRAWAL_HOURS = 48;
 export const ATTACHMENT_ACCEPT = "application/pdf,image/png,image/jpeg";

@@ -246,10 +246,20 @@ export class AccountDeletionService {
         where: this.activeTaskWhere(userId, now),
       });
 
-      // ── Désistements : justificatifs effacés, motifs libres retirés (décisions conservées) ──
+      // ── Désistements et demandes sur pointage : justificatifs effacés, textes libres retirés (décisions conservées) ──
       await tx.withdrawal_attachment.updateMany({
-        where: { withdrawal: { user_id: userId }, purged_at: null },
+        where: {
+          purged_at: null,
+          OR: [
+            { withdrawal: { user_id: userId } },
+            { claim: { user_id: userId } },
+          ],
+        },
         data: { data: null, purged_at: now },
+      });
+      await tx.attendance_claim.updateMany({
+        where: { user_id: userId, message: { not: null } },
+        data: { message: null },
       });
       await tx.assignment_withdrawal.updateMany({
         where: { user_id: userId, reason: { not: null } },

@@ -9,6 +9,7 @@ import {
   Flag,
   History,
   ClipboardList,
+  UserCheck,
   ListChecks,
   MapPin,
   Pencil,
@@ -112,6 +113,12 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
             <Link to={`/event/${event.id}/candidatures`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
               <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
               Candidatures
+            </Link>
+          )}
+          {(status === "in_progress" || status === "end" || status === "cancelled") && (
+            <Link to={`/event/${event.id}/presences`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              Participations
             </Link>
           )}
           {status === "draft" && (

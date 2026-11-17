@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ListChecks } from "lucide-react";
+import { ListChecks, UserCheck } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { ApplicationsPanel, WaitlistPanel, WithdrawalsPanel } from "../../components/applications/OrganizerPanels";
@@ -60,10 +60,18 @@ const EventApplicationsPage = () => {
               <EventStatusBadge status={data.event.status as EventStatus} />
               <span>Heure locale : {data.event.timezone}</span>
             </div>
-            <Link to={`/event/${data.event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-              <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
-              Tâches et créneaux
-            </Link>
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/event/${data.event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+                Tâches et créneaux
+              </Link>
+              {data.event.status !== "published" && (
+                <Link to={`/event/${data.event.id}/presences`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  Participations
+                </Link>
+              )}
+            </div>
           </div>
           {readOnly && (
             <Alert tone="info">Événement terminé ou annulé : candidatures et listes d'attente sont consultables, plus modifiables. Les désistements tardifs restent à examiner.</Alert>

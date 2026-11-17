@@ -23,6 +23,8 @@ import {
 } from "../../config/applicationDisplay";
 import type { MissionSlot, MyApplication, MyAssignment } from "../../interfaces/Application";
 import { useApplicationActions, useMyApplications } from "../../services/hooks/use-application.service";
+import { useMyAttendance } from "../../services/hooks/use-attendance.service";
+import MissionAttendance from "../../components/attendance/MissionAttendance";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
 
@@ -49,6 +51,8 @@ const SlotLine = ({ slot }: { slot: MissionSlot }) => (
  */
 const MyApplicationsPage = () => {
   const { data, isLoading, isError, error } = useMyApplications();
+  const attendance = useMyAttendance();
+  const [now] = useState(() => Date.now());
   const actions = useApplicationActions();
   const [tab, setTab] = useState<Tab>("current");
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -179,6 +183,11 @@ const MyApplicationsPage = () => {
                               {ASSIGNMENT_STATUS_META[m.status].label}
                             </Badge>
                           </div>
+                          {new Date(m.slot.end).getTime() <= now && (
+                            <p className="text-xs text-ink-subtle">
+                              Mission terminée : l'équipe organisatrice doit encore confirmer votre participation.
+                            </p>
+                          )}
                           {m.pendingReconfirmationId && (
                             <Alert tone="warning">
                               L'horaire a changé : <Link to="/mes-reconfirmations" className="font-medium underline">confirmez ou refusez le nouvel horaire</Link>.
@@ -236,6 +245,10 @@ const MyApplicationsPage = () => {
                         <Badge tone={ASSIGNMENT_STATUS_META[m.status].tone}>Mission · {ASSIGNMENT_STATUS_META[m.status].label}</Badge>
                       </div>
                       {m.cancel_reason && <p className="text-sm text-ink-muted">{m.cancel_reason}</p>}
+                      <MissionAttendance
+                        mission={m}
+                        result={attendance.data?.find((r) => r.assignmentId === m.id)}
+                      />
                       {m.withdrawal && (
                         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
                           <Badge tone={WITHDRAWAL_STATUS_META[m.withdrawal.status].tone}>
