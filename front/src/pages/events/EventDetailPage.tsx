@@ -8,6 +8,7 @@ import {
   Eye,
   Flag,
   History,
+  ClipboardList,
   ListChecks,
   MapPin,
   Pencil,
@@ -107,6 +108,12 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
             <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
             Tâches et créneaux
           </Link>
+          {status !== "draft" && (
+            <Link to={`/event/${event.id}/candidatures`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
+              Candidatures
+            </Link>
+          )}
           {status === "draft" && (
             <>
               <Button

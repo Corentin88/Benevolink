@@ -257,6 +257,7 @@ const MyApplicationsPage = () => {
                     <Card as="li" key={`ha${a.id}`} className="flex flex-wrap items-start justify-between gap-2">
                       <SlotLine slot={a.slot} />
                       <Badge tone={APPLICATION_STATE_META[a.state].tone}>Candidature · {APPLICATION_STATE_META[a.state].label}</Badge>
+                      {a.decision_note && <p className="text-sm text-ink-muted">Motif de l'organisateur : « {a.decision_note} »</p>}
                     </Card>
                   ))}
                   {pastApps.length + pastMissions.length === 0 && <p className="text-sm text-ink-muted">Aucun historique.</p>}

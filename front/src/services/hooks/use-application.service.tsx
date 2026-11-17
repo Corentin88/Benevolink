@@ -53,3 +53,55 @@ export function useApplicationActions() {
         declineOffer: useMutation({ mutationFn: (id: number) => ApplicationApi.declineOffer(id), ...options }),
     };
 }
+
+/** Candidatures et créneaux d'un événement géré (équipe de l'association). */
+export function useEventApplications(eventId: number, enabled = true) {
+    return useQuery({
+        queryKey: ["applications", "event", eventId],
+        queryFn: () => ApplicationApi.eventApplications(eventId),
+        enabled: enabled && eventId > 0,
+        retry: false,
+        // Réponses des bénévoles et propositions qui expirent : vue rafraîchie régulièrement
+        refetchInterval: 60_000,
+    });
+}
+
+export function useEventWithdrawals(eventId: number, enabled = true) {
+    return useQuery({
+        queryKey: ["applications", "withdrawals", eventId],
+        queryFn: () => ApplicationApi.eventWithdrawals(eventId),
+        enabled: enabled && eventId > 0,
+        retry: false,
+    });
+}
+
+export function useOrganizerApplicationActions() {
+    const queryClient = useQueryClient();
+    const options = {
+        onSettled: () =>
+            queryClient.invalidateQueries({
+                predicate: (query) => KEY_ROOTS.includes(String(query.queryKey[0])),
+            }),
+    };
+    return {
+        decide: useMutation({
+            mutationFn: (v: { id: number; decision: "accept" | "deny"; note?: string }) =>
+                ApplicationApi.decide(v.id, v.decision, v.note),
+            ...options,
+        }),
+        offerSeat: useMutation({
+            mutationFn: (v: { slotId: number; applicationId: number }) => ApplicationApi.offerSeat(v.slotId, v.applicationId),
+            ...options,
+        }),
+        cancelOffer: useMutation({ mutationFn: (id: number) => ApplicationApi.cancelOffer(id), ...options }),
+        reviewWithdrawal: useMutation({
+            mutationFn: (v: { id: number; justified: boolean; penaltyApplicable?: boolean; note?: string }) =>
+                ApplicationApi.reviewWithdrawal(v.id, {
+                    justified: v.justified,
+                    penaltyApplicable: v.penaltyApplicable,
+                    note: v.note || undefined,
+                }),
+            ...options,
+        }),
+    };
+}

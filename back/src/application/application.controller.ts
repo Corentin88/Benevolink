@@ -25,6 +25,7 @@ import {
 import { ATTACHMENT_MAX_BYTES } from './application-rules';
 import {
   ApplyDto,
+  DecideApplicationDto,
   OfferSeatDto,
   ReviewWithdrawalDto,
   WithdrawAssignmentDto,
@@ -129,7 +130,42 @@ export class ApplicationController {
     return this.applications.declineOffer(id, req.user);
   }
 
-  // ------------------------------ Organisateur (API ; écrans au lot 4b) ------------------------------
+  // ------------------------------ Équipe de l'association (lot 4b) ------------------------------
+
+  @Get('event/:id/applications')
+  eventApplications(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.applications.eventApplications(id, req.user);
+  }
+
+  @Get('event/:id/withdrawals')
+  eventWithdrawals(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.applications.eventWithdrawals(id, req.user);
+  }
+
+  @Post('applications/:id/decision')
+  @HttpCode(200)
+  decide(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: DecideApplicationDto,
+  ) {
+    return this.applications.decide(id, dto, req.user);
+  }
+
+  @Post('waitlist-offers/:id/cancel')
+  @HttpCode(200)
+  cancelOffer(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.applications.cancelOffer(id, req.user);
+  }
 
   @Get('task-slot/:id/waitlist')
   waitlist(

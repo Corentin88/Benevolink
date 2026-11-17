@@ -35,6 +35,8 @@ export interface MyApplication {
     created_at: string;
     waitlisted_at: string | null;
     decided_at: string | null;
+    /** Motif communiqué par l'organisateur (refus) */
+    decision_note?: string | null;
     withdrawn_at: string | null;
     slot_id: number;
     slot: MissionSlot;
@@ -67,4 +69,83 @@ export interface MyAssignment {
 export interface MyApplications {
     applications: MyApplication[];
     assignments: MyAssignment[];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gestion par l'équipe de l'association (lot 4b)
+// ---------------------------------------------------------------------------------------------
+
+export interface ManagedSlot {
+    id: number;
+    start: string;
+    end: string;
+    capacity: number;
+    status: "open" | "closed" | "cancelled";
+    task: { id: number; name: string };
+    /** Places occupées par des affectations */
+    held: number;
+    /** Places réservées par des propositions en attente de réponse */
+    offered: number;
+    free: number;
+}
+
+export interface ManagedOffer {
+    id: number;
+    status: OfferStatus;
+    offered_at: string;
+    expires_at: string;
+    responded_at: string | null;
+}
+
+export interface ApplicationBlocker {
+    code: string;
+    message: string;
+}
+
+export interface ManagedApplication {
+    id: number;
+    slotId: number;
+    state: ApplicationState;
+    message: string | null;
+    createdAt: string;
+    waitlistedAt: string | null;
+    waitlistPosition: number | null;
+    decidedAt: string | null;
+    decidedBy: string | null;
+    decisionNote: string | null;
+    withdrawnAt: string | null;
+    volunteer: { id: number; name: string; emailVerified: boolean; skills: string[] };
+    offers: ManagedOffer[];
+    /** Raisons indicatives empêchant l'acceptation (l'API recontrôle toujours) */
+    blockers: ApplicationBlocker[];
+}
+
+export interface EventApplications {
+    event: { id: number; name: string | null; status: string; timezone: string };
+    slots: ManagedSlot[];
+    applications: ManagedApplication[];
+}
+
+export interface ManagedWithdrawal {
+    id: number;
+    withdrawnAt: string;
+    hoursBefore: number;
+    late: boolean;
+    reason: string | null;
+    status: WithdrawalStatus;
+    reviewedAt: string | null;
+    reviewedBy: string | null;
+    reviewNote: string | null;
+    penaltyApplicable: boolean | null;
+    karmaStatus: "pending" | "confirmed" | "dismissed" | null;
+    slot: { id: number; start: string; end: string; task: { id: number; name: string } };
+    volunteer: { id: number; name: string };
+    attachment: {
+        file_name: string;
+        mime_type: string;
+        size: number;
+        created_at: string;
+        purge_after: string;
+        purged_at: string | null;
+    } | null;
 }

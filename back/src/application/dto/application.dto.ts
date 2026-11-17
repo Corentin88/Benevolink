@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -61,4 +62,17 @@ export class OfferSeatDto {
   @IsInt()
   @Min(1)
   applicationId?: number;
+}
+
+/** Décision de l'équipe sur une candidature : `POST /applications/:id/decision`. */
+export class DecideApplicationDto {
+  @IsIn(['accept', 'deny'])
+  decision: 'accept' | 'deny';
+
+  /** Motif communiqué au bénévole (surtout en cas de refus) */
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }

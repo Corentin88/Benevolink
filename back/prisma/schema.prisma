@@ -630,6 +630,7 @@ model user {
   karma_events                    karma_event[]                     @relation("karma_user")
   karma_decisions                 karma_event[]                     @relation("karma_decider")
   waitlist_offers_made            waitlist_offer[]
+  application_decisions           user_apply_task[]                 @relation("application_decider")
 
   @@index([mail], map: "USER_index_0")
 }
@@ -676,8 +677,14 @@ model user_apply_task {
   /// unicité en base d'une candidature active par (bénévole, créneau)
   active_slot_id  Int?
   offers          waitlist_offer[]
+  /// Auteur de la décision (accept / denied) : équipe de l'association (lot 4b)
+  decided_by_id   Int?
+  decided_by      user?                       @relation("application_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Motif communiqué au bénévole en cas de refus (facultatif)
+  decision_note   String?                     @db.VarChar(500)
 
   @@unique([user_id, active_slot_id])
+  @@index([decided_by_id])
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
   @@index([slot_id])

@@ -1,5 +1,5 @@
 import type { BadgeTone } from "../components/ui/Badge";
-import type { ApplicationState, AssignmentStatus, WithdrawalStatus } from "../interfaces/Application";
+import type { ApplicationState, AssignmentStatus, OfferStatus, WithdrawalStatus } from "../interfaces/Application";
 
 /** États d'une candidature (vue bénévole). */
 export const APPLICATION_STATE_META: Record<ApplicationState, { label: string; tone: BadgeTone }> = {
@@ -25,6 +25,14 @@ export const WITHDRAWAL_STATUS_META: Record<WithdrawalStatus, { label: string; t
   pending_review: { label: "Motif en cours d'examen", tone: "warning" },
   justified: { label: "Motif accepté", tone: "brand" },
   unjustified: { label: "Motif non retenu", tone: "danger" },
+};
+
+export const OFFER_STATUS_META: Record<OfferStatus, { label: string; tone: BadgeTone }> = {
+  pending: { label: "Place proposée", tone: "brand" },
+  accepted: { label: "Proposition acceptée", tone: "brand" },
+  declined: { label: "Proposition refusée", tone: "neutral" },
+  expired: { label: "Proposition expirée", tone: "warning" },
+  cancelled: { label: "Proposition retirée", tone: "neutral" },
 };
 
 /** Règle validée : désistement tardif à 48 h ou moins du début du créneau. */

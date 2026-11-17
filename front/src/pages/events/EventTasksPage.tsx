@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { Ban, CalendarClock, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { Ban, CalendarClock, ClipboardList, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { SlotRow } from "../../components/tasks/TaskPublicCard";
@@ -145,6 +145,12 @@ const EventTasksPage = () => {
                   Ajouter une tâche
                 </Button>
               </div>
+            )}
+            {!isDraft && (
+              <Link to={`/event/${event.id}/candidatures`} className={buttonClasses({ variant: "secondary" })}>
+                <ClipboardList className="w-4 h-4" aria-hidden="true" />
+                Candidatures
+              </Link>
             )}
           </div>
 

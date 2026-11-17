@@ -13,6 +13,7 @@ import MyEventsPage from "./pages/events/MyEventsPage";
 import EventTasksPage from "./pages/events/EventTasksPage";
 import MyReconfirmationsPage from "./pages/events/MyReconfirmationsPage";
 import MyApplicationsPage from "./pages/applications/MyApplicationsPage";
+import EventApplicationsPage from "./pages/applications/EventApplicationsPage";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
 import ClubManagePage from "./pages/ClubManagePage";
@@ -114,6 +115,7 @@ const App = () => {
                   <Route path="/event/create" element={<EventFormPage />} />
                   <Route path="/event/:id/edit" element={<EventFormPage />} />
                   <Route path="/event/:id/taches" element={<EventTasksPage />} />
+                  <Route path="/event/:id/candidatures" element={<EventApplicationsPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/feedback/:eventId" element={<FeedbackPage />} />
                 </Route>

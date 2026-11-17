@@ -46,6 +46,7 @@ import {
 } from './application-rules';
 import {
   ApplyDto,
+  DecideApplicationDto,
   OfferSeatDto,
   ReviewWithdrawalDto,
   WithdrawAssignmentDto,
@@ -744,6 +745,573 @@ export class ApplicationService {
     return this.offerView(offerId);
   }
 
+  /** Retrait d'une proposition en attente par l'équipe : la place redevient libre, le bénévole reste en liste. */
+  async cancelOffer(offerId: number, user: AuthUser) {
+    const head = await this.prisma.waitlist_offer.findUnique({
+      where: { id: offerId },
+      select: {
+        slot_id: true,
+        application_id: true,
+        slot: {
+          select: { task_id: true, task: { select: { event_id: true } } },
+        },
+      },
+    });
+    if (!head) throw new NotFoundException('Proposition introuvable');
+    await this.resourceAccess.assertCanManageEvent(
+      head.slot.task.event_id,
+      user,
+    );
+    const now = new Date();
+    await readCommitted(this.prisma, async (tx) => {
+      await this.lockSlot(tx, head.slot.task_id, head.slot_id, 'update');
+      await tx.$queryRaw`SELECT id FROM user_apply_task WHERE id = ${head.application_id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM waitlist_offer WHERE id = ${offerId} FOR UPDATE`;
+      const offer = await tx.waitlist_offer.findUniqueOrThrow({
+        where: { id: offerId },
+        select: { status: true },
+      });
+      if (offer.status === waitlist_offer_status.cancelled) return; // idempotent
+      if (offer.status !== waitlist_offer_status.pending)
+        throw conflict(
+          'Cette proposition n’est plus en attente de réponse.',
+          'OFFER_CLOSED',
+          { status: offer.status },
+        );
+      await tx.waitlist_offer.update({
+        where: { id: offerId },
+        data: { status: waitlist_offer_status.cancelled, responded_at: now },
+      });
+    });
+    return this.offerView(offerId);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Gestion organisateur (lot 4b)
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Décision de l'équipe sur une candidature (BL-CAND-03). Acceptation : affectation confirmée
+   * créée sous verrous après contrôle de l'état réel (adresse vérifiée, créneau actif, capacité
+   * hors places proposées, doublon, chevauchement, reconfirmation en attente). Refus : la
+   * candidature sort (y compris de la liste d'attente), sa proposition éventuelle est retirée.
+   */
+  async decide(id: number, dto: DecideApplicationDto, user: AuthUser) {
+    const head = await this.prisma.user_apply_task.findUnique({
+      where: { id },
+      select: {
+        user_id: true,
+        slot_id: true,
+        slot: {
+          select: { task_id: true, task: { select: { event_id: true } } },
+        },
+      },
+    });
+    if (!head?.slot_id || !head.slot)
+      throw new NotFoundException('Candidature introuvable');
+    await this.resourceAccess.assertCanManageEvent(
+      head.slot.task.event_id,
+      user,
+    );
+    if (head.user_id === user.userId)
+      throw conflict(
+        'Vous ne pouvez pas décider de votre propre candidature.',
+        'SELF_DECISION',
+      );
+    const slotId = head.slot_id;
+    const accept = dto.decision === 'accept';
+    const now = new Date();
+    try {
+      await readCommitted(this.prisma, async (tx) => {
+        await this.lockSlot(
+          tx,
+          head.slot!.task_id,
+          slotId,
+          accept ? 'update' : 'share',
+        );
+        await tx.$queryRaw`SELECT id FROM user_apply_task WHERE id = ${id} FOR UPDATE`;
+        await this.lockUser(tx, head.user_id);
+        const app = await tx.user_apply_task.findUniqueOrThrow({
+          where: { id },
+          select: {
+            state: true,
+            user: { select: { email_verified_at: true, deleted_at: true } },
+          },
+        });
+        const target = accept
+          ? user_apply_task_state.accept
+          : user_apply_task_state.denied;
+        if (app.state === target) return; // idempotent
+        if (accept) {
+          if (app.state !== user_apply_task_state.in_progress)
+            throw conflict(
+              app.state === user_apply_task_state.waitlisted
+                ? 'Ce bénévole est en liste d’attente : proposez-lui une place libérée.'
+                : 'Cette candidature n’est plus en attente de décision.',
+              'APPLICATION_NOT_PENDING',
+              { state: app.state },
+            );
+          await this.assertAcceptable(tx, id, head.user_id, slotId, app.user);
+          const slot = await this.loadSlot(slotId, tx);
+          const seats = await this.seats(tx, slotId, slot.capacity);
+          if (seats.free === 0)
+            throw conflict(
+              seats.offered > 0
+                ? 'Créneau complet : les places restantes sont réservées par des propositions en cours.'
+                : 'Créneau complet : aucune place disponible.',
+              'SLOT_FULL',
+              seats,
+            );
+          await tx.task_assign.create({
+            data: {
+              task_id: slot.task.id,
+              slot_id: slotId,
+              user_id: head.user_id,
+              status: assignment_status.active,
+              active_slot_id: slotId,
+              slot_task: [],
+            },
+          });
+          await tx.user_apply_task.update({
+            where: { id },
+            data: {
+              state: user_apply_task_state.accept,
+              decided_at: now,
+              decided_by_id: user.userId,
+              decision_note: dto.note || null,
+            },
+          });
+          return;
+        }
+        if (
+          app.state !== user_apply_task_state.in_progress &&
+          app.state !== user_apply_task_state.waitlisted
+        )
+          throw conflict(
+            'Cette candidature n’est plus en attente de décision.',
+            'APPLICATION_NOT_PENDING',
+            { state: app.state },
+          );
+        await tx.user_apply_task.update({
+          where: { id },
+          data: {
+            state: user_apply_task_state.denied,
+            active_slot_id: null,
+            decided_at: now,
+            decided_by_id: user.userId,
+            decision_note: dto.note || null,
+          },
+        });
+        await tx.waitlist_offer.updateMany({
+          where: { application_id: id, status: waitlist_offer_status.pending },
+          data: { status: waitlist_offer_status.cancelled, responded_at: now },
+        });
+        await tx.assignment_reconfirmation.updateMany({
+          where: { application_id: id, status: reconfirmation_status.pending },
+          data: { status: reconfirmation_status.cancelled, responded_at: now },
+        });
+      });
+    } catch (e) {
+      if (isUniqueViolation(e))
+        throw conflict(
+          'Ce bénévole est déjà affecté à ce créneau.',
+          'ALREADY_ASSIGNED',
+        );
+      throw e;
+    }
+    return this.applicationView(id);
+  }
+
+  /**
+   * Vue de gestion d'un événement (équipe) : créneaux avec capacité réelle, toutes les
+   * candidatures avec rang en liste d'attente, propositions, auteur des décisions et, pour les
+   * candidatures en attente, les raisons qui empêcheraient de les accepter maintenant (indicatif :
+   * la décision est toujours recontrôlée sous verrou).
+   */
+  async eventApplications(eventId: number, user: AuthUser) {
+    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, name: true, status: true, timezone: true },
+    });
+    if (!event) throw new NotFoundException('Événement introuvable');
+    const [slots, rows] = await Promise.all([
+      this.prisma.task_slot.findMany({
+        where: { task: { event_id: eventId } },
+        orderBy: [{ start: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          start: true,
+          end: true,
+          capacity: true,
+          status: true,
+          task: { select: { id: true, name: true } },
+          _count: {
+            select: {
+              task_assign: { where: SEAT_HOLDING },
+              waitlist_offers: {
+                where: { status: waitlist_offer_status.pending },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.user_apply_task.findMany({
+        where: { slot: { task: { event_id: eventId } } },
+        orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          slot_id: true,
+          state: true,
+          message: true,
+          created_at: true,
+          waitlisted_at: true,
+          decided_at: true,
+          withdrawn_at: true,
+          decision_note: true,
+          decided_by: {
+            select: {
+              id: true,
+              deleted_at: true,
+              profil: {
+                select: { first_name: true, last_name: true },
+                take: 1,
+              },
+            },
+          },
+          user: {
+            select: {
+              id: true,
+              email_verified_at: true,
+              deleted_at: true,
+              profil: {
+                select: { first_name: true, last_name: true },
+                take: 1,
+              },
+              user_skill: { select: { skill_name: true } },
+            },
+          },
+          offers: {
+            orderBy: { id: 'desc' },
+            select: {
+              id: true,
+              status: true,
+              offered_at: true,
+              expires_at: true,
+              responded_at: true,
+            },
+          },
+          reconfirmations: {
+            where: { status: reconfirmation_status.pending },
+            select: { id: true },
+          },
+        },
+      }),
+    ]);
+
+    const slotViews = slots.map((s) => {
+      const held = s._count.task_assign;
+      const offered = s._count.waitlist_offers;
+      return {
+        id: s.id,
+        start: s.start,
+        end: s.end,
+        capacity: s.capacity,
+        status: s.status,
+        task: s.task,
+        held,
+        offered,
+        free: freeSeats(s.capacity, held, offered),
+      };
+    });
+    const slotById = new Map(slotViews.map((s) => [s.id, s]));
+
+    // Contraintes des bénévoles en attente de décision : missions confirmées et reconfirmations
+    const pendingUsers = [
+      ...new Set(
+        rows
+          .filter((r) => r.state === user_apply_task_state.in_progress)
+          .map((r) => r.user.id),
+      ),
+    ];
+    const [busy, pendingReconf] = pendingUsers.length
+      ? await Promise.all([
+          this.prisma.task_assign.findMany({
+            where: {
+              user_id: { in: pendingUsers },
+              status: { in: CONFIRMED_ASSIGNMENT_STATUSES },
+              slot: { status: { not: task_slot_status.cancelled } },
+            },
+            select: {
+              user_id: true,
+              slot: { select: { id: true, start: true, end: true } },
+            },
+          }),
+          this.prisma.assignment_reconfirmation.findMany({
+            where: {
+              user_id: { in: pendingUsers },
+              status: reconfirmation_status.pending,
+            },
+            select: {
+              user_id: true,
+              application_id: true,
+              previous_start: true,
+              previous_end: true,
+              proposed_start: true,
+              proposed_end: true,
+            },
+          }),
+        ])
+      : [[], []];
+
+    const now = Date.now();
+    const overlaps = (
+      a: { start: Date; end: Date },
+      s: { start: Date; end: Date },
+    ) => a.start < s.end && a.end > s.start;
+    const positions = new Map<number, number>();
+    const waitlisted = rows
+      .filter((r) => r.state === user_apply_task_state.waitlisted)
+      .sort(
+        (a, b) =>
+          (a.waitlisted_at?.getTime() ?? 0) -
+            (b.waitlisted_at?.getTime() ?? 0) || a.id - b.id,
+      );
+    const perSlot = new Map<number, number>();
+    for (const r of waitlisted) {
+      const n = (perSlot.get(r.slot_id!) ?? 0) + 1;
+      perSlot.set(r.slot_id!, n);
+      positions.set(r.id, n);
+    }
+
+    const applications = rows.map((r) => {
+      const slot = slotById.get(r.slot_id!)!;
+      const blockers: { code: string; message: string }[] = [];
+      if (r.state === user_apply_task_state.in_progress) {
+        if (!LISTED_EVENT_STATUSES.includes(event.status))
+          blockers.push({
+            code: 'EVENT_NOT_OPEN',
+            message: 'Événement non publié ou terminé.',
+          });
+        if (slot.status === task_slot_status.cancelled)
+          blockers.push({ code: 'SLOT_CANCELLED', message: 'Créneau annulé.' });
+        else if (slot.start.getTime() <= now)
+          blockers.push({
+            code: 'SLOT_STARTED',
+            message: 'Créneau déjà commencé.',
+          });
+        if (slot.free === 0)
+          blockers.push({
+            code: 'SLOT_FULL',
+            message:
+              slot.offered > 0
+                ? 'Créneau complet (places réservées par des propositions en cours).'
+                : 'Créneau complet.',
+          });
+        if (!r.user.email_verified_at || r.user.deleted_at)
+          blockers.push({
+            code: 'EMAIL_NOT_VERIFIED',
+            message: 'Adresse e-mail du bénévole non vérifiée.',
+          });
+        if (r.reconfirmations.length > 0)
+          blockers.push({
+            code: 'RECONFIRMATION_PENDING',
+            message:
+              'Le bénévole doit d’abord confirmer le nouvel horaire du créneau.',
+          });
+        else if (
+          pendingReconf.some(
+            (c) =>
+              c.user_id === r.user.id &&
+              c.application_id !== r.id &&
+              (overlaps(
+                { start: c.proposed_start, end: c.proposed_end },
+                slot,
+              ) ||
+                overlaps(
+                  { start: c.previous_start, end: c.previous_end },
+                  slot,
+                )),
+          )
+        )
+          blockers.push({
+            code: 'RECONFIRMATION_CONFLICT',
+            message:
+              'Un changement d’horaire en attente de réponse du bénévole chevauche ce créneau.',
+          });
+        if (
+          busy.some(
+            (b) =>
+              b.user_id === r.user.id &&
+              b.slot &&
+              b.slot.id !== slot.id &&
+              overlaps(b.slot, slot),
+          )
+        )
+          blockers.push({
+            code: 'SCHEDULE_OVERLAP',
+            message:
+              'Le bénévole a déjà une mission confirmée sur un horaire qui chevauche.',
+          });
+      }
+      return {
+        id: r.id,
+        slotId: r.slot_id!,
+        state: r.state,
+        message: r.message,
+        createdAt: r.created_at,
+        waitlistedAt: r.waitlisted_at,
+        waitlistPosition: positions.get(r.id) ?? null,
+        decidedAt: r.decided_at,
+        decidedBy: r.decided_by ? displayName(r.decided_by) : null,
+        decisionNote: r.decision_note,
+        withdrawnAt: r.withdrawn_at,
+        volunteer: {
+          id: r.user.id,
+          name: displayName(r.user),
+          emailVerified: !!r.user.email_verified_at && !r.user.deleted_at,
+          skills: r.user.user_skill.map((s) => s.skill_name),
+        },
+        offers: r.offers,
+        blockers,
+      };
+    });
+
+    return { event, slots: slotViews, applications };
+  }
+
+  /** Désistements des créneaux d'un événement (équipe) : motifs, justificatif (métadonnées), décision. */
+  async eventWithdrawals(eventId: number, user: AuthUser) {
+    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    const rows = await this.prisma.assignment_withdrawal.findMany({
+      where: { slot: { task: { event_id: eventId } } },
+      orderBy: [{ withdrawn_at: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        withdrawn_at: true,
+        hours_before: true,
+        late: true,
+        reason: true,
+        status: true,
+        reviewed_at: true,
+        review_note: true,
+        penalty_applicable: true,
+        slot: {
+          select: {
+            id: true,
+            start: true,
+            end: true,
+            task: { select: { id: true, name: true } },
+          },
+        },
+        user: {
+          select: {
+            id: true,
+            deleted_at: true,
+            profil: { select: { first_name: true, last_name: true }, take: 1 },
+          },
+        },
+        reviewed_by: {
+          select: {
+            id: true,
+            deleted_at: true,
+            profil: { select: { first_name: true, last_name: true }, take: 1 },
+          },
+        },
+        attachment: {
+          select: {
+            file_name: true,
+            mime_type: true,
+            size: true,
+            created_at: true,
+            purge_after: true,
+            purged_at: true,
+          },
+        },
+        karma_events: {
+          where: { kind: karma_event_kind.late_withdrawal },
+          select: { status: true },
+          take: 1,
+        },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      withdrawnAt: r.withdrawn_at,
+      hoursBefore: r.hours_before,
+      late: r.late,
+      reason: r.reason,
+      status: r.status,
+      reviewedAt: r.reviewed_at,
+      reviewedBy: r.reviewed_by ? displayName(r.reviewed_by) : null,
+      reviewNote: r.review_note,
+      penaltyApplicable: r.penalty_applicable,
+      karmaStatus: r.karma_events[0]?.status ?? null,
+      slot: r.slot,
+      volunteer: { id: r.user.id, name: displayName(r.user) },
+      attachment: r.attachment,
+    }));
+  }
+
+  /** Contrôles d'acceptation propres au bénévole (sous verrous, dans la transaction). */
+  private async assertAcceptable(
+    tx: Tx,
+    applicationId: number,
+    volunteerId: number,
+    slotId: number,
+    volunteer: { email_verified_at: Date | null; deleted_at: Date | null },
+  ) {
+    if (!volunteer.email_verified_at || volunteer.deleted_at)
+      throw conflict(
+        'L’adresse e-mail de ce bénévole n’est pas vérifiée : acceptation impossible.',
+        'EMAIL_NOT_VERIFIED',
+      );
+    const slot = await this.loadSlot(slotId, tx);
+    this.assertSlotActive(slot);
+    const existing = await tx.task_assign.findFirst({
+      where: {
+        slot_id: slotId,
+        user_id: volunteerId,
+        status: { not: assignment_status.cancelled },
+      },
+      select: { id: true },
+    });
+    if (existing)
+      throw conflict(
+        'Ce bénévole est déjà affecté à ce créneau.',
+        'ALREADY_ASSIGNED',
+      );
+    const reconfirmations = await tx.assignment_reconfirmation.findMany({
+      where: { user_id: volunteerId, status: reconfirmation_status.pending },
+      select: {
+        application_id: true,
+        previous_start: true,
+        previous_end: true,
+        proposed_start: true,
+        proposed_end: true,
+      },
+    });
+    if (reconfirmations.some((r) => r.application_id === applicationId))
+      throw conflict(
+        'Le bénévole doit d’abord confirmer le nouvel horaire de ce créneau.',
+        'RECONFIRMATION_PENDING',
+      );
+    const hits = (start: Date, end: Date) =>
+      start < slot.end && end > slot.start;
+    if (
+      reconfirmations.some(
+        (r) =>
+          hits(r.proposed_start, r.proposed_end) ||
+          hits(r.previous_start, r.previous_end),
+      )
+    )
+      throw conflict(
+        'Un changement d’horaire en attente de réponse du bénévole chevauche ce créneau.',
+        'RECONFIRMATION_CONFLICT',
+      );
+    await this.assertNoOverlap(tx, volunteerId, slot, true);
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Tâches périodiques (EventLifecycleService)
   // ---------------------------------------------------------------------------------------------
@@ -807,6 +1375,7 @@ export class ApplicationService {
           created_at: true,
           waitlisted_at: true,
           decided_at: true,
+          decision_note: true,
           withdrawn_at: true,
           slot_id: true,
           slot: slotSelect,
@@ -1032,6 +1601,7 @@ export class ApplicationService {
     tx: Tx,
     userId: number,
     slot: { id: number; start: Date; end: Date },
+    forOrganizer = false,
   ) {
     const other = await tx.task_assign.findFirst({
       where: {
@@ -1050,7 +1620,7 @@ export class ApplicationService {
     });
     if (other)
       throw conflict(
-        `Ce créneau chevauche votre mission « ${other.task.name} » (${other.task.event.name ?? 'autre événement'}).`,
+        `Ce créneau chevauche ${forOrganizer ? 'une mission confirmée du bénévole' : 'votre mission'} « ${other.task.name} » (${other.task.event.name ?? 'autre événement'}).`,
         'SCHEDULE_OVERLAP',
       );
   }

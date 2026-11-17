@@ -53,7 +53,14 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
   let apps: ApplicationService;
   let orgId: number;
   const users: Record<
-    'owner' | 'outsider' | 'v1' | 'v2' | 'v3' | 'unverified',
+    | 'owner'
+    | 'manager'
+    | 'admin'
+    | 'outsider'
+    | 'v1'
+    | 'v2'
+    | 'v3'
+    | 'unverified',
     AuthUser
   > = {} as never;
 
@@ -93,6 +100,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       where: { event_id: { in: eventIds } },
     });
     await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
+    await prisma.organization_manager.deleteMany({
+      where: { organization_id: { in: orgs.map((o) => o.id) } },
+    });
     await prisma.organization.deleteMany({
       where: { id: { in: orgs.map((o) => o.id) } },
     });
@@ -217,19 +227,29 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       update: {},
       create: { name: 'Autre' },
     });
-    for (const name of ['owner', 'outsider', 'v1', 'v2', 'v3', 'unverified']) {
+    for (const name of [
+      'owner',
+      'manager',
+      'admin',
+      'outsider',
+      'v1',
+      'v2',
+      'v3',
+      'unverified',
+    ] as const) {
+      const role = name === 'admin' ? user_role.admin : user_role.volunteer;
       const u = await prisma.user.create({
         data: {
           mail: mailOf(name),
           password: 'x',
-          role: user_role.volunteer,
+          role,
           email_verified_at: name === 'unverified' ? null : new Date(),
           profil: { create: { first_name: name, last_name: 'Test' } },
         },
       });
       users[name] = {
         userId: u.id,
-        role: user_role.volunteer,
+        role,
         emailVerified: name !== 'unverified',
       };
     }
@@ -246,6 +266,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         },
       })
     ).id;
+    await prisma.organization_manager.create({
+      data: { organization_id: orgId, user_id: users.manager.userId },
+    });
   });
 
   afterAll(async () => {
@@ -262,6 +285,10 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     await prisma.task_assign.updateMany({
       where: { user_id: { in: ids } },
       data: { status: assignment_status.cancelled, active_slot_id: null },
+    });
+    await prisma.assignment_reconfirmation.updateMany({
+      where: { user_id: { in: ids }, status: reconfirmation_status.pending },
+      data: { status: reconfirmation_status.cancelled },
     });
   });
 
@@ -720,6 +747,432 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       await expect(assignDirect(barId, A, users.v3)).rejects.toMatchObject({
         code: 'P2002',
       });
+    });
+  });
+
+  describe('gestion organisateur (4b)', () => {
+    const versionOf = async (slotId: number) =>
+      (await prisma.task_slot.findUniqueOrThrow({ where: { id: slotId } }))
+        .version;
+    const waitlistDirect = (id: number) =>
+      prisma.user_apply_task.update({
+        where: { id },
+        data: {
+          state: user_apply_task_state.waitlisted,
+          waitlisted_at: new Date(),
+        },
+      });
+
+    it('droits : équipe (propriétaire, gestionnaire) et admin ; ni bénévole ni tiers ; pas de décision sur sa propre candidature', async () => {
+      const { eventId, A } = await setup();
+      const app = await apps.apply(A, {}, users.v1);
+      for (const u of [users.outsider, users.v1]) {
+        await expect(apps.eventApplications(eventId, u)).rejects.toThrow(
+          ForbiddenException,
+        );
+        await expect(apps.eventWithdrawals(eventId, u)).rejects.toThrow(
+          ForbiddenException,
+        );
+        await expect(
+          apps.decide(app.id, { decision: 'accept' }, u),
+        ).rejects.toThrow(ForbiddenException);
+      }
+      for (const u of [users.owner, users.manager, users.admin]) {
+        const view = await apps.eventApplications(eventId, u);
+        expect(view.applications.map((a) => a.id)).toContain(app.id);
+      }
+      const own = await prisma.user_apply_task.create({
+        data: {
+          task_id: (
+            await prisma.task_slot.findUniqueOrThrow({ where: { id: A } })
+          ).task_id,
+          slot_id: A,
+          user_id: users.manager.userId,
+          state: user_apply_task_state.in_progress,
+          active_slot_id: A,
+          slot_task: [],
+        },
+      });
+      expect(
+        codeOf(
+          await apps
+            .decide(own.id, { decision: 'accept' }, users.manager)
+            .catch((e) => e),
+        ),
+      ).toBe('SELF_DECISION');
+    });
+
+    it('acceptation = affectation confirmée tracée ; refus avec motif ; décisions closes', async () => {
+      const { eventId, A } = await setup();
+      const a1 = await apps.apply(A, {}, users.v1);
+      const a2 = await apps.apply(A, {}, users.v2);
+      const accepted = await apps.decide(
+        a1.id,
+        { decision: 'accept' },
+        users.manager,
+      );
+      expect(accepted.state).toBe(user_apply_task_state.accept);
+      const assignment = await prisma.task_assign.findFirstOrThrow({
+        where: { slot_id: A, user_id: users.v1.userId },
+      });
+      expect(assignment.status).toBe(assignment_status.active);
+      expect(assignment.active_slot_id).toBe(A);
+      // Idempotent : pas de seconde affectation
+      await apps.decide(a1.id, { decision: 'accept' }, users.owner);
+      expect(
+        await prisma.task_assign.count({
+          where: { slot_id: A, user_id: users.v1.userId },
+        }),
+      ).toBe(1);
+
+      await apps.decide(
+        a2.id,
+        { decision: 'deny', note: 'Profil complet' },
+        users.owner,
+      );
+      const denied = await prisma.user_apply_task.findUniqueOrThrow({
+        where: { id: a2.id },
+      });
+      expect(denied).toMatchObject({
+        state: user_apply_task_state.denied,
+        active_slot_id: null,
+        decided_by_id: users.owner.userId,
+        decision_note: 'Profil complet',
+      });
+      expect(
+        codeOf(
+          await apps
+            .decide(a2.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('APPLICATION_NOT_PENDING');
+      expect(
+        codeOf(
+          await apps
+            .decide(a1.id, { decision: 'deny' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('APPLICATION_NOT_PENDING');
+      // Le bénévole voit le motif ; l'équipe voit l'historique (auteur, date)
+      const mine = await apps.mine(users.v2);
+      expect(mine.applications[0].decision_note).toBe('Profil complet');
+      const view = await apps.eventApplications(eventId, users.owner);
+      const row = view.applications.find((a) => a.id === a1.id)!;
+      expect(row.decidedBy).toContain('manager');
+      expect(row.decidedAt).toBeInstanceOf(Date);
+      const slot = view.slots.find((s) => s.id === A)!;
+      expect(slot).toMatchObject({ capacity: 2, held: 1, offered: 0, free: 1 });
+      // Après un refus, le bénévole peut candidater de nouveau
+      await expect(apps.apply(A, {}, users.v2)).resolves.toBeDefined();
+    });
+
+    it('capacité : places proposées réservées, raison affichée, retrait de la proposition', async () => {
+      const { eventId, barId, A } = await setup(); // 2 places
+      await assignDirect(barId, A, users.v3);
+      const pending = await apps.apply(A, {}, users.v1);
+      const waiting = await apps.apply(A, {}, users.v2);
+      await waitlistDirect(waiting.id);
+      const offer = await apps.offerSeat(
+        A,
+        { applicationId: waiting.id },
+        users.owner,
+      );
+      const err = await apps
+        .decide(pending.id, { decision: 'accept' }, users.owner)
+        .catch((e) => e);
+      expect(codeOf(err)).toBe('SLOT_FULL');
+      const view = await apps.eventApplications(eventId, users.owner);
+      expect(view.slots.find((s) => s.id === A)).toMatchObject({
+        held: 1,
+        offered: 1,
+        free: 0,
+      });
+      expect(
+        view.applications
+          .find((a) => a.id === pending.id)!
+          .blockers.map((b) => b.code),
+      ).toContain('SLOT_FULL');
+      const w = view.applications.find((a) => a.id === waiting.id)!;
+      expect(w.waitlistPosition).toBe(1);
+      expect(w.offers[0]).toMatchObject({ id: offer.id, status: 'pending' });
+      // Liste d'attente : un bénévole en attente ne s'accepte pas directement
+      expect(
+        codeOf(
+          await apps
+            .decide(waiting.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('APPLICATION_NOT_PENDING');
+      // Proposition retirée par l'équipe : place libre, bénévole toujours en liste
+      await expect(apps.cancelOffer(offer.id, users.v2)).rejects.toThrow(
+        ForbiddenException,
+      );
+      await apps.cancelOffer(offer.id, users.owner);
+      expect(
+        (
+          await prisma.user_apply_task.findUniqueOrThrow({
+            where: { id: waiting.id },
+          })
+        ).state,
+      ).toBe(user_apply_task_state.waitlisted);
+      await apps.decide(pending.id, { decision: 'accept' }, users.owner);
+      expect(
+        await prisma.task_assign.count({
+          where: { slot_id: A, status: { not: assignment_status.cancelled } },
+        }),
+      ).toBe(2);
+    });
+
+    it('refus d’un bénévole en liste d’attente : sa proposition est retirée, la place est libérée', async () => {
+      const { barId, B } = await setup(); // 1 place
+      const holder = await assignDirect(barId, B, users.v3);
+      const waiting = await apps.apply(B, { waitlist: true }, users.v1);
+      await prisma.task_assign.update({
+        where: { id: holder.id },
+        data: { status: assignment_status.cancelled, active_slot_id: null },
+      });
+      const offer = await apps.offerSeat(B, {}, users.owner);
+      await apps.decide(waiting.id, { decision: 'deny' }, users.owner);
+      expect(
+        (
+          await prisma.waitlist_offer.findUniqueOrThrow({
+            where: { id: offer.id },
+          })
+        ).status,
+      ).toBe(waitlist_offer_status.cancelled);
+      expect(
+        codeOf(await apps.acceptOffer(offer.id, users.v1).catch((e) => e)),
+      ).toBe('OFFER_CLOSED');
+      const fresh = await apps.apply(B, {}, users.v2);
+      expect(fresh.state).toBe(user_apply_task_state.in_progress);
+    });
+
+    it('doublon, chevauchement et adresse non vérifiée : acceptation refusée', async () => {
+      const { eventId, barId, A, C } = await setup();
+      const onC = await apps.apply(C, {}, users.v1);
+      await assignDirect(barId, A, users.v1); // mission confirmée qui chevauche C
+      const view = await apps.eventApplications(eventId, users.owner);
+      expect(
+        view.applications
+          .find((a) => a.id === onC.id)!
+          .blockers.map((b) => b.code),
+      ).toContain('SCHEDULE_OVERLAP');
+      expect(
+        codeOf(
+          await apps
+            .decide(onC.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('SCHEDULE_OVERLAP');
+
+      // Doublon : affectation déjà présente sur le créneau (posée hors parcours)
+      const onA = await prisma.user_apply_task.create({
+        data: {
+          task_id: barId,
+          slot_id: A,
+          user_id: users.v1.userId,
+          state: user_apply_task_state.in_progress,
+          active_slot_id: A,
+          slot_task: [],
+        },
+      });
+      expect(
+        codeOf(
+          await apps
+            .decide(onA.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('ALREADY_ASSIGNED');
+
+      const onB = await apps.apply(
+        (
+          await prisma.task_slot.findFirstOrThrow({
+            where: { task_id: barId, id: { not: A } },
+          })
+        ).id,
+        {},
+        users.v2,
+      );
+      await prisma.user.update({
+        where: { id: users.v2.userId },
+        data: { email_verified_at: null },
+      });
+      try {
+        expect(
+          codeOf(
+            await apps
+              .decide(onB.id, { decision: 'accept' }, users.owner)
+              .catch((e) => e),
+          ),
+        ).toBe('EMAIL_NOT_VERIFIED');
+      } finally {
+        await prisma.user.update({
+          where: { id: users.v2.userId },
+          data: { email_verified_at: new Date() },
+        });
+      }
+    });
+
+    it('reconfirmation en attente : sur la candidature elle-même ou sur une mission qui chevauche', async () => {
+      const { eventId, barId, A, B } = await setup();
+      const pending = await apps.apply(B, {}, users.v1);
+      await schedule.rescheduleSlot(
+        B,
+        {
+          start: at(10, 16),
+          end: at(10, 19),
+          reason: 'Décalage',
+          version: await versionOf(B),
+        },
+        users.owner,
+      );
+      expect(
+        codeOf(
+          await apps
+            .decide(pending.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('RECONFIRMATION_PENDING');
+
+      // v2 affecté sur A ; A déplacé sur l'horaire de B (réponse attendue) ; candidature sur B
+      await assignDirect(barId, A, users.v2);
+      const onB = await prisma.user_apply_task.create({
+        data: {
+          task_id: barId,
+          slot_id: B,
+          user_id: users.v2.userId,
+          state: user_apply_task_state.in_progress,
+          active_slot_id: B,
+          slot_task: [],
+        },
+      });
+      await schedule.rescheduleSlot(
+        A,
+        {
+          start: at(10, 15),
+          end: at(10, 18),
+          reason: 'Bar l’après-midi',
+          version: await versionOf(A),
+        },
+        users.owner,
+      );
+      const view = await apps.eventApplications(eventId, users.owner);
+      expect(
+        view.applications
+          .find((a) => a.id === onB.id)!
+          .blockers.map((b) => b.code),
+      ).toContain('RECONFIRMATION_CONFLICT');
+      expect(
+        codeOf(
+          await apps
+            .decide(onB.id, { decision: 'accept' }, users.owner)
+            .catch((e) => e),
+        ),
+      ).toBe('RECONFIRMATION_CONFLICT');
+    });
+
+    it('concurrence MariaDB : deux acceptations pour une seule place, acceptation et refus simultanés', async () => {
+      const { B, C } = await setup(); // B : 1 place
+      const a1 = await apps.apply(B, {}, users.v1);
+      const a2 = await apps.apply(B, {}, users.v2);
+      const results = await Promise.allSettled([
+        apps.decide(a1.id, { decision: 'accept' }, users.owner),
+        apps.decide(a2.id, { decision: 'accept' }, users.manager),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.find((r) => r.status === 'rejected')!;
+      expect(codeOf(rejected.reason)).toBe('SLOT_FULL');
+      expect(
+        await prisma.task_assign.count({
+          where: { slot_id: B, status: { not: assignment_status.cancelled } },
+        }),
+      ).toBe(1);
+
+      const c = await apps.apply(C, {}, users.v3);
+      await Promise.allSettled([
+        apps.decide(c.id, { decision: 'accept' }, users.owner),
+        apps.decide(c.id, { decision: 'deny' }, users.manager),
+      ]);
+      const final = await prisma.user_apply_task.findUniqueOrThrow({
+        where: { id: c.id },
+      });
+      const assigned = await prisma.task_assign.count({
+        where: {
+          slot_id: C,
+          user_id: users.v3.userId,
+          status: { not: assignment_status.cancelled },
+        },
+      });
+      // Une seule décision retenue, cohérente avec les affectations
+      expect(assigned).toBe(
+        final.state === user_apply_task_state.accept ? 1 : 0,
+      );
+      expect([
+        user_apply_task_state.accept,
+        user_apply_task_state.denied,
+      ]).toContain(final.state);
+    });
+
+    it('désistements : anticipés et tardifs distingués, justificatif sans contenu, décision tracée', async () => {
+      const { eventId, barId, A } = await setup();
+      const early = await assignDirect(barId, A, users.v1);
+      await apps.withdrawAssignment(early.id, {}, users.v1);
+      const near = await prisma.task_slot.create({
+        data: {
+          task_id: barId,
+          start: new Date(Date.now() + 20 * H),
+          end: new Date(Date.now() + 23 * H),
+          capacity: 1,
+        },
+      });
+      const late = await assignDirect(barId, near.id, users.v2);
+      const w = await apps.withdrawAssignment(
+        late.id,
+        { reason: 'Malade' },
+        users.v2,
+      );
+      await apps.addAttachment(
+        w.id,
+        { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
+        users.v2,
+      );
+      const list = await apps.eventWithdrawals(eventId, users.manager);
+      expect(list).toHaveLength(2);
+      const lateRow = list.find((r) => r.id === w.id)!;
+      expect(lateRow).toMatchObject({
+        late: true,
+        status: 'pending_review',
+        reason: 'Malade',
+        karmaStatus: 'pending',
+      });
+      expect(lateRow.attachment?.file_name).toBe('certificat.pdf');
+      expect(JSON.stringify(list)).not.toContain('"data"');
+      expect(list.find((r) => r.id !== w.id)).toMatchObject({
+        late: false,
+        status: 'not_required',
+      });
+      // Gestionnaire : téléchargement autorisé, décision sans pénalité
+      expect(
+        (await apps.getAttachment(w.id, users.manager)).data.equals(PDF),
+      ).toBe(true);
+      await apps.reviewWithdrawal(
+        w.id,
+        { justified: true, note: 'Certificat reçu' },
+        users.manager,
+      );
+      const after = (await apps.eventWithdrawals(eventId, users.owner)).find(
+        (r) => r.id === w.id,
+      )!;
+      expect(after).toMatchObject({
+        status: 'justified',
+        penaltyApplicable: false,
+        karmaStatus: 'dismissed',
+        reviewNote: 'Certificat reçu',
+      });
+      expect(after.reviewedBy).toContain('manager');
+      expect(after.attachment!.purge_after.getTime()).toBeLessThanOrEqual(
+        Date.now() + 31 * DAY,
+      );
     });
   });
 });
