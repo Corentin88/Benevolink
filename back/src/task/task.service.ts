@@ -341,6 +341,8 @@ export class TaskService {
               user_apply_task: {
                 where: { state: { in: ACTIVE_APPLICATION_STATES } },
               },
+              // Place proposée à la liste d'attente : réservée tant que la proposition court
+              waitlist_offers: { where: { status: 'pending' } },
             },
           },
         },
@@ -372,6 +374,13 @@ export class TaskService {
           `La capacité ne peut pas être inférieure aux ${assigned} bénévole${assigned > 1 ? 's' : ''} déjà affecté${assigned > 1 ? 's' : ''}.`,
           'CAPACITY_BELOW_ASSIGNED',
           { assigned },
+        );
+      const offered = current._count.waitlist_offers;
+      if (dto.capacity !== undefined && dto.capacity < assigned + offered)
+        throw conflict(
+          `La capacité ne peut pas être inférieure aux ${assigned + offered} places prises (${assigned} affectée${assigned > 1 ? 's' : ''}, ${offered} proposée${offered > 1 ? 's' : ''} à la liste d'attente).`,
+          'CAPACITY_BELOW_RESERVED',
+          { assigned, offered },
         );
 
       const start = dto.start ?? current.start;

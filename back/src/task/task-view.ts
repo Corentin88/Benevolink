@@ -9,6 +9,7 @@ import {
 export const ACTIVE_APPLICATION_STATES: user_apply_task_state[] = [
   user_apply_task_state.accept,
   user_apply_task_state.in_progress,
+  user_apply_task_state.waitlisted,
 ];
 
 /**
@@ -51,7 +52,14 @@ export const SLOT_SELECT = {
   capacity: true,
   status: true,
   version: true,
-  _count: { select: { task_assign: { where: SEAT_HOLDING } } },
+  _count: {
+    select: {
+      task_assign: { where: SEAT_HOLDING },
+      // Places proposées à la liste d'attente : réservées tant que la proposition est ouverte
+      waitlist_offers: { where: { status: 'pending' } },
+      user_apply_task: { where: { state: user_apply_task_state.waitlisted } },
+    },
+  },
 } satisfies Prisma.task_slotSelect;
 
 /**
@@ -104,7 +112,11 @@ type RawSlot = {
   status: task_slot_status;
   capacity: number;
   end: Date;
-  _count: { task_assign: number };
+  _count: {
+    task_assign: number;
+    waitlist_offers: number;
+    user_apply_task: number;
+  };
 };
 type RawTask = {
   slots: RawSlot[];
@@ -128,11 +140,15 @@ export function presentTask<T extends RawTask>(task: T, now = new Date()) {
     ),
     slots: (slots as Slot[]).map((slot) => {
       const { _count, ...data } = slot;
+      const taken = _count.task_assign + _count.waitlist_offers;
       return {
         ...data,
         assigned: _count.task_assign,
-        remaining: Math.max(slot.capacity - _count.task_assign, 0),
-        availability: slotAvailability(slot, _count.task_assign, now),
+        /** Places réservées par une proposition à la liste d'attente */
+        offered: _count.waitlist_offers,
+        waitlist: _count.user_apply_task,
+        remaining: Math.max(slot.capacity - taken, 0),
+        availability: slotAvailability(slot, taken, now),
       };
     }),
   };

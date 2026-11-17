@@ -8,6 +8,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import { event_status } from 'prisma/generated/prisma/enums';
 import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
+import { ApplicationService } from 'src/application/application.service';
 
 const SYNC_INTERVAL_MS = 60_000;
 
@@ -27,6 +28,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly reconfirmations: ReconfirmationService,
+    private readonly applications: ApplicationService,
   ) {}
 
   onModuleInit() {
@@ -45,6 +47,9 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.reconfirmations.expireDue();
+      // Lot 4a : propositions de place expirées, justificatifs arrivés à échéance
+      await this.applications.expireOffers();
+      await this.applications.purgeAttachments();
       await this.syncTimeBasedStatuses();
     } catch (error) {
       this.logger.error('Synchronisation des statuts impossible', error);

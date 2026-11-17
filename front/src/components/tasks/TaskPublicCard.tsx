@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Clock, Users } from "lucide-react";
 import Badge from "../ui/Badge";
 import { SLOT_AVAILABILITY_META, TASK_PHASE_META } from "../../config/taskDisplay";
@@ -5,7 +6,7 @@ import type { Task, TaskSlot } from "../../interfaces/Task";
 import { formatSlot } from "../../utils/event-time";
 
 /** Ligne d'un créneau : horaires (fuseau de l'événement), places restantes, disponibilité. */
-export const SlotRow = ({ slot, timezone }: { slot: TaskSlot; timezone: string }) => {
+export const SlotRow = ({ slot, timezone, action }: { slot: TaskSlot; timezone: string; action?: ReactNode }) => {
   const meta = SLOT_AVAILABILITY_META[slot.availability];
   const ratio = slot.capacity > 0 ? Math.min(slot.assigned / slot.capacity, 1) : 0;
   return (
@@ -31,13 +32,26 @@ export const SlotRow = ({ slot, timezone }: { slot: TaskSlot; timezone: string }
           {slot.availability === "open" && ` · ${slot.remaining} place${slot.remaining > 1 ? "s" : ""}`}
         </span>
         <Badge tone={meta.tone}>{meta.label}</Badge>
+        {slot.waitlist > 0 && (
+          <span className="text-xs text-ink-subtle whitespace-nowrap">{slot.waitlist} en attente</span>
+        )}
       </div>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 };
 
 /** Tâche telle qu'affichée sur la fiche publique (lecture seule). */
-const TaskPublicCard = ({ task, timezone }: { task: Task; timezone: string }) => {
+const TaskPublicCard = ({
+  task,
+  timezone,
+  slotAction,
+}: {
+  task: Task;
+  timezone: string;
+  /** Action du bénévole connecté sur un créneau (candidature, liste d'attente) */
+  slotAction?: (slot: TaskSlot) => ReactNode;
+}) => {
   const phase = TASK_PHASE_META[task.type];
   const slots = task.slots.filter((s) => s.status !== "cancelled" || task.status === "canceled");
   return (
@@ -60,7 +74,7 @@ const TaskPublicCard = ({ task, timezone }: { task: Task; timezone: string }) =>
       )}
       <div className="divide-y divide-line">
         {slots.map((slot) => (
-          <SlotRow key={slot.id} slot={slot} timezone={timezone} />
+          <SlotRow key={slot.id} slot={slot} timezone={timezone} action={slotAction?.(slot)} />
         ))}
       </div>
     </li>

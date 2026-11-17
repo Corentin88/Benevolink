@@ -174,6 +174,9 @@ describe('Suppression de compte et catalogue de compétences (intégration)', ()
       await prisma.user_apply_task.deleteMany({
         where: { task_id: { in: taskIds } },
       });
+      await prisma.task_slot.deleteMany({
+        where: { task_id: { in: taskIds } },
+      });
       await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
       await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
       await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
@@ -303,6 +306,45 @@ describe('Suppression de compte et catalogue de compétences (intégration)', ()
           slot_task: {},
         },
       });
+      // Désistement tardif passé avec justificatif (lot 4a)
+      const pastSlot = await prisma.task_slot.create({
+        data: {
+          task_id: pastTask.id,
+          start: new Date(Date.now() - 10 * DAY),
+          end: new Date(Date.now() - 10 * DAY + 3600_000),
+          capacity: 1,
+        },
+      });
+      const withdrawnAssign = await prisma.task_assign.create({
+        data: {
+          task_id: pastTask.id,
+          user_id: u.id,
+          slot_id: pastSlot.id,
+          status: 'cancelled',
+          slot_task: {},
+        },
+      });
+      const withdrawal = await prisma.assignment_withdrawal.create({
+        data: {
+          assignment_id: withdrawnAssign.id,
+          user_id: u.id,
+          slot_id: pastSlot.id,
+          hours_before: 10,
+          late: true,
+          reason: 'Motif personnel',
+          status: 'pending_review',
+          attachment: {
+            create: {
+              file_name: 'certificat.pdf',
+              mime_type: 'application/pdf',
+              size: 4,
+              sha256: '0'.repeat(64),
+              data: new Uint8Array([1, 2, 3, 4]),
+              purge_after: new Date(Date.now() + 60 * DAY),
+            },
+          },
+        },
+      });
       await prisma.feedback_organization.create({
         data: { task_id: pastTask.id, user_id: u.id, recommendation: true },
       });
@@ -398,10 +440,19 @@ describe('Suppression de compte et catalogue de compétences (intégration)', ()
         prisma.task_assign.count({
           where: { user_id: u.id, task_id: pastTask.id },
         }),
-      ).resolves.toBe(1);
+      ).resolves.toBe(2); // mission réalisée + mission dont il s'est désisté
       await expect(
         prisma.feedback_organization.count({ where: { user_id: u.id } }),
       ).resolves.toBe(1);
+      // Désistement conservé (décision), motif et justificatif effacés
+      const keptWithdrawal =
+        await prisma.assignment_withdrawal.findUniqueOrThrow({
+          where: { id: withdrawal.id },
+          include: { attachment: true },
+        });
+      expect(keptWithdrawal.reason).toBeNull();
+      expect(keptWithdrawal.attachment?.data).toBeNull();
+      expect(keptWithdrawal.attachment?.purged_at).toBeInstanceOf(Date);
       await expect(
         prisma.organization.findUniqueOrThrow({ where: { id: ownOrg.id } }),
       ).resolves.toMatchObject({

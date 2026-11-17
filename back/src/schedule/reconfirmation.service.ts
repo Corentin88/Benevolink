@@ -347,6 +347,7 @@ export class ReconfirmationService {
         },
         data: {
           status: assignment_status.cancelled,
+          active_slot_id: null,
           cancelled_at: now,
           cancel_reason: reason,
         },
@@ -357,7 +358,7 @@ export class ReconfirmationService {
           id: item.application_id,
           state: user_apply_task_state.in_progress,
         },
-        data: { state: user_apply_task_state.cancelled },
+        data: { state: user_apply_task_state.cancelled, active_slot_id: null },
       });
   }
 

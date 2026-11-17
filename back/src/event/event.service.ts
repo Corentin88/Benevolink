@@ -493,7 +493,15 @@ export class EventService {
               task: { event_id: id },
               state: { in: ACTIVE_APPLICATION_STATES },
             },
-            data: { state: user_apply_task_state.cancelled },
+            data: {
+              state: user_apply_task_state.cancelled,
+              active_slot_id: null,
+            },
+          });
+          // Places proposées à la liste d'attente : propositions closes
+          await tx.waitlist_offer.updateMany({
+            where: { slot: { task: { event_id: id } }, status: 'pending' },
+            data: { status: 'cancelled', responded_at: cancelledAt },
           });
           const assignments = await tx.task_assign.updateMany({
             where: {
@@ -504,6 +512,7 @@ export class EventService {
             },
             data: {
               status: assignment_status.cancelled,
+              active_slot_id: null,
               cancelled_at: cancelledAt,
               cancel_reason: `Événement annulé : ${reason}`.slice(0, 255),
             },

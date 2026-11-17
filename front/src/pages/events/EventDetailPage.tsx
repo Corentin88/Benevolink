@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import BackButton from "../../components/BackButton";
 import TaskPublicCard from "../../components/tasks/TaskPublicCard";
+import SlotApplyAction from "../../components/applications/SlotApplyAction";
+import { useMyApplications } from "../../services/hooks/use-application.service";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { EVENT_STATUS_META } from "../../config/eventStatus";
 import Alert from "../../components/ui/Alert";
@@ -315,6 +317,7 @@ const EventDetailPage = () => {
   const validId = Number.isInteger(eventId) && eventId > 0;
   const { data: event, isLoading, isError } = useOneEvent(validId ? eventId : 0);
   const { data: myTasks = [] } = useTaskOneEventVolunteer(validId && user ? eventId : 0);
+  const { data: mine } = useMyApplications(validId ? eventId : undefined, validId && !!user);
   const justSaved = (location.state as { saved?: boolean } | null)?.saved;
 
   if (!validId || isError) {
@@ -333,6 +336,9 @@ const EventDetailPage = () => {
     .join(" ");
   // Tâches dans l'ordre du déroulé : avant, pendant, après, puis par horaire
   const phaseOrder = { before: 0, during: 1, after: 2 } as const;
+  // Candidature : bénévole connecté (hors équipe de l'association), événement ouvert
+  const canApply =
+    !!user && !event.canManage && (event.status === "published" || event.status === "in_progress");
   const tasks = [...(event.task ?? [])].sort(
     (a, b) => phaseOrder[a.type] - phaseOrder[b.type] || new Date(a.start).getTime() - new Date(b.start).getTime(),
   );
@@ -431,7 +437,16 @@ const EventDetailPage = () => {
           ) : (
             <ul className="flex flex-col gap-3">
               {tasks.map((task) => (
-                <TaskPublicCard key={task.id} task={task} timezone={tz} />
+                <TaskPublicCard
+                  key={task.id}
+                  task={task}
+                  timezone={tz}
+                  slotAction={
+                    canApply
+                      ? (slot) => <SlotApplyAction slot={slot} taskName={task.name} timezone={tz} mine={mine} />
+                      : undefined
+                  }
+                />
               ))}
             </ul>
           )}

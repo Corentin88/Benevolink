@@ -12,6 +12,7 @@ import EventFormPage from "./pages/events/EventFormPage";
 import MyEventsPage from "./pages/events/MyEventsPage";
 import EventTasksPage from "./pages/events/EventTasksPage";
 import MyReconfirmationsPage from "./pages/events/MyReconfirmationsPage";
+import MyApplicationsPage from "./pages/applications/MyApplicationsPage";
 import CreateClub from "./pages/CreateClubPage";
 import ClubList from "./pages/ClubList";
 import ClubManagePage from "./pages/ClubManagePage";
@@ -94,6 +95,7 @@ const App = () => {
                 <Route path="/parametres" element={<SettingsPage />} />
                 {/* Bénévole : réponses aux changements d'horaires de ses missions */}
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
+                <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
 
                 <Route
                   path="/profile-benevole/create"

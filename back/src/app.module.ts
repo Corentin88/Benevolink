@@ -12,6 +12,7 @@ import { ProfilModule } from './profil/profil.module';
 import { EventModule } from './event/event.module';
 import { TaskModule } from './task/task.module';
 import { ScheduleModule } from './schedule/schedule.module';
+import { ApplicationModule } from './application/application.module';
 import { SkillModule } from './skill/skill.module';
 import { SkillCategoryModule } from './skill_category/skill_category.module';
 import { TaskPresetModule } from './task_preset/task_preset.module';
@@ -39,6 +40,7 @@ import { FeedbackOrganizationModule } from './feedback_organization/feedback_org
     EventModule,
     TaskModule,
     ScheduleModule,
+    ApplicationModule,
     SkillModule,
     SkillCategoryModule,
     TaskPresetModule,
