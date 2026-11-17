@@ -32,7 +32,6 @@ import {
 import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { ScheduleService } from './schedule.service';
 import { ReconfirmationService } from './reconfirmation.service';
-import { ScheduleNotificationService } from './schedule-notification.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3c.${SUFFIX}@test.fr`;
@@ -55,15 +54,14 @@ describe('Reports et reconfirmations (intégration)', () => {
   let events: EventService;
   let schedule: ScheduleService;
   let reconf: ReconfirmationService;
-  const notifications = {
-    engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-    reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-  };
   let orgId: number;
   const users: Record<
     'owner' | 'manager' | 'outsider' | 'v1' | 'v2' | 'v3',
     AuthUser
   > = {} as never;
+
+  const outboxCount = (userId: number) =>
+    prisma.email_outbox.count({ where: { notification: { user_id: userId } } });
 
   const purge = async () => {
     const ids = (
@@ -227,7 +225,6 @@ describe('Reports et reconfirmations (intégration)', () => {
         PrismaService,
         DomainService,
         SkillCategoryService,
-        { provide: ScheduleNotificationService, useValue: notifications },
         {
           provide: GeocodingService,
           useValue: {
@@ -349,10 +346,12 @@ describe('Reports et reconfirmations (intégration)', () => {
     it('changement important : affectation conservée en attente, ancien horaire mémorisé, historique', async () => {
       const { bar } = await setup();
       const a = await assign(bar.id, bar.slots[0], users.v1);
+      const mailsBefore = await outboxCount(users.v1.userId);
       const impact = await move(bar.slots[0], at(10, 11), at(10, 15));
       expect(impact.classification).toBe('important');
       expect(impact.assignments).toBe(1);
-      expect(notifications.reconfirmationsRequested).toHaveBeenCalledTimes(1);
+      // Lot 5b : un e-mail de reconfirmation en attente, écrit avec la notification
+      expect(await outboxCount(users.v1.userId)).toBe(mailsBefore + 1);
 
       expect(await statusOf(a.id)).toBe(assignment_status.change_pending);
       const r = await pendingOf(a.id);
@@ -395,7 +394,6 @@ describe('Reports et reconfirmations (intégration)', () => {
           where: { slot_id: bar.slots[1], requires_reconfirmation: false },
         }),
       ).toBe(1);
-      expect(notifications.reconfirmationsRequested).toHaveBeenCalledWith([]);
     });
 
     it('interdits : créneau hors période, créneau annulé, version périmée', async () => {
@@ -708,7 +706,17 @@ describe('Reports et reconfirmations (intégration)', () => {
         users.owner,
       );
       expect(impact.assignments).toBe(1);
-      expect(notifications.engagementsCancelled).toHaveBeenCalled();
+      expect(
+        await prisma.email_outbox.count({
+          where: {
+            notification: {
+              user_id: users.v1.userId,
+              kind: 'engagement_cancelled',
+              resource_id: bar.slots[0],
+            },
+          },
+        }),
+      ).toBe(1);
       expect(await statusOf(a.id)).toBe(assignment_status.cancelled);
       expect(
         (

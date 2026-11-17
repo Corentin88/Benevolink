@@ -30,7 +30,6 @@ import {
 import type { CreateEventDto } from './dto/create-event.dto';
 import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { TaskService } from 'src/task/task.service';
-import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { ApplicationService } from 'src/application/application.service';
 
@@ -151,13 +150,6 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         TaskService,
         EventLifecycleService,
         ResourceAccessService,
-        {
-          provide: ScheduleNotificationService,
-          useValue: {
-            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-          },
-        },
         {
           provide: ReconfirmationService,
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },

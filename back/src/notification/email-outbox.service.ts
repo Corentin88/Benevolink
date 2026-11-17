@@ -1,0 +1,298 @@
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from 'prisma/prisma.service';
+import {
+  email_outbox_status,
+  type notification_kind,
+} from 'prisma/generated/prisma/enums';
+import { MailDeliveryError, MailService } from 'src/mail/mail.service';
+import { notificationMail } from 'src/mail/templates';
+
+/** Libellé du bouton et action attendue, par type de notification. */
+const MAIL_ACTIONS: Record<
+  notification_kind,
+  { label: string; needsAction: boolean }
+> = {
+  application_received: {
+    label: 'Examiner les candidatures',
+    needsAction: true,
+  },
+  late_withdrawal_review: {
+    label: 'Examiner le désistement',
+    needsAction: true,
+  },
+  attendance_claim_received: {
+    label: 'Examiner la demande',
+    needsAction: true,
+  },
+  reconfirmation_answered: { label: 'Voir les réponses', needsAction: false },
+  application_accepted: { label: 'Voir mes candidatures', needsAction: false },
+  application_denied: { label: 'Voir mes candidatures', needsAction: false },
+  waitlist_offer: { label: 'Répondre à la proposition', needsAction: true },
+  reconfirmation_requested: {
+    label: 'Répondre au changement',
+    needsAction: true,
+  },
+  engagement_cancelled: { label: 'Voir mes candidatures', needsAction: false },
+  event_cancelled: { label: 'Voir mes candidatures', needsAction: false },
+  attendance_claim_resolved: {
+    label: 'Voir mes candidatures',
+    needsAction: false,
+  },
+};
+
+export const OUTBOX = {
+  /** Fréquence du traitement */
+  intervalMs: 10_000,
+  /** E-mails pris par passage (garde-fou contre un envoi de masse) */
+  batchSize: 20,
+  /** Réservation d'un e-mail ; au-delà, un autre traitement peut le reprendre */
+  lockMs: 120_000,
+  /** Tentatives au total, puis statut « failed » */
+  maxAttempts: 5,
+  /** Délais avant la tentative suivante (après la 1re, 2e, 3e, 4e) */
+  backoffMs: [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000],
+  /** Un e-mail non parti après ce délai n'est plus envoyé (statut « expired ») */
+  maxAgeMs: 72 * 3_600_000,
+};
+
+/** Adresse simple sans caractère de contrôle ni séparateur d'en-tête. */
+const SAFE_ADDRESS = /^[^\s@<>,;:"()[\]\\]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+export interface OutboxRunResult {
+  sent: number;
+  retried: number;
+  failed: number;
+  skipped: number;
+  expired: number;
+}
+
+/**
+ * Envoi des e-mails transactionnels en attente (lot 5b, outbox MariaDB).
+ *
+ * - Réservation atomique `UPDATE … ORDER BY id LIMIT n` avec un jeton propre au passage : deux
+ *   traitements (deux instances, deux passages) ne prennent jamais le même e-mail en même temps.
+ * - Un arrêt brutal laisse l'e-mail « sending » : il est repris à l'expiration de la réservation.
+ *   Limite assumée : livraison « au moins une fois ». Si l'arrêt survient entre l'acceptation SMTP
+ *   et l'enregistrement du succès, le message peut repartir ; le Message-ID stable
+ *   (`outbox-<id>`) permet au serveur destinataire de le dédoublonner.
+ * - Adresse lue au moment de l'envoi : compte supprimé ou adresse non vérifiée → « skipped » ;
+ *   adresse changée → nouvelle adresse confirmée.
+ * - Journaux et base : code d'erreur technique seulement, jamais l'adresse ni le contenu.
+ */
+@Injectable()
+export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(EmailOutboxService.name);
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: MailService,
+  ) {}
+
+  onModuleInit() {
+    // Envoi désactivé : les e-mails restent en attente et expirent (aucun envoi de masse différé)
+    if (process.env.JEST_WORKER_ID !== undefined || !this.mail.enabled) return;
+    this.timer = setInterval(() => void this.tick(), OUTBOX.intervalMs);
+    this.timer.unref();
+    void this.tick();
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await this.processDue();
+    } catch {
+      this.logger.warn('Traitement des e-mails en attente interrompu');
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Un passage : expiration, abandon des envois interrompus trop souvent, puis envoi d'un lot. */
+  async processDue(now = new Date()): Promise<OutboxRunResult> {
+    const result: OutboxRunResult = {
+      sent: 0,
+      retried: 0,
+      failed: 0,
+      skipped: 0,
+      expired: 0,
+    };
+    const tooOld = new Date(now.getTime() - OUTBOX.maxAgeMs);
+    result.expired = (
+      await this.prisma.email_outbox.updateMany({
+        where: {
+          created_at: { lt: tooOld },
+          OR: [
+            { status: email_outbox_status.pending },
+            {
+              status: email_outbox_status.sending,
+              locked_until: { lt: now },
+            },
+          ],
+        },
+        data: {
+          status: email_outbox_status.expired,
+          locked_until: null,
+          claim_token: null,
+        },
+      })
+    ).count;
+    result.failed += (
+      await this.prisma.email_outbox.updateMany({
+        where: {
+          status: email_outbox_status.sending,
+          locked_until: { lt: now },
+          attempts: { gte: OUTBOX.maxAttempts },
+        },
+        data: {
+          status: email_outbox_status.failed,
+          last_error: 'INTERRUPTED',
+          locked_until: null,
+          claim_token: null,
+        },
+      })
+    ).count;
+
+    const token = randomUUID();
+    const lockedUntil = new Date(now.getTime() + OUTBOX.lockMs);
+    await this.prisma.$executeRaw`
+      UPDATE email_outbox
+      SET status = 'sending', claim_token = ${token}, locked_until = ${lockedUntil},
+          attempts = attempts + 1
+      WHERE attempts < ${OUTBOX.maxAttempts}
+        AND ((status = 'pending' AND next_attempt_at <= ${now})
+          OR (status = 'sending' AND locked_until < ${now}))
+      ORDER BY id
+      LIMIT ${OUTBOX.batchSize}`;
+
+    const claimed = await this.prisma.email_outbox.findMany({
+      where: { claim_token: token, status: email_outbox_status.sending },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        attempts: true,
+        details: true,
+        notification: {
+          select: {
+            kind: true,
+            title: true,
+            body: true,
+            link: true,
+            event: { select: { name: true } },
+            user: {
+              select: {
+                mail: true,
+                deleted_at: true,
+                email_verified_at: true,
+                profil: { select: { first_name: true }, take: 1 },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    for (const row of claimed) {
+      // Réservation prolongée e-mail par e-mail ; repris par un autre traitement → on s'arrête là
+      const { count: stillMine } = await this.prisma.email_outbox.updateMany({
+        where: { id: row.id, claim_token: token },
+        data: { locked_until: new Date(Date.now() + OUTBOX.lockMs) },
+      });
+      if (stillMine === 0) continue;
+      const { notification: n } = row;
+      const skip = n.user.deleted_at
+        ? 'ACCOUNT_DELETED'
+        : !n.user.email_verified_at
+          ? 'EMAIL_UNVERIFIED'
+          : !SAFE_ADDRESS.test(n.user.mail)
+            ? 'INVALID_ADDRESS'
+            : null;
+      if (skip) {
+        await this.finish(row.id, token, {
+          status: email_outbox_status.skipped,
+          last_error: skip,
+        });
+        result.skipped++;
+        continue;
+      }
+      const action = MAIL_ACTIONS[n.kind];
+      const details = Array.isArray(row.details)
+        ? row.details.filter((d): d is string => typeof d === 'string')
+        : [];
+      try {
+        await this.mail.deliver(
+          n.user.mail,
+          notificationMail({
+            firstName: n.user.profil[0]?.first_name,
+            title: n.title,
+            body: n.body,
+            details,
+            eventName: n.event?.name,
+            actionLabel: action.label,
+            url: this.mail.appLink(n.link),
+            needsAction: action.needsAction,
+          }),
+          `outbox-${row.id}`,
+        );
+        await this.finish(row.id, token, {
+          status: email_outbox_status.sent,
+          sent_at: new Date(),
+          last_error: null,
+        });
+        result.sent++;
+      } catch (error) {
+        const code =
+          error instanceof MailDeliveryError ? error.code : 'SEND_FAILED';
+        const last = row.attempts >= OUTBOX.maxAttempts;
+        await this.finish(row.id, token, {
+          status: last
+            ? email_outbox_status.failed
+            : email_outbox_status.pending,
+          last_error: code.slice(0, 60),
+          next_attempt_at: new Date(
+            Date.now() +
+              OUTBOX.backoffMs[
+                Math.min(row.attempts - 1, OUTBOX.backoffMs.length - 1)
+              ],
+          ),
+        });
+        if (last) {
+          result.failed++;
+          this.logger.warn(
+            `E-mail #${row.id} abandonné après ${row.attempts} tentatives (${code})`,
+          );
+        } else result.retried++;
+      }
+    }
+    return result;
+  }
+
+  /** Clôt une réservation ; sans effet si un autre traitement a repris l'e-mail entre-temps. */
+  private finish(
+    id: number,
+    token: string,
+    data: {
+      status: email_outbox_status;
+      last_error?: string | null;
+      sent_at?: Date;
+      next_attempt_at?: Date;
+    },
+  ) {
+    return this.prisma.email_outbox.updateMany({
+      where: { id, claim_token: token },
+      data: { ...data, locked_until: null, claim_token: null },
+    });
+  }
+}

@@ -372,3 +372,40 @@ export function engagementCancelledMail(params: {
     ],
   });
 }
+
+/**
+ * E-mail d'une notification (lot 5b) : même titre, même texte et même page que la notification
+ * interne. Aucun jeton, aucune pièce jointe ; toutes les données sont échappées par la mise en page.
+ */
+export function notificationMail(params: {
+  firstName?: string | null;
+  title: string;
+  body: string;
+  details?: string[];
+  eventName?: string | null;
+  actionLabel: string;
+  url: string;
+  needsAction: boolean;
+}): RenderedMail {
+  const subject = params.eventName
+    ? `${params.title} — ${params.eventName}`
+    : params.title;
+  return renderLayout({
+    type: 'notification',
+    // Jamais de retour à la ligne dans un en-tête
+    subject: subject.replace(/[\r\n\t]+/g, ' ').slice(0, 200),
+    title: params.title,
+    paragraphs: [
+      greeting(params.firstName),
+      params.body,
+      ...(params.details ?? []),
+    ],
+    action: { label: params.actionLabel, url: params.url },
+    notes: [
+      params.needsAction
+        ? 'Une action de votre part est attendue : connectez-vous à Bénévolink pour répondre.'
+        : 'Retrouvez le détail dans votre espace Bénévolink.',
+      'Cet e-mail ne contient aucune pièce jointe. Pour votre sécurité, ne communiquez jamais votre mot de passe.',
+    ],
+  });
+}

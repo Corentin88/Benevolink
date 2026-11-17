@@ -28,7 +28,6 @@ import { TaskService } from 'src/task/task.service';
 import { UpdateClubDto } from 'src/club/dto/update-club.dto';
 import { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { UpdateSlotDto } from 'src/task/dto/update-slot.dto';
-import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SECRET = 'test-secret-event-sensitive';
 const OWNER_ID = 1; // gère l'association 10, qui porte l'événement 5
@@ -169,13 +168,6 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         },
         EventService,
         ResourceAccessService,
-        {
-          provide: ScheduleNotificationService,
-          useValue: {
-            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-          },
-        },
         { provide: PrismaService, useValue: prisma },
         {
           provide: TaskService,

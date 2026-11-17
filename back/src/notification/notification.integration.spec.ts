@@ -1,7 +1,10 @@
 /**
  * Lot 5a — notifications internes : création par les opérations métier, destinataires,
  * idempotence (rejeu et concurrence), absence de notification sur échec, lecture et isolation.
- * Base benevolink_test, vrais services et Prisma (e-mails simulés).
+ * Base benevolink_test, vrais services et Prisma.
+ * Lot 5b — e-mails (outbox) : envoi réel vers le Mailpit local (SMTP 127.0.0.1:1026, API :8026,
+ * surcharges MAILPIT_SMTP_PORT / MAILPIT_API) ; seuls les messages des comptes de test sont lus
+ * puis supprimés de Mailpit.
  */
 import { Test } from '@nestjs/testing';
 import { HttpException, NotFoundException } from '@nestjs/common';
@@ -24,11 +27,13 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { ScheduleService } from 'src/schedule/schedule.service';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
-import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 import { ApplicationService } from 'src/application/application.service';
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { NotificationService } from './notification.service';
 import { notify } from './notify';
+import { EmailOutboxService, OUTBOX } from './email-outbox.service';
+import { MailService } from 'src/mail/mail.service';
+import { DEFAULT_MAIL_FROM, type MailConfig } from 'src/mail/mail.config';
 
 jest.setTimeout(30_000);
 
@@ -195,13 +200,6 @@ describe('Notifications internes (intégration)', () => {
         PrismaService,
         DomainService,
         SkillCategoryService,
-        {
-          provide: ScheduleNotificationService,
-          useValue: {
-            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-          },
-        },
         {
           provide: GeocodingService,
           useValue: {
@@ -535,5 +533,363 @@ describe('Notifications internes (intégration)', () => {
     ).toHaveLength(4);
     await notifications.markAllRead(users.v2);
     expect(await notifications.unreadCount(users.v2)).toBe(0);
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // Lot 5b — e-mails transactionnels (outbox)
+  // -------------------------------------------------------------------------------------------
+  const MAILPIT_API = process.env.MAILPIT_API ?? 'http://127.0.0.1:8026';
+  const SMTP_OK = Number(process.env.MAILPIT_SMTP_PORT ?? 1026);
+  /** Port sans serveur : SMTP indisponible */
+  const SMTP_DOWN = 1;
+  const mailConfig = (port: number): MailConfig => ({
+    transport: 'smtp',
+    host: '127.0.0.1',
+    port,
+    secure: false,
+    from: DEFAULT_MAIL_FROM,
+    appUrl: 'http://localhost:5173',
+    retryDelayMs: 0,
+  });
+  const outboxWith = (port: number) =>
+    new EmailOutboxService(prisma, new MailService(mailConfig(port)));
+  const later = (ms: number) => new Date(Date.now() + ms);
+
+  const outboxOf = (user: AuthUser) =>
+    prisma.email_outbox.findMany({
+      where: { notification: { user_id: user.userId } },
+      include: { notification: true },
+      orderBy: { id: 'asc' },
+    });
+
+  interface MailpitSummary {
+    ID: string;
+    Subject: string;
+    To: { Address: string }[];
+    MessageID: string;
+  }
+  const mailpitTo = async (address: string) => {
+    const query = encodeURIComponent(`to:"${address}"`);
+    const res = await fetch(`${MAILPIT_API}/api/v1/search?query=${query}`);
+    return ((await res.json()) as { messages: MailpitSummary[] }).messages;
+  };
+  const mailpit = (user: keyof typeof users) => mailpitTo(mailOf(user));
+  const mailpitBody = async (id: string) =>
+    (await (await fetch(`${MAILPIT_API}/api/v1/message/${id}`)).json()) as {
+      Text: string;
+      HTML: string;
+      Attachments: unknown[];
+    };
+  const mailpitDelete = async (ids: string[]) => {
+    if (ids.length)
+      await fetch(`${MAILPIT_API}/api/v1/messages`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ IDs: ids }),
+      });
+  };
+  /** Supprime de Mailpit les seuls messages adressés aux comptes de test. */
+  const clearMailpit = async () => {
+    const lists = await Promise.all(
+      (Object.keys(users) as (keyof typeof users)[]).map(mailpit),
+    );
+    await mailpitDelete(lists.flatMap((list) => list.map((m) => m.ID)));
+  };
+
+  describe('Lot 5b — e-mails', () => {
+    beforeAll(async () => {
+      const res = await fetch(`${MAILPIT_API}/api/v1/info`).catch(() => null);
+      if (!res?.ok)
+        throw new Error(
+          `Mailpit injoignable (${MAILPIT_API}) : docker compose --profile mail up -d mailpit`,
+        );
+    });
+
+    beforeEach(async () => {
+      // E-mails en attente laissés par d'autres suites (benevolink_test) : hors périmètre
+      await prisma.email_outbox.updateMany({
+        where: {
+          status: { in: ['pending', 'sending'] },
+          notification: {
+            user_id: { notIn: Object.values(users).map((u) => u.userId) },
+          },
+        },
+        data: { status: 'expired' },
+      });
+      await clearMailpit();
+    });
+
+    afterAll(async () => {
+      await clearMailpit();
+      await prisma.user.updateMany({
+        where: { id: { in: Object.values(users).map((u) => u.userId) } },
+        data: { email_verified_at: new Date(), deleted_at: null },
+      });
+    });
+
+    it('intention écrite avec la notification ; échec métier = aucune ; rejeu = aucune nouvelle', async () => {
+      const { A, B } = await setup();
+      const app = await apps.apply(A, {}, users.v1);
+      for (const member of [users.owner, users.manager]) {
+        const rows = await outboxOf(member);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ status: 'pending', attempts: 0 });
+        expect(rows[0].notification.kind).toBe('application_received');
+      }
+      expect(await outboxOf(users.v1)).toHaveLength(0); // auteur exclu
+
+      await apps.decide(app.id, { decision: 'accept' }, users.manager);
+      await apps.decide(app.id, { decision: 'accept' }, users.manager); // rejeu
+      expect(await outboxOf(users.v1)).toHaveLength(1);
+
+      await accepted(B, users.v2);
+      const before = await prisma.email_outbox.count();
+      const err = await apps.apply(B, {}, users.v3).catch((e) => e);
+      expect(codeOf(err)).toBe('SLOT_FULL');
+      expect(await prisma.email_outbox.count()).toBe(before);
+
+      // Notification déjà présente sans e-mail (antérieure au lot 5b) : le rejeu n'en crée pas
+      await prisma.email_outbox.deleteMany({
+        where: { notification: { user_id: users.v1.userId } },
+      });
+      await apps.decide(app.id, { decision: 'accept' }, users.manager);
+      expect(await outboxOf(users.v1)).toHaveLength(0);
+    });
+
+    it('annulation : motif dans l’e-mail ; annulation déjà traitée = aucune nouvelle intention', async () => {
+      const { A } = await setup();
+      await accepted(A, users.v1);
+      const version = async () =>
+        (await prisma.task_slot.findUniqueOrThrow({ where: { id: A } }))
+          .version;
+      await schedule.cancelSlot(
+        A,
+        { reason: 'Pluie annoncée', version: await version() },
+        users.owner,
+      );
+      const [row] = (await outboxOf(users.v1)).filter(
+        (r) => r.notification.kind === 'engagement_cancelled',
+      );
+      expect(row.details).toEqual(['Motif : Pluie annoncée']);
+      const count = await prisma.email_outbox.count();
+      await schedule
+        .cancelSlot(
+          A,
+          { reason: 'Encore', version: await version() },
+          users.owner,
+        )
+        .catch(() => undefined);
+      expect(await prisma.email_outbox.count()).toBe(count);
+    });
+
+    it('envoi Mailpit : destinataire, objet, texte, lien vers le front, HTML échappé, aucun jeton ni pièce jointe', async () => {
+      await prisma.$transaction((tx) =>
+        notify(tx, [
+          {
+            userId: users.v2.userId,
+            kind: notification_kind.waitlist_offer,
+            title: 'Une place vous est proposée',
+            body: 'Créneau <b>Bar</b> : acceptez avant demain.',
+            link: '/mes-candidatures',
+            resourceType: 'test',
+            resourceId: 1,
+            eventId: null,
+            dedupeKey: `mail:${SUFFIX}:content`,
+            emailDetails: ['Motif : <script>alert(1)</script>'],
+          },
+        ]),
+      );
+      const run = await outboxWith(SMTP_OK).processDue();
+      expect(run.sent).toBe(1);
+      const [row] = await outboxOf(users.v2);
+      expect(row).toMatchObject({
+        status: 'sent',
+        attempts: 1,
+        last_error: null,
+      });
+      const [msg] = await mailpit('v2');
+      expect(msg.To.map((t) => t.Address)).toEqual([mailOf('v2')]);
+      expect(msg.Subject).toBe('Une place vous est proposée');
+      expect(msg.MessageID).toBe(`outbox-${row.id}@benevolink.local`);
+      const body = await mailpitBody(msg.ID);
+      expect(body.Attachments).toHaveLength(0);
+      expect(body.Text).toContain('Bonjour v2,');
+      expect(body.Text).toContain(
+        'Répondre à la proposition : http://localhost:5173/mes-candidatures',
+      );
+      expect(body.HTML).toContain(
+        'href="http://localhost:5173/mes-candidatures"',
+      );
+      expect(body.HTML).not.toContain('<script>');
+      expect(body.HTML).not.toContain('<b>Bar</b>');
+      expect(body.HTML).toContain('&lt;script&gt;');
+      expect(`${body.Text} ${body.HTML}`).not.toMatch(/token=|jeton/i);
+    });
+
+    it('SMTP indisponible puis rétabli : tentatives espacées, limitées, état exploitable', async () => {
+      await prisma.$transaction((tx) =>
+        notify(tx, [
+          {
+            userId: users.v3.userId,
+            kind: notification_kind.application_accepted,
+            title: 'Candidature acceptée',
+            body: 'Test',
+            link: '/mes-candidatures',
+            resourceType: 'test',
+            resourceId: 2,
+            eventId: null,
+            dedupeKey: `mail:${SUFFIX}:smtp`,
+          },
+        ]),
+      );
+      const down = outboxWith(SMTP_DOWN);
+      expect((await down.processDue()).retried).toBe(1);
+      let [row] = await outboxOf(users.v3);
+      expect(row).toMatchObject({ status: 'pending', attempts: 1 });
+      expect(row.last_error).toMatch(/^[A-Z_:0-9]+$/); // code technique seul
+      expect(row.next_attempt_at.getTime()).toBeGreaterThan(
+        Date.now() + 50_000,
+      );
+      // Pas de nouvelle tentative avant le délai
+      expect((await down.processDue()).retried).toBe(0);
+
+      // Rétabli : envoyé au passage qui suit l'échéance
+      const up = outboxWith(SMTP_OK);
+      const run = await up.processDue(later(OUTBOX.backoffMs[0] + 5_000));
+      expect(run.sent).toBe(1);
+      [row] = await outboxOf(users.v3);
+      expect(row).toMatchObject({ status: 'sent', attempts: 2 });
+      expect(await mailpit('v3')).toHaveLength(1);
+
+      // Échecs répétés : abandon au nombre maximal de tentatives
+      await prisma.email_outbox.update({
+        where: { id: row.id },
+        data: {
+          status: 'pending',
+          attempts: OUTBOX.maxAttempts - 1,
+          next_attempt_at: new Date(Date.now() - 1000),
+        },
+      });
+      expect((await down.processDue()).failed).toBe(1);
+      [row] = await outboxOf(users.v3);
+      expect(row).toMatchObject({
+        status: 'failed',
+        attempts: OUTBOX.maxAttempts,
+      });
+      expect((await up.processDue(later(24 * H))).sent).toBe(0);
+    });
+
+    it('redémarrage : envoi interrompu repris après la réservation ; concurrence : un seul envoi par e-mail', async () => {
+      const items = Array.from({ length: 6 }, (_, i) => ({
+        userId: users.v1.userId,
+        kind: notification_kind.application_denied,
+        title: `Concurrence ${i}`,
+        body: 'Test',
+        link: '/mes-candidatures',
+        resourceType: 'test',
+        resourceId: 100 + i,
+        eventId: null,
+        dedupeKey: `mail:${SUFFIX}:conc:${i}`,
+      }));
+      await prisma.$transaction((tx) => notify(tx, items));
+      // Arrêt brutal simulé : e-mail resté « sending », réservation encore valide
+      const [first] = await outboxOf(users.v1);
+      await prisma.email_outbox.update({
+        where: { id: first.id },
+        data: {
+          status: 'sending',
+          attempts: 1,
+          claim_token: 'crashed',
+          locked_until: later(60_000),
+        },
+      });
+      const runs = await Promise.all([
+        outboxWith(SMTP_OK).processDue(),
+        outboxWith(SMTP_OK).processDue(),
+        outboxWith(SMTP_OK).processDue(),
+      ]);
+      expect(runs.reduce((n, r) => n + r.sent, 0)).toBe(5);
+      const stuck = await prisma.email_outbox.findUniqueOrThrow({
+        where: { id: first.id },
+      });
+      expect(stuck.status).toBe('sending');
+      // Réservation expirée : repris par le traitement redémarré
+      const resumed = await outboxWith(SMTP_OK).processDue(
+        later(OUTBOX.lockMs + 5_000),
+      );
+      expect(resumed.sent).toBe(1);
+      const rows = await outboxOf(users.v1);
+      expect(
+        rows.every((r) => r.status === 'sent' && r.claim_token === null),
+      ).toBe(true);
+      const received = await mailpit('v1');
+      expect(received).toHaveLength(6);
+      expect(new Set(received.map((m) => m.Subject)).size).toBe(6);
+    });
+
+    it('adresse non vérifiée, compte supprimé, adresse changée, intention trop ancienne', async () => {
+      const item = (user: AuthUser, key: string) => ({
+        userId: user.userId,
+        kind: notification_kind.attendance_claim_resolved,
+        title: 'Demande traitée',
+        body: 'Test',
+        link: '/mes-candidatures',
+        resourceType: 'test',
+        resourceId: 3,
+        eventId: null,
+        dedupeKey: `mail:${SUFFIX}:${key}`,
+      });
+      await prisma.$transaction((tx) =>
+        notify(tx, [
+          item(users.v1, 'unverified'),
+          item(users.v2, 'deleted'),
+          item(users.v3, 'changed'),
+          item(users.manager, 'old'),
+        ]),
+      );
+      await prisma.user.update({
+        where: { id: users.v1.userId },
+        data: { email_verified_at: null },
+      });
+      await prisma.user.update({
+        where: { id: users.v2.userId },
+        data: { deleted_at: new Date() },
+      });
+      const newMail = `v3-new.5a.${SUFFIX}@test.fr`;
+      await prisma.user.update({
+        where: { id: users.v3.userId },
+        data: { mail: newMail },
+      });
+      await prisma.email_outbox.updateMany({
+        where: { notification: { user_id: users.manager.userId } },
+        data: { created_at: new Date(Date.now() - OUTBOX.maxAgeMs - H) },
+      });
+      try {
+        const run = await outboxWith(SMTP_OK).processDue();
+        expect(run).toMatchObject({ sent: 1, skipped: 2, expired: 1 });
+        expect((await outboxOf(users.v1))[0]).toMatchObject({
+          status: 'skipped',
+          last_error: 'EMAIL_UNVERIFIED',
+        });
+        expect((await outboxOf(users.v2))[0]).toMatchObject({
+          status: 'skipped',
+          last_error: 'ACCOUNT_DELETED',
+        });
+        expect((await outboxOf(users.manager))[0].status).toBe('expired');
+        expect(await mailpit('v3')).toHaveLength(0);
+        const found = await mailpitTo(newMail);
+        expect(found).toHaveLength(1);
+        await mailpitDelete(found.map((m) => m.ID));
+      } finally {
+        await prisma.user.updateMany({
+          where: { id: { in: [users.v1.userId, users.v2.userId] } },
+          data: { email_verified_at: new Date(), deleted_at: null },
+        });
+        await prisma.user.update({
+          where: { id: users.v3.userId },
+          data: { mail: mailOf('v3') },
+        });
+      }
+    });
   });
 });

@@ -12,6 +12,10 @@ type Tx = Prisma.TransactionClient;
  * Idempotence : index unique (destinataire, dedupe_key) + INSERT IGNORE (`skipDuplicates`) —
  * une action rejouée ou deux transactions concurrentes ne créent jamais de doublon.
  * Textes courts : événement, tâche et horaire, jamais l'identité ni le motif d'un tiers.
+ *
+ * Lot 5b : chaque notification NOUVELLE produit aussi, dans la même transaction, son e-mail en
+ * attente (`email_outbox`, unique par notification). Une notification déjà présente (rejeu,
+ * transaction concurrente, notification antérieure au lot 5b) ne crée jamais d'e-mail.
  */
 export interface NotificationInput {
   userId: number;
@@ -24,33 +28,85 @@ export interface NotificationInput {
   resourceId: number;
   eventId: number | null;
   dedupeKey: string;
+  /** Lignes ajoutées au seul e-mail (horaire précédent, motif) : destinées au destinataire. */
+  emailDetails?: string[];
 }
+
+/**
+ * Canal e-mail par type de notification. Point d'entrée des préférences du lot 5c : seule cette
+ * fonction décide si une notification part aussi par e-mail.
+ */
+export function wantsEmail(_userId: number, _kind: notification_kind): boolean {
+  return true;
+}
+
+const keyOf = (userId: number, dedupeKey: string) => `${userId}|${dedupeKey}`;
 
 export async function notify(
   tx: Tx,
   items: NotificationInput[],
   actorId?: number,
 ): Promise<number> {
-  const rows = items
+  const accepted = items
     // Jamais à l'auteur de sa propre action
     .filter((n) => n.userId !== actorId)
-    .filter((n) => n.link.startsWith('/') && !n.link.startsWith('//'))
-    .map((n) => ({
-      user_id: n.userId,
-      kind: n.kind,
-      title: n.title.slice(0, 160),
-      body: n.body.slice(0, 500),
-      link: n.link.slice(0, 255),
-      resource_type: n.resourceType,
-      resource_id: n.resourceId,
-      event_id: n.eventId,
-      dedupe_key: n.dedupeKey.slice(0, 120),
-    }));
+    .filter((n) => n.link.startsWith('/') && !n.link.startsWith('//'));
+  const rows = accepted.map((n) => ({
+    user_id: n.userId,
+    kind: n.kind,
+    title: n.title.slice(0, 160),
+    body: n.body.slice(0, 500),
+    link: n.link.slice(0, 255),
+    resource_type: n.resourceType,
+    resource_id: n.resourceId,
+    event_id: n.eventId,
+    dedupe_key: n.dedupeKey.slice(0, 120),
+  }));
   if (rows.length === 0) return 0;
+  const keys = rows.map((r) => ({
+    user_id: r.user_id,
+    dedupe_key: r.dedupe_key,
+  }));
+  // Notifications déjà présentes : aucune nouvelle intention d'envoi pour elles
+  const existing = new Set(
+    (
+      await tx.notification.findMany({
+        where: { OR: keys },
+        select: { user_id: true, dedupe_key: true },
+      })
+    ).map((n) => keyOf(n.user_id, n.dedupe_key)),
+  );
   const { count } = await tx.notification.createMany({
     data: rows,
     skipDuplicates: true,
   });
+  const fresh = new Map<string, string[] | undefined>();
+  rows.forEach((r, i) => {
+    const key = keyOf(r.user_id, r.dedupe_key);
+    if (!existing.has(key) && wantsEmail(r.user_id, r.kind))
+      fresh.set(key, accepted[i].emailDetails);
+  });
+  if (count > 0 && fresh.size > 0) {
+    const created = await tx.notification.findMany({
+      where: {
+        OR: keys.filter((k) => fresh.has(keyOf(k.user_id, k.dedupe_key))),
+      },
+      select: { id: true, user_id: true, dedupe_key: true },
+    });
+    const outbox = created.map((n) => {
+      const details = fresh
+        .get(keyOf(n.user_id, n.dedupe_key))
+        ?.map((line) => line.slice(0, 300))
+        .slice(0, 4);
+      return {
+        notification_id: n.id,
+        ...(details?.length ? { details } : {}),
+      };
+    });
+    // Unique par notification : une transaction concurrente ne double jamais l'e-mail
+    if (outbox.length)
+      await tx.email_outbox.createMany({ data: outbox, skipDuplicates: true });
+  }
   return count;
 }
 
@@ -80,6 +136,7 @@ export interface SlotContext {
   eventName: string;
   taskName: string;
   period: string;
+  timeZone: string;
 }
 
 /** Libellés d'un créneau (événement, tâche, horaire dans le fuseau de l'événement). */
@@ -106,6 +163,7 @@ export async function slotContext(
     eventName: slot.task.event.name ?? 'Événement',
     taskName: slot.task.name,
     period: formatPeriod(slot.start, slot.end, slot.task.event.timezone),
+    timeZone: slot.task.event.timezone,
   };
 }
 
