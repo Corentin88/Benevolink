@@ -11,6 +11,8 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { KarmaService } from 'src/karma/karma.service';
+import { KARMA_SCALE } from 'src/karma/karma-rules';
+import { ReviewService } from 'src/review/review.service';
 import { notify, NotificationInput } from 'src/notification/notify';
 import { readCommitted } from 'src/schedule/transaction';
 import {
@@ -400,7 +402,7 @@ export class BadgeService {
         kind: 'badge_awarded',
         title: `Nouveau badge : ${d.name}`,
         body: d.description,
-        link: '/profile-benevole',
+        link: '/mon-engagement/badges',
         resourceType: 'badge',
         resourceId: awardId,
         eventId: null,
@@ -430,7 +432,7 @@ export class BadgeService {
         kind: 'badge_awarded' as const,
         title: `Nouveau badge pour ${org.name} : ${d.name}`,
         body: d.description,
-        link: `/club/${owner.id}`,
+        link: `/club/${owner.id}/gestion/reputation/badges`,
         resourceType: 'organization_badge',
         resourceId: awardId,
         eventId: null,
@@ -716,6 +718,23 @@ export class BadgeService {
    * propriété ne les modifie pas).
    */
   async organizationBadges(organizationId: number, user: AuthUser) {
+    const manager = await this.assertOrganizationVisible(organizationId, user);
+    const owner: Owner = { type: 'organization', id: organizationId };
+    return {
+      organizationId,
+      earned: await this.earned(owner),
+      progress: manager ? await this.progress(owner) : null,
+    };
+  }
+
+  /**
+   * Visibilité d'une association comme sa fiche publique : active pour tous, sinon équipe et
+   * admins seulement (404 sinon, aucune fuite d'existence). Renvoie « peut gérer ».
+   */
+  private async assertOrganizationVisible(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
     const organization = await this.prisma.organization.findUnique({
       where: { id: organizationId },
       select: ResourceAccessService.organizationAccessSelect(user),
@@ -727,11 +746,48 @@ export class BadgeService {
       (organization.status !== organization_status.active && !manager)
     )
       throw new NotFoundException('Association introuvable');
+    return manager;
+  }
+
+  /**
+   * Réputation publique d'une association (lot 6d.2), en une requête : karma (solde seul,
+   * jamais l'historique), compteurs des faits validés (événements réalisés, bénévoles
+   * distincts : mêmes faits que les badges), badges obtenus, agrégats des avis publiés.
+   * Aucune progression, aucun signalement, aucune identité. Visible comme la fiche.
+   */
+  async organizationReputation(
+    organizationId: number,
+    user: AuthUser | undefined,
+  ) {
+    await this.assertOrganizationVisible(organizationId, user);
     const owner: Owner = { type: 'organization', id: organizationId };
+    const [account, counts, earned, summaries] = await Promise.all([
+      this.prisma.karma_account.findUnique({
+        where: { organization_id: organizationId },
+        select: { balance: true },
+      }),
+      this.counts(this.prisma as unknown as Tx, owner),
+      this.earned(owner),
+      ReviewService.summaries(this.prisma, 'organization_review', [
+        organizationId,
+      ]),
+    ]);
     return {
       organizationId,
-      earned: await this.earned(owner),
-      progress: manager ? await this.progress(owner) : null,
+      karma: {
+        balance: account?.balance ?? KARMA_SCALE.initial,
+        scale: {
+          initial: KARMA_SCALE.initial,
+          min: KARMA_SCALE.min,
+          max: KARMA_SCALE.max,
+        },
+      },
+      stats: {
+        realizedEvents: criterionValue('realized_events', '', counts),
+        distinctVolunteers: criterionValue('distinct_volunteers', '', counts),
+      },
+      badges: earned.map(({ firstAwardedAt: _f, ...b }) => b),
+      reviews: summaries.get(organizationId)!,
     };
   }
 

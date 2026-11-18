@@ -1,6 +1,10 @@
 import { Controller, Get, Param, ParseIntPipe, Req } from '@nestjs/common';
 import { user_role } from 'prisma/generated/prisma/enums';
-import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
+import type {
+  AuthenticatedRequest,
+  OptionalAuthRequest,
+} from 'src/auth/authenticated-request';
+import { Public } from 'src/utils/decorators/public-decorators';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { BadgeService } from './badge.service';
 
@@ -31,6 +35,16 @@ export class BadgeController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.badges.organizationBadges(id, req.user);
+  }
+
+  /** Réputation de la fiche publique (anonymes compris, visibilité de la fiche). */
+  @Public()
+  @Get('club/:id/reputation')
+  reputation(
+    @Req() req: OptionalAuthRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.badges.organizationReputation(id, req.user);
   }
 
   @Get('event/:eventId/volunteers/:userId/badges')

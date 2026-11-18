@@ -33,6 +33,10 @@ import {
 import { ReviewService } from 'src/review/review.service';
 import { ReviewModerationService } from 'src/review/review-moderation.service';
 import { ClubController } from 'src/club/club.controller';
+import { BadgeController } from 'src/badge/badge.controller';
+import { BadgeService } from 'src/badge/badge.service';
+import { KarmaController } from 'src/karma/karma.controller';
+import { KarmaService } from 'src/karma/karma.service';
 import { ClubService } from 'src/club/club.service';
 
 const SECRET = 'test-secret-p0-3';
@@ -67,6 +71,15 @@ describe('Autorisations HTTP (P0-3)', () => {
     report: jest.fn().mockResolvedValue({}),
     moderate: jest.fn().mockResolvedValue({}),
     listReports: jest.fn().mockResolvedValue({}),
+    organizationModeration: jest.fn().mockResolvedValue({}),
+  };
+  const badgeService = {
+    organizationReputation: jest.fn().mockResolvedValue({}),
+    organizationBadges: jest.fn().mockResolvedValue({}),
+  };
+  const karmaService = {
+    organizationKarma: jest.fn().mockResolvedValue({}),
+    organizationHistory: jest.fn().mockResolvedValue({}),
   };
 
   const tokenFor = (userId: number, role: user_role) =>
@@ -94,6 +107,8 @@ describe('Autorisations HTTP (P0-3)', () => {
         ReviewController,
         ReviewAdminController,
         ClubController,
+        BadgeController,
+        KarmaController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
@@ -113,6 +128,8 @@ describe('Autorisations HTTP (P0-3)', () => {
         { provide: ReviewService, useValue: reviewService },
         { provide: ReviewModerationService, useValue: moderationService },
         { provide: ClubService, useValue: clubService },
+        { provide: BadgeService, useValue: badgeService },
+        { provide: KarmaService, useValue: karmaService },
       ],
     }).compile();
 
@@ -455,6 +472,32 @@ describe('Autorisations HTTP (P0-3)', () => {
         7,
         undefined,
         {},
+      );
+    });
+
+    it('réputation d’une association (lot 6d.2) : seule la synthèse est publique', async () => {
+      await request(app.getHttpServer()).get('/club/7/reputation').expect(200);
+      expect(badgeService.organizationReputation).toHaveBeenCalledWith(
+        7,
+        undefined,
+      );
+      // Données de gestion : jamais sans compte (l'équipe est vérifiée par le service)
+      for (const url of [
+        '/club/7/reviews/moderation',
+        '/club/7/karma/history',
+        '/club/7/badges',
+        '/club/7/karma',
+      ])
+        await request(app.getHttpServer()).get(url).expect(401);
+      expect(moderationService.organizationModeration).not.toHaveBeenCalled();
+      expect(karmaService.organizationHistory).not.toHaveBeenCalled();
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation')
+        .set(auth(1, user_role.volunteer))
+        .expect(200);
+      expect(moderationService.organizationModeration).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ userId: 1 }),
       );
     });
 

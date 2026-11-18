@@ -305,7 +305,18 @@ describe('Moteur de karma (intégration)', () => {
   it('capital initial sans compte ; présence confirmée : +10, historique sans motif', async () => {
     expect(await karma.mine(users.v1)).toMatchObject({
       balance: 100,
-      scale: { initial: 100, min: 0, max: 200, version: 1 },
+      scale: {
+        initial: 100,
+        min: 0,
+        max: 200,
+        version: 1,
+        rules: {
+          participation: 10,
+          lateReplacement: 5,
+          lateWithdrawal: -5,
+          noShow: -15,
+        },
+      },
     });
     const { eventId, slots, assign } = await scenario([[6, 2]]);
     await present((await assign(slots[0].id, users.v1)).id);

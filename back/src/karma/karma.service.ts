@@ -531,7 +531,10 @@ export class KarmaService {
     };
   }
 
-  /** Karma personnel : jamais public, lisible par son seul titulaire. */
+  /**
+   * Karma personnel : jamais public, lisible par son seul titulaire. `rules` : barème bénévole
+   * en vigueur (montants nominaux), affiché tel quel par l'espace « Mon engagement ».
+   */
   async mine(user: AuthUser) {
     const account = await this.prisma.karma_account.findUnique({
       where: { user_id: user.userId },
@@ -540,7 +543,15 @@ export class KarmaService {
     return {
       balance: account?.balance ?? KARMA_SCALE.initial,
       updatedAt: account?.updated_at ?? null,
-      scale: this.scale(),
+      scale: {
+        ...this.scale(),
+        rules: {
+          participation: KARMA_SCALE.participation,
+          lateReplacement: KARMA_SCALE.lateReplacement,
+          lateWithdrawal: KARMA_SCALE.lateWithdrawal,
+          noShow: KARMA_SCALE.noShow,
+        },
+      },
     };
   }
 
@@ -562,7 +573,11 @@ export class KarmaService {
       organizationId,
       balance: account?.balance ?? KARMA_SCALE.initial,
       updatedAt: account?.updated_at ?? null,
-      scale: this.scale(),
+      /** Barème associatif : seul gain, l'événement réalisé (aucune pénalité associative) */
+      scale: {
+        ...this.scale(),
+        rules: { eventCompleted: KARMA_SCALE.eventCompleted },
+      },
     };
   }
 

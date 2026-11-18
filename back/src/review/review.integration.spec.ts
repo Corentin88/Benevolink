@@ -28,6 +28,7 @@ import { AttendanceService } from 'src/attendance/attendance.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from './review.service';
+import { openActionIds } from 'src/notification/action-state';
 import { ReviewModerationService } from './review-moderation.service';
 import { anonymizeReviews } from './review-anonymize';
 import { DAY_MS } from './review-rules';
@@ -363,6 +364,32 @@ describe('Évaluations réciproques (intégration)', () => {
       totalAssigned: 1,
       feedbackMissing: 1,
     });
+  });
+
+  it('notification « Évaluation disponible » : action ouverte jusqu’au dépôt de chaque partie', async () => {
+    const s = await participated([users.v1]);
+    const w = await windowOf(s.eventId, users.v1);
+    const refs = await prisma.notification.findMany({
+      where: { kind: 'review_available', resource_id: w!.id },
+      select: { id: true, kind: true, resource_id: true, dedupe_key: true },
+    });
+    const own = refs.find((r) => r.dedupe_key.startsWith('review-available:'))!;
+    const team = refs
+      .filter((r) => r.dedupe_key.startsWith('review-available-event:'))
+      .map((r) => r.id);
+    expect(own).toBeTruthy();
+    expect(team).toHaveLength(2); // propriétaire + gestionnaire
+    const open = () => openActionIds(prisma, refs);
+    expect(await open()).toEqual(new Set([own.id, ...team]));
+    await reviews.submitOrganizationReview(s.eventId, ORG, users.v1);
+    expect(await open()).toEqual(new Set(team));
+    await reviews.submitVolunteerReview(
+      s.eventId,
+      users.v1.userId,
+      VOL,
+      users.owner,
+    );
+    expect((await open()).size).toBe(0);
   });
 
   it('ancienne présence non pointée et événement annulé : aucune évaluation', async () => {
@@ -970,6 +997,104 @@ describe('Évaluations réciproques (intégration)', () => {
       status: 'upheld',
       decisionNote: 'Propos inexacts',
     });
+  });
+
+  it('gestion associative (6d.2) : suivi de modération cloisonné par association, sans identité', async () => {
+    const s = await participated([users.v3]);
+    await reviews.submitVolunteerReview(
+      s.eventId,
+      users.v3.userId,
+      VOL,
+      users.owner,
+    );
+    const received = await reviews.submitOrganizationReview(
+      s.eventId,
+      { ...ORG, comment: 'Peu d’accueil' },
+      users.v3,
+    );
+    // Révélé (les deux parties ont déposé) : l'équipe répond puis conteste
+    await moderation.respond(
+      received.id,
+      { body: 'Merci, noté.' },
+      users.manager,
+    );
+    await moderation.report(
+      { reviewId: received.id },
+      { reason: 'inaccurate', explanation: 'Horaires respectés' },
+      users.owner,
+    );
+    // L'auteur signale la réponse : jamais montré à l'équipe
+    const page = await reviews.organizationReviews(orgId, users.manager, {});
+    const mine = page.items.find((i) => i.id === received.id)!;
+    expect(mine.canRespond).toBe(true);
+    await moderation.report(
+      { responseId: (mine.response as { id: number }).id },
+      { reason: 'abusive' },
+      users.v3,
+    );
+
+    const follow = await moderation.organizationModeration(
+      orgId,
+      users.manager,
+    );
+    const ours = follow.reports.filter((r) => r.reviewId === received.id);
+    expect(ours).toHaveLength(1);
+    expect(ours[0]).toMatchObject({
+      reason: 'inaccurate',
+      status: 'open',
+      mine: false,
+    });
+    expect(
+      (
+        await moderation.organizationModeration(orgId, users.owner)
+      ).reports.find((r) => r.reviewId === received.id)!.mine,
+    ).toBe(true);
+    const text = JSON.stringify(follow);
+    expect(text).not.toMatch(/reporter|actor|volunteer|eventId/i);
+    expect(text).not.toContain(`${users.v3.userId}`);
+
+    // Seconde association (propriétaire : outsider) : rien de A, accès croisé refusé
+    const other = await prisma.organization.create({
+      data: {
+        name: `Asso 6c B ${SUFFIX}`,
+        description: 'Seconde association 6d.2',
+        user_id: users.outsider.userId,
+        address_id: (
+          await prisma.address.create({
+            data: { city: 'Nancy', postal_code: '54000', country: 'France' },
+          })
+        ).id,
+      },
+    });
+    expect(
+      await moderation.organizationModeration(other.id, users.outsider),
+    ).toEqual({ organizationId: other.id, reports: [], decisions: [] });
+    expect(
+      (await reviews.organizationReviews(other.id, users.outsider, {})).items,
+    ).toEqual([]);
+    for (const [org, who] of [
+      [other.id, users.manager],
+      [other.id, users.owner],
+      [orgId, users.outsider],
+      [orgId, users.v3],
+    ] as const)
+      await expect(
+        moderation.organizationModeration(org, who),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    // Public : réponse visible, jamais de capacité de réponse ni d'auteur
+    const pub = await reviews.organizationReviews(orgId, undefined, {});
+    const item = pub.items.find((i) => i.id === received.id)!;
+    expect(item).not.toHaveProperty('canRespond');
+    expect(Object.keys(item).sort()).toEqual(
+      [
+        'comment',
+        'criteria',
+        'id',
+        'overall',
+        'publishedMonth',
+        'response',
+      ].sort(),
+    );
   });
 
   it('agrégats : moyennes non arrondies, absence de note sans avis', async () => {

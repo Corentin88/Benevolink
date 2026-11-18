@@ -11,6 +11,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
+  Award,
   Bell,
   ClipboardCheck,
   Building2,
@@ -87,6 +88,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
+        { label: "Mon engagement", to: "/mon-engagement", icon: Award },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
       ];
     case "organizer":

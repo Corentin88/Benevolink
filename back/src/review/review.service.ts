@@ -43,9 +43,9 @@ type Db = Tx | PrismaService;
 
 /** Liens internes des notifications (écrans dédiés au jalon 6d). */
 export const REVIEW_LINKS = {
-  volunteer: '/mes-candidatures',
+  volunteer: '/mon-engagement/evaluations',
   team: '/notifications',
-  organization: (id: number) => `/club/${id}`,
+  organization: (id: number) => `/club/${id}/gestion/reputation/avis`,
 };
 
 const PAGE_MAX = 50;

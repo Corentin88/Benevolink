@@ -10,6 +10,7 @@ type Db = Pick<
   | 'assignment_reconfirmation'
   | 'organization_invitation'
   | 'organization_ownership_transfer'
+  | 'review_window'
 >;
 
 export interface ActionRef {
@@ -33,6 +34,7 @@ export const ACTION_KINDS: ReadonlySet<notification_kind> = new Set([
   'reconfirmation_requested',
   'organization_invitation',
   'organization_transfer_requested',
+  'review_available',
 ] as notification_kind[]);
 
 /** Identifiant de la ressource : clé de déduplication pour les notifications d'association. */
@@ -131,5 +133,53 @@ export async function openActionIds(
       }),
     ),
   ]);
-  return new Set(groups.flat());
+  return new Set([...groups.flat(), ...(await openReviews(db, actions, now))]);
+}
+
+/**
+ * « Évaluation disponible » (lot 6c, `resource_id` = fenêtre) : côté bénévole (`review-available:`),
+ * ouverte tant que la fenêtre est éligible, non échue et sans avis sur l'association ; côté
+ * équipe (`review-available-event:`), tant qu'un bénévole de l'événement reste à évaluer.
+ */
+async function openReviews(db: Db, actions: ActionRef[], now: Date) {
+  const refs = actions.filter((r) => r.kind === 'review_available');
+  if (refs.length === 0) return [];
+  const team = (r: ActionRef) =>
+    r.dedupe_key.startsWith('review-available-event:');
+  const load = (
+    list: ActionRef[],
+    where: Prisma.review_windowWhereInput,
+  ): Promise<{ id: number }[]> =>
+    list.length
+      ? db.review_window.findMany({
+          where: { id: { in: [...new Set(list.map(targetId))] }, ...where },
+          select: { id: true },
+        })
+      : Promise.resolve([]);
+  const toVolunteer = refs.filter((r) => !team(r));
+  const toTeam = refs.filter(team);
+  const [own, event] = await Promise.all([
+    load(toVolunteer, {
+      eligible: true,
+      deadline_at: { gt: now },
+      reviews: { none: { direction: 'organization_review' } },
+    }),
+    load(toTeam, {
+      event: {
+        review_windows: {
+          some: {
+            eligible: true,
+            deadline_at: { gt: now },
+            volunteer_id: { not: null },
+            reviews: { none: { direction: 'volunteer_review' } },
+          },
+        },
+      },
+    }),
+  ]);
+  const openOwn = new Set(own.map((w) => w.id));
+  const openTeam = new Set(event.map((w) => w.id));
+  return refs
+    .filter((r) => (team(r) ? openTeam : openOwn).has(targetId(r)))
+    .map((r) => r.id);
 }

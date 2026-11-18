@@ -519,7 +519,7 @@ describe('Moteur de badges (intégration)', () => {
     expect(new Set(notes.map((n) => n.dedupe_key)).size).toBe(notes.length);
     expect(notes[0]).toMatchObject({
       title: 'Nouveau badge : Premier pas',
-      link: '/profile-benevole',
+      link: '/mon-engagement/badges',
       event_id: null,
     });
     // Information interne seule : jamais d'e-mail
@@ -836,7 +836,7 @@ describe('Moteur de badges (intégration)', () => {
     for (const u of [users.owner, users.manager]) {
       const notes = await badgeNotifications(u.userId);
       expect(notes).toHaveLength(1);
-      expect(notes[0].link).toBe(`/club/${orgId}`);
+      expect(notes[0].link).toBe(`/club/${orgId}/gestion/reputation/badges`);
     }
     expect(await badgeNotifications(users.outsider.userId)).toHaveLength(0);
   });
@@ -1091,6 +1091,92 @@ describe('Moteur de badges (intégration)', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     // Ses propres badges : lui seul (route /badges/me)
     expect((await badges.mine(users.v2)).earned).toEqual([]);
+  });
+
+  it('réputation (6d.2) : synthèse publique sans identité ni progression ; deux associations cloisonnées', async () => {
+    // Association B (propriétaire : outsider), aucune activité
+    const other = await prisma.organization.create({
+      data: {
+        name: `Asso 6b B ${SUFFIX}`,
+        description: 'Seconde association 6d.2',
+        user_id: users.outsider.userId,
+        address_id: (
+          await prisma.address.create({
+            data: { city: 'Nancy', postal_code: '54000', country: 'France' },
+          })
+        ).id,
+      },
+    });
+    const empty = await badges.organizationReputation(other.id, undefined);
+    expect(empty).toEqual({
+      organizationId: other.id,
+      karma: { balance: 100, scale: { initial: 100, min: 0, max: 200 } },
+      stats: { realizedEvents: 0, distinctVolunteers: 0 },
+      badges: [],
+      reviews: {
+        count: 0,
+        overall: null,
+        criteria: { organization: null, welcome: null, communication: null },
+      },
+    });
+
+    const s = await participate([users.v1, users.v2]);
+    await closeEvent(s.eventId);
+    await karma.processOrganizationSync(s.eventId);
+    const rep = await badges.organizationReputation(orgId, undefined);
+    expect(rep.karma.balance).toBe(110);
+    expect(rep.stats).toEqual({ realizedEvents: 1, distinctVolunteers: 2 });
+    expect(rep.badges.map((b) => b.code)).toEqual(['organization.events.1']);
+    // Aucune identité, aucun événement, aucune progression ni historique
+    const text = JSON.stringify(rep);
+    for (const u of [users.v1, users.v2, users.owner])
+      expect(text).not.toContain(`"${u.userId}"`);
+    expect(Object.keys(rep).sort()).toEqual(
+      ['badges', 'karma', 'organizationId', 'reviews', 'stats'].sort(),
+    );
+    expect(text).not.toMatch(/eventId|progress|history|userId|volunteer_id/i);
+    expect(Object.keys(rep.badges[0])).not.toContain('firstAwardedAt');
+    // B reste vierge : rien de A ne fuit
+    expect(
+      (await badges.organizationReputation(other.id, users.manager)).stats,
+    ).toEqual({ realizedEvents: 0, distinctVolunteers: 0 });
+
+    // Équipe de A sur B : ni progression, ni historique, ni modération
+    expect(
+      (await badges.organizationBadges(other.id, users.manager)).progress,
+    ).toBeNull();
+    await expect(
+      karma.organizationHistory(other.id, users.manager, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      karma.organizationHistory(orgId, users.outsider, {}),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(
+      (await karma.organizationHistory(orgId, users.manager, {})).items,
+    ).toHaveLength(1);
+    expect(
+      (await karma.organizationKarma(orgId, users.owner)).scale.rules,
+    ).toEqual({ eventCompleted: 10 });
+
+    // Association archivée : réputation invisible du public, visible de son équipe
+    await prisma.organization.update({
+      where: { id: other.id },
+      data: { status: organization_status.archived },
+    });
+    await expect(
+      badges.organizationReputation(other.id, undefined),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      badges.organizationReputation(other.id, users.owner),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(
+      (await badges.organizationReputation(other.id, users.outsider))
+        .organizationId,
+    ).toBe(other.id);
+    expect(
+      (await badges.organizationReputation(other.id, users.admin))
+        .organizationId,
+    ).toBe(other.id);
   });
 
   it('anonymisation : faits et badges personnels supprimés, plus aucune progression ; bénévole toujours compté par l’association', async () => {

@@ -157,6 +157,15 @@ export class ReviewController {
     return this.moderation.report({ responseId: id }, dto, req.user);
   }
 
+  /** Suivi de modération de l'association (équipe et admins). */
+  @Get('club/:id/reviews/moderation')
+  organizationModeration(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.moderation.organizationModeration(id, req.user);
+  }
+
   // ── Fiche association (publique, visibilité de la fiche) ──
   @Public()
   @Get('club/:id/reviews')

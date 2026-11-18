@@ -10,7 +10,10 @@ import {
   review_moderation_action,
   review_status,
 } from 'prisma/generated/prisma/enums';
-import type { AuthUser } from 'src/auth/access/resource-access.service';
+import {
+  AuthUser,
+  ResourceAccessService,
+} from 'src/auth/access/resource-access.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { eventTeam, notify, NotificationInput } from 'src/notification/notify';
@@ -73,6 +76,7 @@ export class ReviewModerationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reviews: ReviewService,
+    private readonly resourceAccess: ResourceAccessService,
   ) {}
 
   /** Comptes d'une partie à prévenir (équipe actuelle de l'association, ou le bénévole). */
@@ -386,6 +390,75 @@ export class ReviewModerationService {
       reason: m.reason,
       createdAt: m.created_at,
     }));
+  }
+
+  /**
+   * Suivi de modération d'une association (lot 6d.2), équipe actuelle et admins : contestations
+   * déposées par l'équipe sur les avis reçus (jamais celles d'un bénévole sur une réponse) et
+   * décisions sur les réponses de l'association. Ni signalant, ni modérateur, ni bénévole.
+   */
+  async organizationModeration(organizationId: number, user: AuthUser) {
+    await this.resourceAccess.assertCanManageOrganization(organizationId, user);
+    const received = {
+      direction: 'organization_review' as const,
+      organization_id: organizationId,
+    };
+    const [reports, decisions] = await Promise.all([
+      this.prisma.review_report.findMany({
+        where: { response_id: null, review: received },
+        orderBy: { id: 'desc' },
+        take: 100,
+        select: {
+          id: true,
+          review_id: true,
+          reporter_id: true,
+          reason: true,
+          explanation: true,
+          status: true,
+          decision_note: true,
+          decided_at: true,
+          created_at: true,
+        },
+      }),
+      this.prisma.review_moderation.findMany({
+        where: {
+          response_id: { not: null },
+          action: { in: ['hide', 'restore'] },
+          review: received,
+        },
+        orderBy: { id: 'desc' },
+        take: 100,
+        select: {
+          review_id: true,
+          action: true,
+          reason: true,
+          created_at: true,
+        },
+      }),
+    ]);
+    return {
+      organizationId,
+      reports: reports.map((r) => ({
+        id: r.id,
+        reviewId: r.review_id,
+        responseId: null,
+        reason: r.reason,
+        explanation: r.explanation,
+        status: r.status,
+        decisionNote: r.decision_note,
+        decidedAt: r.decided_at,
+        createdAt: r.created_at,
+        /** Déposée par le compte connecté (sinon : un autre membre de l'équipe) */
+        mine: r.reporter_id === user.userId,
+      })),
+      decisions: decisions.map((m) => ({
+        reviewId: m.review_id,
+        target: 'response' as const,
+        action: m.action,
+        reason: m.reason,
+        createdAt: m.created_at,
+      })),
+    };
   }
 
   // ── Administration ──────────────────────────────────────────────────────────────────────
