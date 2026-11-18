@@ -5,12 +5,19 @@
 import { Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 import { readMailConfig, type MailConfig } from './mail.config';
-import { MailService, maskEmail } from './mail.service';
+import {
+  MailDeliveryError,
+  MailService,
+  mailDomain,
+  maskEmail,
+  smtpErrorCode,
+} from './mail.service';
 import {
   emailVerificationMail,
   escapeHtml,
   invitationAnsweredMail,
   managerInvitationMail,
+  notificationMail,
   organizationSuspendedMail,
   passwordResetMail,
 } from './templates';
@@ -206,5 +213,63 @@ describe('Modèles d’e-mails', () => {
     });
     expect(noAccount.text).toContain('créez-en un avec cette adresse');
     expect(noAccount.text).toContain('https://app/choose-signup');
+  });
+});
+
+describe('Lot 5b — envoi unique et e-mail de notification', () => {
+  it('deliver : Message-ID stable, une seule tentative, code d’erreur sans donnée personnelle', async () => {
+    const sendMail = jest
+      .fn()
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(
+        Object.assign(new Error('550 user@x.fr refused'), {
+          code: 'EENVELOPE',
+          responseCode: 550,
+        }),
+      );
+    const service = new MailService(config(), {
+      sendMail,
+    } as unknown as Transporter);
+    const mail = notificationMail({
+      title: 'Titre',
+      body: 'Corps',
+      actionLabel: 'Voir',
+      url: 'https://app.benevolink.test/mes-candidatures',
+      needsAction: false,
+    });
+    await service.deliver('a@b.fr', mail, 'outbox-7');
+    expect(sendMail.mock.calls[0][0]).toMatchObject({
+      to: 'a@b.fr',
+      messageId: '<outbox-7@benevolink.local>',
+    });
+    const error = await service
+      .deliver('a@b.fr', mail, 'outbox-8')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MailDeliveryError);
+    expect((error as MailDeliveryError).code).toBe('EENVELOPE:SMTP_550');
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    expect(smtpErrorCode(new Error('secret@x.fr'))).toBe('SEND_FAILED');
+    expect(mailDomain('Asso <contact@asso.org>')).toBe('asso.org');
+  });
+
+  it('objet sans retour à la ligne, contenu échappé, version texte', () => {
+    const mail = notificationMail({
+      firstName: 'Léa',
+      title: 'Annulé',
+      body: 'Créneau <b>x</b>',
+      details: ['Motif : <img src=x>'],
+      eventName: 'Fête\r\nBcc: victim@x.fr',
+      actionLabel: 'Voir',
+      url: 'https://app.benevolink.test/mes-candidatures',
+      needsAction: true,
+    });
+    expect(mail.subject).toBe('Annulé — Fête Bcc: victim@x.fr');
+    expect(mail.subject).not.toMatch(/[\r\n]/);
+    expect(mail.html).not.toContain('<img');
+    expect(mail.html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(mail.text).toContain('Bonjour Léa,');
+    expect(mail.text).toContain(
+      'Voir : https://app.benevolink.test/mes-candidatures',
+    );
   });
 });

@@ -10,6 +10,29 @@ export function maskEmail(mail: string): string {
   return `${mail[0]}***${mail.slice(at)}`;
 }
 
+/** Échec d'envoi : code technique court, sans donnée personnelle. */
+export class MailDeliveryError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+/** « ECONNECTION », « SMTP_550 »… : seuls le code nodemailer et le code SMTP sont conservés. */
+export function smtpErrorCode(error: unknown): string {
+  const e = error as { code?: unknown; responseCode?: unknown } | null;
+  const parts: string[] = [];
+  if (typeof e?.code === 'string' && /^[A-Z_]{2,30}$/.test(e.code))
+    parts.push(e.code);
+  if (typeof e?.responseCode === 'number') parts.push(`SMTP_${e.responseCode}`);
+  return parts.join(':') || 'SEND_FAILED';
+}
+
+/** Domaine de l'expéditeur (« Bénévolink <no-reply@benevolink.local> » → « benevolink.local »). */
+export function mailDomain(from: string): string {
+  const match = /@([A-Za-z0-9.-]+)>?\s*$/.exec(from);
+  return match?.[1] ?? 'benevolink.local';
+}
+
 /**
  * Envoi des e-mails transactionnels (nodemailer).
  *
@@ -41,6 +64,10 @@ export class MailService {
         host: config.host,
         port: config.port,
         secure: config.secure,
+        // Délais courts : un serveur SMTP muet ne bloque pas la file d'envoi
+        connectionTimeout: 15_000,
+        greetingTimeout: 15_000,
+        socketTimeout: 30_000,
         ...(config.user
           ? { auth: { user: config.user, pass: config.password } }
           : {}),
@@ -58,6 +85,29 @@ export class MailService {
       url.searchParams.set(key, value);
     }
     return url.toString();
+  }
+
+  /**
+   * Envoi unique sans nouvelle tentative (outbox, lot 5b) : lève `MailDeliveryError` dont le code
+   * est seulement technique (jamais l'adresse, le contenu ou la réponse du serveur).
+   * `messageId` stable : un serveur qui reçoit deux fois le même message peut le dédoublonner.
+   */
+  async deliver(to: string, mail: RenderedMail, messageId: string) {
+    if (!this.transporter) throw new MailDeliveryError('MAIL_DISABLED');
+    try {
+      await this.transporter.sendMail({
+        from: this.config.from,
+        to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+        messageId: `<${messageId}@${mailDomain(this.config.from)}>`,
+        disableFileAccess: true,
+        disableUrlAccess: true,
+      });
+    } catch (error) {
+      throw new MailDeliveryError(smtpErrorCode(error));
+    }
   }
 
   /** Envoie un e-mail ; renvoie false si l'envoi a échoué ou est désactivé. Ne lève jamais. */

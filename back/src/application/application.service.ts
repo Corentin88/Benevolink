@@ -33,6 +33,12 @@ import {
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import {
+  describeSlot,
+  eventTeam,
+  notify,
+  slotContext,
+} from 'src/notification/notify';
+import {
   ATTACHMENT_MAX_BYTES,
   ATTACHMENT_RETENTION_AFTER_REVIEW_DAYS,
   ATTACHMENT_RETENTION_DAYS,
@@ -163,6 +169,26 @@ export class ApplicationService {
           },
           select: { id: true },
         });
+        // Candidature à décider : l'équipe est prévenue (pas pour une liste d'attente)
+        if (!full) {
+          const ctx = await slotContext(tx, slotId);
+          if (ctx)
+            await notify(
+              tx,
+              (await eventTeam(tx, ctx.eventId)).map((userId) => ({
+                userId,
+                kind: 'application_received',
+                title: 'Nouvelle candidature',
+                body: `Une candidature attend votre décision : ${describeSlot(ctx)}.`,
+                link: `/event/${ctx.eventId}/candidatures`,
+                resourceType: 'application',
+                resourceId: created.id,
+                eventId: ctx.eventId,
+                dedupeKey: `application:${created.id}:received`,
+              })),
+              user.userId,
+            );
+        }
         return created.id;
       });
       return this.applicationView(id);
@@ -325,6 +351,25 @@ export class ApplicationService {
         },
         select: { id: true },
       });
+      if (late) {
+        const ctx = await slotContext(tx, slotId);
+        if (ctx)
+          await notify(
+            tx,
+            (await eventTeam(tx, ctx.eventId)).map((userId) => ({
+              userId,
+              kind: 'late_withdrawal_review' as const,
+              title: 'Désistement tardif à examiner',
+              body: `Un bénévole s’est désisté à 48 h ou moins du début : ${describeSlot(ctx)}. La place est libérée.`,
+              link: `/event/${ctx.eventId}/candidatures`,
+              resourceType: 'withdrawal',
+              resourceId: withdrawal.id,
+              eventId: ctx.eventId,
+              dedupeKey: `withdrawal:${withdrawal.id}`,
+            })),
+            user.userId,
+          );
+      }
       if (late)
         await tx.karma_event.create({
           data: {
@@ -595,6 +640,7 @@ export class ApplicationService {
         orderBy: [{ waitlisted_at: 'asc' }, { id: 'asc' }],
         select: {
           id: true,
+          user_id: true,
           offers: { where: { status: waitlist_offer_status.pending } },
         },
         take: 1,
@@ -623,6 +669,25 @@ export class ApplicationService {
         },
         select: { id: true },
       });
+      const ctx = await slotContext(tx, slotId);
+      if (ctx)
+        await notify(
+          tx,
+          [
+            {
+              userId: target.user_id,
+              kind: 'waitlist_offer',
+              title: 'Une place vous est proposée',
+              body: `Une place s’est libérée : ${describeSlot(ctx)}. Acceptez-la ou refusez-la avant l’échéance.`,
+              link: '/mes-candidatures',
+              resourceType: 'waitlist_offer',
+              resourceId: offer.id,
+              eventId: ctx.eventId,
+              dedupeKey: `offer:${offer.id}`,
+            },
+          ],
+          user.userId,
+        );
       return offer.id;
     });
     return this.prisma.waitlist_offer.findUniqueOrThrow({
@@ -881,6 +946,7 @@ export class ApplicationService {
               decision_note: dto.note || null,
             },
           });
+          await this.notifyDecision(tx, id, head.user_id, slotId, true, user);
           return;
         }
         if (
@@ -910,6 +976,7 @@ export class ApplicationService {
           where: { application_id: id, status: reconfirmation_status.pending },
           data: { status: reconfirmation_status.cancelled, responded_at: now },
         });
+        await this.notifyDecision(tx, id, head.user_id, slotId, false, user);
       });
     } catch (e) {
       if (isUniqueViolation(e))
@@ -920,6 +987,38 @@ export class ApplicationService {
       throw e;
     }
     return this.applicationView(id);
+  }
+
+  /** Décision communiquée au bénévole (le motif reste consultable dans « Mes candidatures »). */
+  private async notifyDecision(
+    tx: Tx,
+    applicationId: number,
+    volunteerId: number,
+    slotId: number,
+    accepted: boolean,
+    actor: AuthUser,
+  ) {
+    const ctx = await slotContext(tx, slotId);
+    if (!ctx) return;
+    await notify(
+      tx,
+      [
+        {
+          userId: volunteerId,
+          kind: accepted ? 'application_accepted' : 'application_denied',
+          title: accepted ? 'Candidature acceptée' : 'Candidature non retenue',
+          body: accepted
+            ? `Votre mission est confirmée : ${describeSlot(ctx)}.`
+            : `Votre candidature n’a pas été retenue : ${describeSlot(ctx)}.`,
+          link: '/mes-candidatures',
+          resourceType: 'application',
+          resourceId: applicationId,
+          eventId: ctx.eventId,
+          dedupeKey: `application:${applicationId}:decision`,
+        },
+      ],
+      actor.userId,
+    );
   }
 
   /**

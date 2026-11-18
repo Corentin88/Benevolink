@@ -2,7 +2,8 @@
 #
 # - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`, NATS, MongoDB).
 # - La seule base utilisée est une MariaDB éphémère, conteneur de service propre au job
-#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job.
+#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job ; idem pour
+#   le serveur SMTP de test Mailpit (aucun e-mail ne quitte le runner).
 # - Tous les secrets ci-dessous sont fictifs et réservés à la CI.
 # - Actions officielles épinglées par SHA de commit (tag indiqué en commentaire).
 
@@ -85,6 +86,18 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      # SMTP de test éphémère (lot 5b/5c) : e-mails réellement envoyés puis lus par l'API HTTP.
+      # Même version que le service `mailpit` de compose.yaml ; aucun e-mail ne sort du runner.
+      mailpit:
+        image: axllent/mailpit:v1.33.0
+        ports:
+          - 1026:1025   # SMTP (ports identiques au Mailpit local)
+          - 8026:8025   # API HTTP / interface
+        options: >-
+          --health-cmd="/mailpit readyz"
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=30
     env:
       DATABASE_URL: mysql://benevolink_ci:ci-password-not-secret@127.0.0.1:3306/benevolink_test
       SECRET_KEY: ci-access-secret-not-a-real-secret
@@ -92,6 +105,9 @@ jobs:
       TIME_ACCESS_TOKEN: 30m
       TIME_REFRESH_TOKEN: 1w
       NATS_LOGS_ENABLED: 'false'
+      # Mailpit de test (aucun identifiant SMTP : serveur local sans authentification)
+      MAILPIT_API: http://127.0.0.1:8026
+      MAILPIT_SMTP_PORT: '1026'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -109,6 +125,17 @@ jobs:
       - name: Cohérence migrations / schema.prisma
         # Échoue (code 2) si schema.prisma diverge du schéma produit par les migrations
         run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Disponibilité de Mailpit (60 s max)
+        timeout-minutes: 2
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$MAILPIT_API/api/v1/info" > /dev/null               && (exec 3<>/dev/tcp/127.0.0.1/$MAILPIT_SMTP_PORT) 2> /dev/null; then
+              echo "Mailpit prêt (HTTP et SMTP)"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Mailpit indisponible après 60 s ($MAILPIT_API, SMTP $MAILPIT_SMTP_PORT)"
+          exit 1
       - name: Tests d'intégration
         # Appel direct de Jest : le script npm charge back/.env.test, absent du dépôt
         run: npx jest --ci --config jest.integration.json --runInBand

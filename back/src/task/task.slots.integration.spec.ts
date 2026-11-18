@@ -26,7 +26,6 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
-import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3b.${SUFFIX}@test.fr`;
@@ -152,13 +151,6 @@ describe('Tâches et créneaux (intégration)', () => {
         TaskService,
         EventService,
         ResourceAccessService,
-        {
-          provide: ScheduleNotificationService,
-          useValue: {
-            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-          },
-        },
         PrismaService,
         DomainService,
         SkillCategoryService,

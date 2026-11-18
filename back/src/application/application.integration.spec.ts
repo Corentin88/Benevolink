@@ -29,7 +29,6 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { ScheduleService } from 'src/schedule/schedule.service';
-import { ScheduleNotificationService } from 'src/schedule/schedule-notification.service';
 import { ApplicationService } from './application.service';
 
 jest.setTimeout(30_000);
@@ -199,13 +198,6 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         PrismaService,
         DomainService,
         SkillCategoryService,
-        {
-          provide: ScheduleNotificationService,
-          useValue: {
-            engagementsCancelled: jest.fn().mockResolvedValue(undefined),
-            reconfirmationsRequested: jest.fn().mockResolvedValue(undefined),
-          },
-        },
         {
           provide: GeocodingService,
           useValue: {

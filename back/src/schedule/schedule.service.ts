@@ -42,14 +42,17 @@ import {
   RescheduleEventDto,
   RescheduleSlotDto,
 } from './dto/schedule.dto';
-import {
-  CancelledEngagement,
-  ScheduleNotificationService,
-} from './schedule-notification.service';
+import { formatPeriod } from 'src/mail/templates';
 import {
   dismissCancelledReplacementBonuses,
   readCommitted,
 } from './transaction';
+import {
+  describeSlot,
+  notify,
+  slotContext,
+  type NotificationInput,
+} from 'src/notification/notify';
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
@@ -152,7 +155,6 @@ export class ScheduleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resourceAccess: ResourceAccessService,
-    private readonly notifications: ScheduleNotificationService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -177,56 +179,52 @@ export class ScheduleService {
       return this.preview(this.prisma, plan.moves);
     }
 
-    const { impact, reconfirmationIds } = await readCommitted(
-      this.prisma,
-      async (tx) => {
-        await tx.$queryRaw`SELECT id FROM event WHERE id = ${eventId} FOR UPDATE`;
-        const taskIds = await tx.task.findMany({
-          where: { event_id: eventId },
-          select: { id: true },
-          orderBy: { id: 'asc' },
-        });
-        for (const { id } of taskIds)
-          await tx.$queryRaw`SELECT id FROM task WHERE id = ${id} FOR UPDATE`;
-        await tx.$queryRaw`SELECT s.id FROM task_slot s JOIN task t ON t.id = s.task_id WHERE t.event_id = ${eventId} ORDER BY s.id FOR UPDATE`;
+    const { impact } = await readCommitted(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM event WHERE id = ${eventId} FOR UPDATE`;
+      const taskIds = await tx.task.findMany({
+        where: { event_id: eventId },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const { id } of taskIds)
+        await tx.$queryRaw`SELECT id FROM task WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT s.id FROM task_slot s JOIN task t ON t.id = s.task_id WHERE t.event_id = ${eventId} ORDER BY s.id FOR UPDATE`;
 
-        // Plan recalculé sous verrou : l'état a pu changer depuis l'aperçu
-        const plan = await this.planEventReschedule(tx, eventId, dto, now);
-        await tx.event.update({
-          where: { id: eventId },
-          data: { start: dto.start, end: dto.end },
+      // Plan recalculé sous verrou : l'état a pu changer depuis l'aperçu
+      const plan = await this.planEventReschedule(tx, eventId, dto, now);
+      await tx.event.update({
+        where: { id: eventId },
+        data: { start: dto.start, end: dto.end },
+      });
+      const eventChange = await tx.schedule_change.create({
+        data: {
+          event_id: eventId,
+          scope: schedule_change_scope.event,
+          kind: schedule_change_kind.dates,
+          old_start: plan.oldEvent.start,
+          old_end: plan.oldEvent.end,
+          new_start: dto.start,
+          new_end: dto.end,
+          reason: dto.reason,
+          user_id: user.userId,
+        },
+      });
+      const applied = await this.applyMoves(
+        tx,
+        eventId,
+        plan.moves,
+        dto.reason,
+        user.userId,
+      );
+      if (applied.impact.classification === 'important')
+        await tx.schedule_change.update({
+          where: { id: eventChange.id },
+          data: { requires_reconfirmation: true },
         });
-        const eventChange = await tx.schedule_change.create({
-          data: {
-            event_id: eventId,
-            scope: schedule_change_scope.event,
-            kind: schedule_change_kind.dates,
-            old_start: plan.oldEvent.start,
-            old_end: plan.oldEvent.end,
-            new_start: dto.start,
-            new_end: dto.end,
-            reason: dto.reason,
-            user_id: user.userId,
-          },
-        });
-        const applied = await this.applyMoves(
-          tx,
-          eventId,
-          plan.moves,
-          dto.reason,
-          user.userId,
-        );
-        if (applied.impact.classification === 'important')
-          await tx.schedule_change.update({
-            where: { id: eventChange.id },
-            data: { requires_reconfirmation: true },
-          });
-        for (const taskId of new Set(plan.moves.map((m) => m.taskId)))
-          await refreshTaskDerived(tx, taskId);
-        return applied;
-      },
-    );
-    void this.notifications.reconfirmationsRequested(reconfirmationIds);
+      for (const taskId of new Set(plan.moves.map((m) => m.taskId)))
+        await refreshTaskDerived(tx, taskId);
+      return applied;
+    });
     return impact;
   }
 
@@ -407,27 +405,23 @@ export class ScheduleService {
       return this.preview(this.prisma, plan(slot));
     }
 
-    const { impact, reconfirmationIds } = await readCommitted(
-      this.prisma,
-      async (tx) => {
-        await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
-        const slot = await tx.task_slot.findUniqueOrThrow({
-          where: { id: slotId },
-          select: { start: true, end: true, status: true, version: true },
-        });
-        const applied = await this.applyMoves(
-          tx,
-          ctx.event.id,
-          plan(slot),
-          dto.reason,
-          user.userId,
-        );
-        await refreshTaskDerived(tx, ctx.task.id);
-        return applied;
-      },
-    );
-    void this.notifications.reconfirmationsRequested(reconfirmationIds);
+    const { impact } = await readCommitted(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
+      const slot = await tx.task_slot.findUniqueOrThrow({
+        where: { id: slotId },
+        select: { start: true, end: true, status: true, version: true },
+      });
+      const applied = await this.applyMoves(
+        tx,
+        ctx.event.id,
+        plan(slot),
+        dto.reason,
+        user.userId,
+      );
+      await refreshTaskDerived(tx, ctx.task.id);
+      return applied;
+    });
     return impact;
   }
 
@@ -502,85 +496,95 @@ export class ScheduleService {
       );
     }
 
-    const { impact, cancelled } = await readCommitted(
-      this.prisma,
-      async (tx) => {
-        await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
-        const slot = await check(tx);
-        await this.lockEngagements(tx, slotId);
-        const engagements = await this.engagementsOf(tx, [slotId]);
-        const cancelReason = `Créneau annulé : ${dto.reason}`.slice(0, 255);
+    const { impact } = await readCommitted(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
+      const slot = await check(tx);
+      await this.lockEngagements(tx, slotId);
+      const engagements = await this.engagementsOf(tx, [slotId]);
+      const cancelReason = `Créneau annulé : ${dto.reason}`.slice(0, 255);
 
-        await tx.task_assign.updateMany({
-          where: {
-            slot_id: slotId,
-            status: { in: ENGAGED_ASSIGNMENT_STATUSES },
-          },
-          data: {
-            status: assignment_status.cancelled,
-            active_slot_id: null,
-            cancelled_at: now,
-            cancel_reason: cancelReason,
-          },
-        });
-        await dismissCancelledReplacementBonuses(
+      await tx.task_assign.updateMany({
+        where: {
+          slot_id: slotId,
+          status: { in: ENGAGED_ASSIGNMENT_STATUSES },
+        },
+        data: {
+          status: assignment_status.cancelled,
+          active_slot_id: null,
+          cancelled_at: now,
+          cancel_reason: cancelReason,
+        },
+      });
+      await dismissCancelledReplacementBonuses(
+        tx,
+        { slot_id: slotId },
+        now,
+        cancelReason,
+      );
+      await tx.user_apply_task.updateMany({
+        where: { slot_id: slotId, state: { in: ACTIVE_APPLICATION_STATES } },
+        data: {
+          state: user_apply_task_state.cancelled,
+          active_slot_id: null,
+        },
+      });
+      await tx.waitlist_offer.updateMany({
+        where: { slot_id: slotId, status: 'pending' },
+        data: { status: 'cancelled', responded_at: now },
+      });
+      await tx.assignment_reconfirmation.updateMany({
+        where: { slot_id: slotId, status: reconfirmation_status.pending },
+        data: {
+          status: reconfirmation_status.cancelled,
+          response_note: cancelReason,
+        },
+      });
+      await tx.task_slot.update({
+        where: { id: slotId },
+        data: {
+          status: task_slot_status.cancelled,
+          version: { increment: 1 },
+        },
+      });
+      await tx.schedule_change.create({
+        data: {
+          event_id: ctx.event.id,
+          slot_id: slotId,
+          scope: schedule_change_scope.slot,
+          kind: schedule_change_kind.cancellation,
+          old_start: slot.start,
+          old_end: slot.end,
+          new_start: slot.start,
+          new_end: slot.end,
+          reason: dto.reason,
+          requires_reconfirmation: false,
+          user_id: user.userId,
+        },
+      });
+      await refreshTaskDerived(tx, ctx.task.id);
+      const label = await slotContext(tx, slotId);
+      if (label)
+        await notify(
           tx,
-          { slot_id: slotId },
-          now,
-          cancelReason,
-        );
-        await tx.user_apply_task.updateMany({
-          where: { slot_id: slotId, state: { in: ACTIVE_APPLICATION_STATES } },
-          data: {
-            state: user_apply_task_state.cancelled,
-            active_slot_id: null,
-          },
-        });
-        await tx.waitlist_offer.updateMany({
-          where: { slot_id: slotId, status: 'pending' },
-          data: { status: 'cancelled', responded_at: now },
-        });
-        await tx.assignment_reconfirmation.updateMany({
-          where: { slot_id: slotId, status: reconfirmation_status.pending },
-          data: {
-            status: reconfirmation_status.cancelled,
-            response_note: cancelReason,
-          },
-        });
-        await tx.task_slot.update({
-          where: { id: slotId },
-          data: {
-            status: task_slot_status.cancelled,
-            version: { increment: 1 },
-          },
-        });
-        await tx.schedule_change.create({
-          data: {
-            event_id: ctx.event.id,
-            slot_id: slotId,
-            scope: schedule_change_scope.slot,
-            kind: schedule_change_kind.cancellation,
-            old_start: slot.start,
-            old_end: slot.end,
-            new_start: slot.start,
-            new_end: slot.end,
-            reason: dto.reason,
-            requires_reconfirmation: false,
-            user_id: user.userId,
-          },
-        });
-        await refreshTaskDerived(tx, ctx.task.id);
-        return {
-          impact: toImpact(engagements, slot, false),
-          cancelled: engagements.map<CancelledEngagement>((e) => ({
-            userId: e.userId,
-            slotId,
+          [...new Set(engagements.map((e) => e.userId))].map((userId) => ({
+            userId,
+            kind: 'engagement_cancelled' as const,
+            title: 'Créneau annulé',
+            body: `Ce créneau a été annulé par l’organisateur : ${describeSlot(label)}.`,
+            link: '/mes-candidatures',
+            resourceType: 'task_slot',
+            resourceId: slotId,
+            eventId: label.eventId,
+            dedupeKey: `slot:${slotId}:cancelled`,
+            emailDetails: [`Motif : ${dto.reason}`],
           })),
-        };
-      },
-    );
-    void this.notifications.engagementsCancelled(cancelled, dto.reason, 'slot');
+          user.userId,
+        );
+      return {
+        impact: toImpact(engagements, slot, false),
+      };
+    });
     return impact;
   }
 
@@ -732,6 +736,12 @@ export class ScheduleService {
     userId: number,
   ) {
     const reconfirmationIds: number[] = [];
+    const requests: {
+      id: number;
+      userId: number;
+      slotId: number;
+      previous: Period;
+    }[] = [];
     const affected: AffectedEngagement[] = [];
     for (const move of moves) {
       await this.lockEngagements(tx, move.slotId);
@@ -797,6 +807,12 @@ export class ScheduleService {
           select: { id: true },
         });
         reconfirmationIds.push(created.id);
+        requests.push({
+          id: created.id,
+          userId: e.userId,
+          slotId: move.slotId,
+          previous,
+        });
         if (e.kind === 'assignment' && e.status === assignment_status.active)
           await tx.task_assign.update({
             where: { id: e.id },
@@ -817,6 +833,29 @@ export class ScheduleService {
         });
       }
     }
+    // Bénévoles concernés : nouvel horaire à confirmer (libellé sur l'horaire proposé)
+    const notices: NotificationInput[] = [];
+    for (const r of requests) {
+      const ctx = await slotContext(tx, r.slotId);
+      if (ctx)
+        notices.push({
+          userId: r.userId,
+          kind: 'reconfirmation_requested',
+          title: 'Changement d’horaire à confirmer',
+          body: `Nouvel horaire proposé : ${describeSlot(ctx)}. Confirmez ou refusez avant le début du créneau.`,
+          link: '/mes-reconfirmations',
+          resourceType: 'reconfirmation',
+          resourceId: r.id,
+          eventId: ctx.eventId,
+          dedupeKey: `reconfirmation:${r.id}:request`,
+          emailDetails: [
+            `Horaire accepté jusqu’ici : ${formatPeriod(r.previous.start, r.previous.end, ctx.timeZone)}`,
+            `Motif : ${reason}`,
+            'Sans réponse avant le début du créneau, votre participation sera annulée : votre silence ne vaut pas accord.',
+          ],
+        });
+    }
+    await notify(tx, notices, userId);
     // Conflits évalués après déplacement de tous les créneaux (état final de la transaction)
     for (const a of affected)
       a.conflict = await this.hasConflict(

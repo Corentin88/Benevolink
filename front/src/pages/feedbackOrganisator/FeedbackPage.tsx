@@ -45,7 +45,7 @@ export default function FeedbackPage() {
         message="Cet événement n'existe pas ou ne vous appartient pas."
         icon="🔒"
         fallbackTo="/notifications"
-        fallbackLabel="Retour aux notifications"
+        fallbackLabel="Retour aux évaluations"
       />
     );
   }
@@ -185,7 +185,7 @@ export default function FeedbackPage() {
         <div className="max-w-2xl mx-auto">
           <BackButton
             fallbackTo="/notifications"
-            label="Retour aux notifications"
+            label="Retour aux évaluations"
           />
 
           <div className="flex flex-wrap items-end justify-between gap-2 mb-3">
@@ -253,7 +253,7 @@ export default function FeedbackPage() {
         maxWidth="max-w-7xl"
         backButton={{
           fallbackTo: "/notifications",
-          label: "Retour aux notifications",
+          label: "Retour aux évaluations",
         }}
       >
         {/* Avertissement bénévoles multiples */}

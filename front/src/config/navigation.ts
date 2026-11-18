@@ -11,7 +11,8 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
-  BellRing,
+  Bell,
+  ClipboardCheck,
   Building2,
   CalendarClock,
   ClipboardList,
@@ -93,7 +94,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
-        { label: "Notifications", to: "/notifications", icon: BellRing },
+        { label: "Évaluations à faire", to: "/notifications", icon: ClipboardCheck },
       ];
     case "admin":
       return [{ label: "Administration", to: "/admin", icon: ShieldCheck }];
@@ -124,6 +125,7 @@ export function getAccountNav(user: SessionUser, isOrganizer = false): NavItem[]
     ...(spaces.includes("organizer")
       ? []
       : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
+    { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
     { label: "Invitations", to: "/invitations", icon: Mail },
     { label: "Paramètres du compte", to: "/parametres", icon: Settings },
   ];

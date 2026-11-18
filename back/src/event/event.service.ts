@@ -37,11 +37,8 @@ import {
   TASK_INCLUDE,
   presentTask,
 } from 'src/task/task-view';
-import {
-  CancelledEngagement,
-  ScheduleNotificationService,
-} from 'src/schedule/schedule-notification.service';
 import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
+import { notify } from 'src/notification/notify';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -158,7 +155,6 @@ export class EventService {
     private categoryService: SkillCategoryService,
     private geocodingService: GeocodingService,
     private resourceAccess: ResourceAccessService,
-    private scheduleNotifications: ScheduleNotificationService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -548,30 +544,39 @@ export class EventService {
               data: { status: reconfirmation_status.cancelled },
             },
           );
-          const toNotify = new Map<string, CancelledEngagement>();
+          const toNotify = new Set<number>();
           for (const e of [...engaged, ...pendingApplicants])
-            if (e.slot_id !== null)
-              toNotify.set(`${e.user_id}:${e.slot_id}`, {
-                userId: e.user_id,
-                slotId: e.slot_id,
-              });
+            if (e.slot_id !== null) toNotify.add(e.user_id);
+          // Un avis par bénévole concerné (missions et candidatures en cours annulées)
+          const label = await tx.event.findUniqueOrThrow({
+            where: { id },
+            select: { name: true },
+          });
+          await notify(
+            tx,
+            [...toNotify].map((userId) => ({
+              userId,
+              kind: 'event_cancelled' as const,
+              title: 'Événement annulé',
+              body: `« ${label.name ?? 'Événement'} » a été annulé : vos missions et candidatures à venir sont annulées.`,
+              link: '/mes-candidatures',
+              resourceType: 'event',
+              resourceId: id,
+              eventId: id,
+              dedupeKey: `event:${id}:cancelled`,
+              emailDetails: [`Motif : ${reason}`],
+            })),
+            user.userId,
+          );
           return {
             cancelledApplications: applications.count,
             cancelledAssignments: assignments.count,
             cancelledReconfirmations: reconfirmations.count,
-            toNotify: [...toNotify.values()],
           };
         },
       },
     );
-    if (result)
-      void this.scheduleNotifications.engagementsCancelled(
-        result.toNotify,
-        reason,
-        'event',
-      );
-    const { toNotify: _notified, ...counts } = result ?? { toNotify: [] };
-    return { ...(await this.findOne(id, user)), ...counts };
+    return { ...(await this.findOne(id, user)), ...result };
   }
 
   /** Clôture manuelle (BL-EVT-05) : uniquement après l'heure de fin prévue, une seule fois. */

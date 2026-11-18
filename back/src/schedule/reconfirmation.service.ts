@@ -15,6 +15,12 @@ import {
   dismissCancelledReplacementBonuses,
   readCommitted,
 } from './transaction';
+import {
+  describeSlot,
+  eventTeam,
+  notify,
+  slotContext,
+} from 'src/notification/notify';
 
 type Tx = Prisma.TransactionClient;
 
@@ -166,6 +172,7 @@ export class ReconfirmationService {
           },
           data: { status: assignment_status.active },
         });
+      await this.notifyAnswer(tx, head, true, user);
     });
     return this.one(id);
   }
@@ -186,8 +193,37 @@ export class ReconfirmationService {
         },
       });
       await this.releaseEngagement(tx, row, now, REFUSED_REASON);
+      await this.notifyAnswer(tx, head, false, user);
     });
     return this.one(id);
+  }
+
+  /** Réponse du bénévole communiquée à l'équipe (dans la transaction de la réponse). */
+  private async notifyAnswer(
+    tx: Tx,
+    head: { id: number; slot: { id: number } },
+    accepted: boolean,
+    user: AuthUser,
+  ) {
+    const ctx = await slotContext(tx, head.slot.id);
+    if (!ctx) return;
+    await notify(
+      tx,
+      (await eventTeam(tx, ctx.eventId)).map((userId) => ({
+        userId,
+        kind: 'reconfirmation_answered' as const,
+        title: accepted
+          ? 'Nouvel horaire accepté'
+          : 'Nouvel horaire refusé : place libérée',
+        body: `Réponse d’un bénévole au changement d’horaire : ${describeSlot(ctx)}.`,
+        link: `/event/${ctx.eventId}/taches`,
+        resourceType: 'reconfirmation',
+        resourceId: head.id,
+        eventId: ctx.eventId,
+        dedupeKey: `reconfirmation:${head.id}:answer`,
+      })),
+      user.userId,
+    );
   }
 
   /**

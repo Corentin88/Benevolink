@@ -304,6 +304,23 @@ export function formatPeriod(start: Date, end: Date, timeZone: string): string {
     : `${day.format(start)} ${time.format(start)} – ${day.format(end)} ${time.format(end)}`;
 }
 
+/** Date et heure lisibles dans le fuseau de l'événement (ex. « samedi 12 décembre 2026 à 09:00 »). */
+export function formatInstant(date: Date, timeZone: string): string {
+  const day = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const time = new Intl.DateTimeFormat('fr-FR', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${day.format(date)} à ${time.format(date)}`;
+}
+
 /** Changement d'horaire d'une mission : reconfirmation demandée (BL-EVT-03). */
 export function scheduleChangeRequestMail(params: {
   firstName?: string | null;
@@ -369,6 +386,43 @@ export function engagementCancelledMail(params: {
       ['Créneau concerné : ', { strong: params.period }],
       ['Motif : ', { strong: params.reason }],
       'Votre participation à ce créneau est annulée. Merci pour votre engagement.',
+    ],
+  });
+}
+
+/**
+ * E-mail d'une notification (lot 5b) : même titre, même texte et même page que la notification
+ * interne. Aucun jeton, aucune pièce jointe ; toutes les données sont échappées par la mise en page.
+ */
+export function notificationMail(params: {
+  firstName?: string | null;
+  title: string;
+  body: string;
+  details?: string[];
+  eventName?: string | null;
+  actionLabel: string;
+  url: string;
+  needsAction: boolean;
+}): RenderedMail {
+  const subject = params.eventName
+    ? `${params.title} — ${params.eventName}`
+    : params.title;
+  return renderLayout({
+    type: 'notification',
+    // Jamais de retour à la ligne dans un en-tête
+    subject: subject.replace(/[\r\n\t]+/g, ' ').slice(0, 200),
+    title: params.title,
+    paragraphs: [
+      greeting(params.firstName),
+      params.body,
+      ...(params.details ?? []),
+    ],
+    action: { label: params.actionLabel, url: params.url },
+    notes: [
+      params.needsAction
+        ? 'Une action de votre part est attendue : connectez-vous à Bénévolink pour répondre.'
+        : 'Retrouvez le détail dans votre espace Bénévolink.',
+      'Cet e-mail ne contient aucune pièce jointe. Pour votre sécurité, ne communiquez jamais votre mot de passe.',
     ],
   });
 }
