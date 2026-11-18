@@ -14,6 +14,7 @@ import { MailDeliveryError, MailService } from 'src/mail/mail.service';
 import { notificationMail } from 'src/mail/templates';
 import { REMINDER_KINDS, toPreferences, wantsEmail } from './preferences';
 import { reminderStillValid } from './reminder.service';
+import { ACTION_KINDS, openActionIds } from './action-state';
 
 /** Libellé du bouton et action attendue, par type de notification. */
 const MAIL_ACTIONS: Record<
@@ -115,6 +116,8 @@ export interface OutboxRunResult {
  * - Journaux et base : code d'erreur technique seulement, jamais l'adresse ni le contenu.
  * - Lot 5c : préférences et validité des rappels revérifiées juste avant l'envoi
  *   (« skipped » : PREFERENCE_OFF, OBSOLETE).
+ * - Lot 5d : e-mail d'action (proposition, reconfirmation, examen) non envoyé si l'action est
+ *   déjà traitée ou expirée (OBSOLETE).
  */
 @Injectable()
 export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
@@ -217,6 +220,7 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
         details: true,
         notification: {
           select: {
+            id: true,
             kind: true,
             resource_id: true,
             dedupe_key: true,
@@ -259,7 +263,11 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
                 REMINDER_KINDS.has(n.kind) &&
                   !(await reminderStillValid(this.prisma, n, now))
                 ? 'OBSOLETE'
-                : null;
+                : // Lot 5d : action déjà traitée ou expirée (proposition, report, examen…)
+                  ACTION_KINDS.has(n.kind) &&
+                    !(await openActionIds(this.prisma, [n], now)).has(n.id)
+                  ? 'OBSOLETE'
+                  : null;
       if (skip) {
         await this.finish(row.id, token, {
           status: email_outbox_status.skipped,

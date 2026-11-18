@@ -117,8 +117,8 @@ export default function NotificationsPage() {
     <div className="min-h-screen bg-gray-50 bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
 
       <PageHeader
-        title="Notifications"
-        subtitle={`${notifications.length} notification${notifications.length > 1 ? "s" : ""} en attente`}
+        title="Évaluations à faire"
+        subtitle={`${notifications.length} évaluation${notifications.length > 1 ? "s" : ""} en attente`}
         maxWidth="max-w-7xl"
         backButton={{ fallbackTo: "/", label: "Retour au profil" }}
       />

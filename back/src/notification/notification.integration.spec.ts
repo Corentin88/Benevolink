@@ -687,7 +687,7 @@ describe('Notifications internes (intégration)', () => {
         notify(tx, [
           {
             userId: users.v2.userId,
-            kind: notification_kind.waitlist_offer,
+            kind: notification_kind.application_accepted, // information (une action fictive serait écartée : OBSOLETE)
             title: 'Une place vous est proposée',
             body: 'Créneau <b>Bar</b> : acceptez avant demain.',
             link: '/mes-candidatures',
@@ -715,7 +715,7 @@ describe('Notifications internes (intégration)', () => {
       expect(body.Attachments).toHaveLength(0);
       expect(body.Text).toContain('Bonjour v2,');
       expect(body.Text).toContain(
-        'Répondre à la proposition : http://localhost:5173/mes-candidatures',
+        'Voir mes candidatures : http://localhost:5173/mes-candidatures',
       );
       expect(body.HTML).toContain(
         'href="http://localhost:5173/mes-candidatures"',

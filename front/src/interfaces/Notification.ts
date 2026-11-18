@@ -33,6 +33,8 @@ export interface InAppNotification {
     event_id: number | null;
     created_at: string;
     read_at: string | null;
+    /** Lot 5d : action encore possible (true), déjà traitée ou expirée (false), information (null) */
+    actionable: boolean | null;
 }
 
 /** Préférences facultatives (lot 5c) ; le reste n'est pas désactivable. */

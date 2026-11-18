@@ -563,6 +563,81 @@ describe('Rappels, préférences et conservation (intégration)', () => {
     });
   });
 
+  describe('actions traitées ou expirées (lot 5d)', () => {
+    /** Notification d'action directe (comme celle écrite par le service métier). */
+    const actionNote = (
+      user: AuthUser,
+      kind: notification_kind,
+      resourceId: number,
+      key: string,
+    ) =>
+      prisma.$transaction((tx) =>
+        notify(tx, [
+          {
+            userId: user.userId,
+            kind,
+            title: key,
+            body: 'Test',
+            link: '/mes-candidatures',
+            resourceType: 'test',
+            resourceId,
+            eventId: null,
+            dedupeKey: `${key}:${SUFFIX}`,
+          },
+        ]),
+      );
+
+    it('historique : action encore possible, puis signalée traitée ou expirée ; information = null', async () => {
+      const o = await offer(users.v1, H, 5 * H);
+      await actionNote(users.v1, 'waitlist_offer', o.id, 'offer-open');
+      await actionNote(users.v1, 'application_accepted', 1, 'info');
+      let page = await notifications.list(users.v1, {});
+      const byTitle = (t: string) =>
+        page.items.find((n) => n.title === t)?.actionable;
+      expect(byTitle('offer-open')).toBe(true);
+      expect(byTitle('info')).toBeNull();
+      expect(page.items[0]).not.toHaveProperty('dedupe_key');
+
+      await prisma.waitlist_offer.update({
+        where: { id: o.id },
+        data: { expires_at: fromNow(-MIN) },
+      });
+      page = await notifications.list(users.v1, {});
+      expect(byTitle('offer-open')).toBe(false);
+      // Toujours dans l'historique et le compteur
+      expect(page.items).toHaveLength(2);
+      expect(page.unread).toBe(2);
+    });
+
+    it('e-mail d’action traitée avant l’envoi : écarté (OBSOLETE) ; information envoyée', async () => {
+      const o = await offer(users.v2, H, 5 * H);
+      await actionNote(users.v2, 'waitlist_offer', o.id, 'offer-done');
+      await actionNote(users.v2, 'application_denied', 1, 'denied');
+      await prisma.waitlist_offer.update({
+        where: { id: o.id },
+        data: { status: waitlist_offer_status.declined },
+      });
+      const run = await outbox.processDue();
+      expect(run.sent).toBe(1);
+      const rows = await notesOf(users.v2);
+      expect(
+        rows.find((n) => n.kind === 'waitlist_offer')?.email,
+      ).toMatchObject({ status: 'skipped', last_error: 'OBSOLETE' });
+      expect(
+        rows.find((n) => n.kind === 'application_denied')?.email?.status,
+      ).toBe('sent');
+      const query = encodeURIComponent(`to:"${mailOf('v2')}"`);
+      const found = (await (
+        await fetch(`${MAILPIT_API}/api/v1/search?query=${query}`)
+      ).json()) as { messages: { ID: string }[] };
+      await fetch(`${MAILPIT_API}/api/v1/messages`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ IDs: found.messages.map((m) => m.ID) }),
+      });
+    });
+  });
+
   describe('conservation', () => {
     it('purge à 90 jours ; e-mail en cours et demande d’examen non lue conservés', async () => {
       const mk = (

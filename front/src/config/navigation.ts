@@ -12,7 +12,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
-  BellRing,
+  ClipboardCheck,
   Building2,
   CalendarClock,
   ClipboardList,
@@ -94,7 +94,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
         { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
-        { label: "Notifications", to: "/notifications", icon: BellRing },
+        { label: "Évaluations à faire", to: "/notifications", icon: ClipboardCheck },
       ];
     case "admin":
       return [{ label: "Administration", to: "/admin", icon: ShieldCheck }];

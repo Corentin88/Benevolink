@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { InAppNotification, NotificationKind } from "../../interfaces/Notification";
 import { formatFullDate, formatRelativeDate } from "../../utils/relative-date";
+import Badge from "../ui/Badge";
 
 const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   application_received: { icon: ClipboardList, tone: "bg-brand-50 text-brand-700" },
@@ -75,6 +76,11 @@ const NotificationItem = ({
           </time>
         </span>
         <span className={`block text-sm text-ink-muted ${compact ? "line-clamp-2" : ""}`}>{n.body}</span>
+        {n.actionable === false && (
+          <Badge tone="neutral" className="mt-1.5">
+            Déjà traitée ou expirée
+          </Badge>
+        )}
       </span>
       {unread && (
         <span className="mt-1.5 w-2 h-2 shrink-0 rounded-full bg-brand-600" aria-label="Non lue" />

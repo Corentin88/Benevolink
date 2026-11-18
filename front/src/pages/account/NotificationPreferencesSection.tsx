@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useLocation } from "react-router";
 import { BellRing, Lock } from "lucide-react";
 import Alert from "../../components/ui/Alert";
 import Button from "../../components/ui/Button";
@@ -78,6 +79,12 @@ const NotificationPreferencesSection = () => {
   const update = useUpdateNotificationPreferences();
   const [pending, setPending] = useState<Key | null>(null);
   const [saved, setSaved] = useState(false);
+  const { hash } = useLocation();
+
+  // Lien « Préférences » de /mes-notifications : section amenée à l'écran une fois chargée
+  useEffect(() => {
+    if (hash === "#notifications" && prefs) document.getElementById("notifications")?.scrollIntoView({ block: "start" });
+  }, [hash, prefs]);
 
   const set = (key: Key, value: boolean) => {
     setPending(key);
@@ -92,7 +99,7 @@ const NotificationPreferencesSection = () => {
   };
 
   return (
-    <Card elevated as="section" id="notifications">
+    <Card elevated as="section" id="notifications" className="scroll-mt-20">
       <SectionHeader as="h2" className="!mb-4" title="Notifications" />
       {isLoading ? (
         <LoadingState label="Chargement des préférences…" className="py-6" />

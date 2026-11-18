@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Bell, CheckCheck } from "lucide-react";
+import { Link } from "react-router";
+import { Bell, CheckCheck, Settings } from "lucide-react";
+import { buttonClasses } from "../../components/ui/button.styles";
 import PageHeader from "../../components/Header";
 import Alert from "../../components/ui/Alert";
 import Button from "../../components/ui/Button";
@@ -47,17 +49,23 @@ const MyNotificationsPage = () => {
               value={filter}
               onChange={setFilter}
             />
-            {unread > 0 && (
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<CheckCheck className="w-4 h-4" />}
-                loading={markAllRead.isPending}
-                onClick={() => markAllRead.mutate()}
-              >
-                Tout marquer comme lu
-              </Button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {unread > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<CheckCheck className="w-4 h-4" />}
+                  loading={markAllRead.isPending}
+                  onClick={() => markAllRead.mutate()}
+                >
+                  Tout marquer comme lu
+                </Button>
+              )}
+              <Link to="/parametres#notifications" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+                <Settings className="w-4 h-4" aria-hidden="true" />
+                Préférences
+              </Link>
+            </div>
           </div>
           {markAllRead.isError && <Alert>{getApiErrorMessage(markAllRead.error, "L'opération a échoué.")}</Alert>}
 

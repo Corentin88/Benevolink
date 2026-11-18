@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import { ACTION_KINDS, openActionIds } from './action-state';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { type NotificationPreferences, toPreferences } from './preferences';
 
@@ -14,6 +15,7 @@ const SELECT = {
   resource_type: true,
   resource_id: true,
   event_id: true,
+  dedupe_key: true,
   created_at: true,
   read_at: true,
 } as const;
@@ -45,7 +47,13 @@ export class NotificationService {
       take: take + 1,
       select: SELECT,
     });
-    const items = rows.slice(0, take);
+    const page = rows.slice(0, take);
+    // Lot 5d : action encore réalisable (null = notification d'information)
+    const open = await openActionIds(this.prisma, page);
+    const items = page.map(({ dedupe_key: _key, ...n }) => ({
+      ...n,
+      actionable: ACTION_KINDS.has(n.kind) ? open.has(n.id) : null,
+    }));
     return {
       items,
       nextCursor: rows.length > take ? items[items.length - 1].id : null,
