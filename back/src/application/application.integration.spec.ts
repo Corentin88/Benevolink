@@ -3,6 +3,7 @@
  * chevauchements, concurrence, compatibilité avec les reconfirmations, conservation.
  * Base benevolink_test, vrais services et Prisma (notifications simulées).
  */
+import { KarmaService } from 'src/karma/karma.service';
 import { Test } from '@nestjs/testing';
 import {
   ForbiddenException,
@@ -195,6 +196,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ScheduleService,
         ApplicationService,
         ResourceAccessService,
+        KarmaService,
         PrismaService,
         DomainService,
         SkillCategoryService,

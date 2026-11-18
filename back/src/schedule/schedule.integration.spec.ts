@@ -3,6 +3,7 @@
  * engagements, chevauchements, capacité, concurrence, expiration sans réponse.
  * Base benevolink_test, vrais services et Prisma (notifications simulées).
  */
+import { KarmaService } from 'src/karma/karma.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -222,6 +223,7 @@ describe('Reports et reconfirmations (intégration)', () => {
         ScheduleService,
         ReconfirmationService,
         ResourceAccessService,
+        KarmaService,
         PrismaService,
         DomainService,
         SkillCategoryService,

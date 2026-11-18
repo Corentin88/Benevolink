@@ -70,6 +70,7 @@ model event {
   media_association   media_association[]
   task                task[]
   status_history      event_status_history[]
+  karma_entries       karma_entry[]
   schedule_changes    schedule_change[]
   notifications       notification[]
 
@@ -160,6 +161,8 @@ model organization {
   organization_manager            organization_manager[]
   organization_invitation         organization_invitation[]
   organization_ownership_transfer organization_ownership_transfer[]
+  karma_account                   karma_account?
+  karma_entries                   karma_entry[]
 
   @@index([name, user_id], map: "CLUB_index_0")
   @@index([address_id], map: "address_id")
@@ -351,6 +354,7 @@ model task_assign {
   active_slot_id  Int?
   withdrawal      assignment_withdrawal?
   karma_events    karma_event[]
+  karma_entries   karma_entry[]
   attendance      attendance_record[]
 
   @@unique([user_id, active_slot_id])
@@ -500,8 +504,8 @@ model withdrawal_attachment {
   @@index([purge_after, purged_at])
 }
 
-/// Événements métier préparant le karma (lot 4a) : traçables, sans points. Le moteur de karma
-/// (règles et barème) viendra plus tard ; aucune note n'est modifiée automatiquement.
+/// Faits métier du karma (lot 4a) : traçables, sans points. Le moteur (lot 6a, `src/karma/`)
+/// en déduit les mouvements du registre `karma_entry` ; seuls les faits `confirmed` comptent.
 model karma_event {
   id            Int                    @id @default(autoincrement())
   user_id       Int
@@ -524,12 +528,89 @@ model karma_event {
   offer         waitlist_offer?        @relation(fields: [offer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   decided_by    user?                  @relation("karma_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   attendance    attendance_record?     @relation(fields: [attendance_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  karma_entries karma_entry[]
 
   /// Au plus un événement de chaque nature par affectation : une correction met à jour, ne duplique pas
   @@unique([assignment_id, kind])
   @@index([user_id, created_at])
   @@index([kind, status])
   @@index([attendance_id])
+}
+
+/// Compte de karma (lot 6a) : un par bénévole (`user_id`) ou par association (`organization_id`),
+/// jamais les deux. Créé au premier mouvement (sans compte : capital initial). `balance` est le
+/// cache du repli déterministe du registre (borné, cf. `karma-rules.ts`), mis à jour sous verrou.
+model karma_account {
+  id              Int           @id @default(autoincrement())
+  user_id         Int?          @unique
+  organization_id Int?          @unique
+  balance         Int
+  created_at      DateTime      @default(now()) @db.DateTime(0)
+  updated_at      DateTime      @default(now()) @updatedAt @db.DateTime(0)
+  user            user?         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization    organization? @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  entries         karma_entry[]
+}
+
+/// Registre du karma (lot 6a), en ajout seul. Un mouvement attribue (`grant`) ou compense
+/// (`revoke`, relié par `reverses_id`) la valeur d'une origine métier (`origin`, `subject_id` :
+/// événement ou affectation). `amount` : valeur nominale du barème `scale_version` ; `applied` :
+/// effet réel après bornes ; une compensation annule exactement l'effet réel du mouvement visé.
+model karma_entry {
+  id              Int               @id @default(autoincrement())
+  account_id      Int
+  origin          karma_origin
+  /// participation, late_replacement, event_completed : id d'événement ; missed_commitment : id d'affectation
+  subject_id      Int
+  /// Rang du mouvement pour (compte, origine, sujet) : unicité et idempotence en base
+  seq             Int
+  operation       karma_operation
+  amount          Int
+  applied         Int
+  balance_after   Int
+  scale_version   Int
+  reverses_id     Int?              @unique
+  /// Contexte (badges futurs) : événement, association organisatrice, affectation, fait source
+  event_id        Int?
+  organization_id Int?
+  assignment_id   Int?
+  source_id       Int?
+  source_kind     karma_event_kind?
+  created_at      DateTime          @default(now()) @db.DateTime(0)
+  account         karma_account     @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reverses        karma_entry?      @relation("karma_reversal", fields: [reverses_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reversed_by     karma_entry?      @relation("karma_reversal")
+  event           event?            @relation(fields: [event_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization    organization?     @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  assignment      task_assign?      @relation(fields: [assignment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  source          karma_event?      @relation(fields: [source_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([account_id, origin, subject_id, seq])
+  @@index([account_id, id])
+  @@index([account_id, event_id])
+  @@index([event_id, origin])
+  @@index([organization_id])
+  @@index([assignment_id])
+  @@index([source_id])
+}
+
+/// File persistante de réévaluation du karma associatif (lot 6a) : une ligne par événement,
+/// jamais supprimée. Demande écrite dans la transaction métier (pointage, correction,
+/// transition de statut) ; traitée après validation puis par le passage périodique tant que
+/// `next_attempt_at` est renseigné. Soldée seulement si `requested_version` n'a pas changé
+/// pendant le traitement. Sans clé étrangère : aucun verrou posé sur `event` à l'écriture.
+model karma_sync {
+  event_id          Int       @id
+  requested_version Int
+  processed_version Int       @default(0)
+  requested_at      DateTime  @db.DateTime(0)
+  processed_at      DateTime? @db.DateTime(0)
+  /// Non nul : demande due à partir de cette date (nouvel essai différé après un échec)
+  next_attempt_at   DateTime? @db.DateTime(0)
+  attempts          Int       @default(0)
+  last_error        String?   @db.VarChar(100)
+
+  @@index([next_attempt_at])
 }
 
 /// Pointage d'une affectation par l'équipe (lot 4c) : présence, départ anticipé ou absence.
@@ -715,6 +796,7 @@ model user {
   withdrawal_reviews              assignment_withdrawal[]           @relation("withdrawal_reviewer")
   karma_events                    karma_event[]                     @relation("karma_user")
   karma_decisions                 karma_event[]                     @relation("karma_decider")
+  karma_account                   karma_account?
   notifications                   notification[]
   waitlist_offers_made            waitlist_offer[]
   application_decisions           user_apply_task[]                 @relation("application_decider")
@@ -918,6 +1000,22 @@ enum karma_event_status {
   pending
   confirmed
   dismissed
+}
+
+/// Origine métier d'un mouvement de karma (lot 6a) : participation (une par bénévole et
+/// événement), late_replacement (bonus, une fois par bénévole et événement), missed_commitment
+/// (engagement non honoré : absence injustifiée ou désistement tardif retenu, une seule sanction
+/// par affectation), event_completed (association : événement réalisé et clôturé)
+enum karma_origin {
+  participation
+  late_replacement
+  missed_commitment
+  event_completed
+}
+
+enum karma_operation {
+  grant
+  revoke
 }
 
 /// open : ouvert ; closed : fermé par l'organisateur (affectations conservées) ;

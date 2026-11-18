@@ -3,6 +3,7 @@
  * Vrais EventService / EventLifecycleService / ResourceAccessService / Prisma ;
  * géocodage simulé, domaines et catégories réels (« Autre »).
  */
+import { KarmaService } from 'src/karma/karma.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -150,6 +151,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         TaskService,
         EventLifecycleService,
         ResourceAccessService,
+        KarmaService,
         {
           provide: ReconfirmationService,
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },

@@ -6,6 +6,7 @@
  * surcharges MAILPIT_SMTP_PORT / MAILPIT_API) ; seuls les messages des comptes de test sont lus
  * puis supprimés de Mailpit.
  */
+import { KarmaService } from 'src/karma/karma.service';
 import { Test } from '@nestjs/testing';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
@@ -197,6 +198,7 @@ describe('Notifications internes (intégration)', () => {
         AttendanceService,
         NotificationService,
         ResourceAccessService,
+        KarmaService,
         PrismaService,
         DomainService,
         SkillCategoryService,

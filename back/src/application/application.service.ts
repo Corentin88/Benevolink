@@ -32,6 +32,7 @@ import {
 } from 'src/task/task-view';
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
+import { KarmaService } from 'src/karma/karma.service';
 import {
   describeSlot,
   eventTeam,
@@ -128,6 +129,7 @@ export class ApplicationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resourceAccess: ResourceAccessService,
+    private readonly karma: KarmaService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -506,6 +508,7 @@ export class ApplicationService {
     const now = new Date();
     const penalty = dto.justified ? false : dto.penaltyApplicable === true;
     await readCommitted(this.prisma, async (tx) => {
+      await this.karma.lockVolunteer(tx, w.user_id);
       const { count } = await tx.assignment_withdrawal.updateMany({
         where: { id, status: withdrawal_status.pending_review },
         data: {
@@ -537,6 +540,8 @@ export class ApplicationService {
           decided_at: now,
         },
       });
+      // Lot 6a : pénalité retenue (−5) ou aucune, dans la même transaction
+      await this.karma.reconcileVolunteer(tx, w.user_id, w.slot.task.event_id);
       // Conservation minimale : justificatif effacé au plus tard 30 jours après l'examen
       const purge = attachmentPurgeDate(
         now,
@@ -1276,7 +1281,19 @@ export class ApplicationService {
       };
     });
 
-    return { event, slots: slotViews, applications };
+    // Lot 6a : score de karma (nombre seul) des candidats, vue déjà réservée à l'équipe
+    const scores = await this.karma.scoresOf(rows.map((r) => r.user));
+    return {
+      event,
+      slots: slotViews,
+      applications: applications.map((a) => ({
+        ...a,
+        volunteer: {
+          ...a.volunteer,
+          karma: scores.get(a.volunteer.id) ?? null,
+        },
+      })),
+    };
   }
 
   /** Désistements des créneaux d'un événement (équipe) : motifs, justificatif (métadonnées), décision. */

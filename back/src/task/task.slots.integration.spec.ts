@@ -2,6 +2,7 @@
  * Jalon 3b — tâches et créneaux : droits, horaires, capacités, inscrits, concurrence,
  * préservation des données. Base benevolink_test, vrais services et Prisma.
  */
+import { KarmaService } from 'src/karma/karma.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -151,6 +152,7 @@ describe('Tâches et créneaux (intégration)', () => {
         TaskService,
         EventService,
         ResourceAccessService,
+        KarmaService,
         PrismaService,
         DomainService,
         SkillCategoryService,

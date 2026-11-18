@@ -315,6 +315,9 @@ export class AccountDeletionService {
       await tx.notification_preference.deleteMany({
         where: { user_id: userId },
       });
+      // Karma personnel (lot 6a) : jamais public, sans valeur après anonymisation ; registre du
+      // compte supprimé en cascade. Le karma des associations n'est pas concerné.
+      await tx.karma_account.deleteMany({ where: { user_id: userId } });
       await tx.user.update({
         where: { id: userId },
         data: {

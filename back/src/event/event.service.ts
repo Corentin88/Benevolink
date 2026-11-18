@@ -30,6 +30,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
+import { KarmaService } from 'src/karma/karma.service';
 import {
   ACTIVE_APPLICATION_STATES,
   ENGAGED_ASSIGNMENT_STATUSES,
@@ -155,6 +156,7 @@ export class EventService {
     private categoryService: SkillCategoryService,
     private geocodingService: GeocodingService,
     private resourceAccess: ResourceAccessService,
+    private karma: KarmaService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -596,6 +598,8 @@ export class EventService {
       reason: 'Clôture manuelle',
       conflictMessage: 'Cet événement est déjà clôturé.',
     });
+    // Lot 6a : récompense associative évaluée après la clôture validée
+    await this.karma.processOrganizationSyncSafely(id);
     return this.findOne(id, user);
   }
 
@@ -1084,6 +1088,8 @@ export class EventService {
           user_id: options.user.userId,
         },
       });
+      // Lot 6a : karma associatif à réévaluer (clôture, annulation…), validé avec la transition
+      await this.karma.requestOrganizationSync(tx, id);
       return options.after ? options.after(tx) : undefined;
     });
   }
