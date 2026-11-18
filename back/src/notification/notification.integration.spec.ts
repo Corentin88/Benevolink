@@ -8,6 +8,7 @@
  */
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
@@ -205,6 +206,7 @@ describe('Notifications internes (intégration)', () => {
         ResourceAccessService,
         KarmaService,
         BadgeService,
+        ReviewService,
         PrismaService,
         DomainService,
         SkillCategoryService,

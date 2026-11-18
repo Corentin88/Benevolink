@@ -26,6 +26,7 @@ import { readCommitted } from 'src/schedule/transaction';
 import { replayLedger } from './karma-rules';
 import { KarmaService } from './karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 
 jest.setTimeout(60_000);
 
@@ -240,6 +241,7 @@ describe('Moteur de karma (intégration)', () => {
         ApplicationService,
         KarmaService,
         BadgeService,
+        ReviewService,
         ResourceAccessService,
         PrismaService,
       ],

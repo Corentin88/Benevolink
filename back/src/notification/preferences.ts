@@ -33,6 +33,10 @@ export const INFO_KINDS: ReadonlySet<notification_kind> = new Set([
   'organization_verification_changed',
   // Lot 6b : badge obtenu, information facultative
   'badge_awarded',
+  // Lot 6c : évaluations (disponible, publiée, réponse), informations facultatives
+  'review_available',
+  'review_published',
+  'review_response_received',
 ] as notification_kind[]);
 
 /**
@@ -47,6 +51,12 @@ export const IN_APP_ONLY_KINDS: ReadonlySet<notification_kind> = new Set([
   'organization_status_changed',
   // Lot 6b : badge obtenu, notification interne seule (aucun e-mail systématique)
   'badge_awarded',
+  // Lot 6c : évaluations, jamais d'e-mail ; décision de modération toujours interne (non
+  // désactivable : hors INFO_KINDS)
+  'review_available',
+  'review_published',
+  'review_response_received',
+  'review_moderation',
 ] as notification_kind[]);
 
 /** Rappels automatiques : validité métier revérifiée juste avant l'envoi de l'e-mail. */

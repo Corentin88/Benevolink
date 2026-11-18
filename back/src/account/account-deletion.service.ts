@@ -1,3 +1,4 @@
+import { anonymizeReviews } from 'src/review/review-anonymize';
 import {
   ConflictException,
   ForbiddenException,
@@ -326,6 +327,8 @@ export class AccountDeletionService {
       await tx.achievement_fact.deleteMany({
         where: { owner_type: 'volunteer', owner_id: userId },
       });
+      // Évaluations (lot 6c) : reçues supprimées, données sur les associations sans auteur
+      await anonymizeReviews(tx, userId);
       await tx.user.update({
         where: { id: userId },
         data: {

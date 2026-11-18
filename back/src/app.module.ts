@@ -27,7 +27,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
 import { LogsModule } from './logsMs/logs.module';
 import { LoggingInterceptor } from './utils/interceptors/logging.interceptor';
 import { NatsModule } from './nats/nats.module';
-import { FeedbackOrganizationModule } from './feedback_organization/feedback_organization.module';
+import { ReviewModule } from './review/review.module';
 
 @Module({
   imports: [
@@ -54,7 +54,7 @@ import { FeedbackOrganizationModule } from './feedback_organization/feedback_org
     TaskPresetModule,
     LogsModule,
     NatsModule,
-    FeedbackOrganizationModule,
+    ReviewModule,
     ThrottlerModule.forRoot({
       throttlers: [
         {

@@ -33,6 +33,7 @@ import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
   eventTeam,
@@ -156,6 +157,7 @@ export class AttendanceService {
     private readonly resourceAccess: ResourceAccessService,
     private readonly karma: KarmaService,
     private readonly badges: BadgeService,
+    private readonly reviews: ReviewService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -382,6 +384,8 @@ export class AttendanceService {
         head.task.event_id,
         { now },
       );
+      // Lot 6c : fenêtre d'évaluation (ouverture tardive, invalidation, rétablissement)
+      await this.reviews.syncWindow(tx, head.user_id, head.task.event_id, now);
       // Karma associatif : demande persistante, validée avec le pointage (traitée après)
       await this.karma.requestOrganizationSync(tx, head.task.event_id, now);
       return created.id;

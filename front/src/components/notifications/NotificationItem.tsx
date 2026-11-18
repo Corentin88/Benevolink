@@ -9,6 +9,9 @@ import {
   MessageSquareWarning,
   AlarmClock,
   Award,
+  Star,
+  MessageSquareReply,
+  Gavel,
   Building2,
   KeyRound,
   ShieldAlert,
@@ -42,6 +45,10 @@ const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   organization_status_changed: { icon: ShieldAlert, tone: "bg-amber-50 text-amber-700" },
   organization_verification_changed: { icon: BadgeCheck, tone: "bg-brand-50 text-brand-700" },
   badge_awarded: { icon: Award, tone: "bg-amber-50 text-amber-700" },
+  review_available: { icon: Star, tone: "bg-brand-50 text-brand-700" },
+  review_published: { icon: Star, tone: "bg-sky-50 text-sky-700" },
+  review_response_received: { icon: MessageSquareReply, tone: "bg-sky-50 text-sky-700" },
+  review_moderation: { icon: Gavel, tone: "bg-amber-50 text-amber-700" },
 };
 
 /**

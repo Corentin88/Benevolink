@@ -42,7 +42,7 @@ function FeedbackNotifCard({
       <div className="flex  md:items-center items-start gap-3" title={notif.eventName}>
         <div className="w-15 h-15 rounded-lg bg-green-50 flex items-center justify-center shrink-0 mt-0.5">
           <img
-            src={notif.eventImage}
+            src={notif.eventImage ?? undefined}
             alt={notif.eventName}
             className="w-full h-full object-cover rounded-lg"
           />

@@ -5,6 +5,7 @@
  */
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -231,6 +232,7 @@ describe('Reports et reconfirmations (intégration)', () => {
         ResourceAccessService,
         KarmaService,
         BadgeService,
+        ReviewService,
         PrismaService,
         DomainService,
         SkillCategoryService,

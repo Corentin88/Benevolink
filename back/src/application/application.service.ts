@@ -33,6 +33,7 @@ import {
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { KarmaService } from 'src/karma/karma.service';
+import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
   eventTeam,
@@ -1283,6 +1284,12 @@ export class ApplicationService {
 
     // Lot 6a : score de karma (nombre seul) des candidats, vue déjà réservée à l'équipe
     const scores = await this.karma.scoresOf(rows.map((r) => r.user));
+    // Lot 6c : réputation (avis publiés seulement), une requête groupée pour toute la liste
+    const reputations = await ReviewService.summaries(
+      this.prisma,
+      'volunteer_review',
+      rows.map((r) => r.user.id),
+    );
     return {
       event,
       slots: slotViews,
@@ -1291,6 +1298,7 @@ export class ApplicationService {
         volunteer: {
           ...a.volunteer,
           karma: scores.get(a.volunteer.id) ?? null,
+          reviews: reputations.get(a.volunteer.id) ?? null,
         },
       })),
     };

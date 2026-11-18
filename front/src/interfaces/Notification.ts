@@ -21,7 +21,12 @@ export type NotificationKind =
     | "organization_status_changed"
     | "organization_verification_changed"
     // Lot 6b : badge ou palier obtenu
-    | "badge_awarded";
+    | "badge_awarded"
+    // Lot 6c : évaluations réciproques
+    | "review_available"
+    | "review_published"
+    | "review_response_received"
+    | "review_moderation";
 
 export interface InAppNotification {
     id: number;

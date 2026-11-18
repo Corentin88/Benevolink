@@ -5,6 +5,7 @@
  */
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -156,6 +157,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         ResourceAccessService,
         KarmaService,
         BadgeService,
+        ReviewService,
         {
           provide: ReconfirmationService,
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },

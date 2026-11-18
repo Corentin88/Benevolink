@@ -24,6 +24,7 @@ import { AttendanceService } from 'src/attendance/attendance.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { BadgeService } from './badge.service';
+import { ReviewService } from 'src/review/review.service';
 
 jest.setTimeout(180_000);
 
@@ -357,6 +358,7 @@ describe('Moteur de badges (intégration)', () => {
         AttendanceService,
         KarmaService,
         BadgeService,
+        ReviewService,
         ResourceAccessService,
         PrismaService,
       ],

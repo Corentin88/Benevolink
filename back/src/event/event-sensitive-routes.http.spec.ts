@@ -5,6 +5,7 @@
  */
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { SEAT_HOLDING } from 'src/task/task-view';
 import { APP_GUARD } from '@nestjs/core';
@@ -180,6 +181,10 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         {
           provide: BadgeService,
           useValue: { processEventSyncSafely: jest.fn() },
+        },
+        {
+          provide: ReviewService,
+          useValue: { openForEventSafely: jest.fn() },
         },
         { provide: PrismaService, useValue: prisma },
         {

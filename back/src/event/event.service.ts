@@ -32,6 +32,7 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import {
   ACTIVE_APPLICATION_STATES,
   ENGAGED_ASSIGNMENT_STATUSES,
@@ -159,6 +160,7 @@ export class EventService {
     private resourceAccess: ResourceAccessService,
     private karma: KarmaService,
     private badges: BadgeService,
+    private reviews: ReviewService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -604,6 +606,8 @@ export class EventService {
     await this.karma.processOrganizationSyncSafely(id);
     // Lot 6b : badges de l'association et des participants
     await this.badges.processEventSyncSafely(id);
+    // Lot 6c : fenêtres d'évaluation des participants validés
+    await this.reviews.openForEventSafely(id);
     return this.findOne(id, user);
   }
 

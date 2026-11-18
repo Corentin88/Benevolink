@@ -11,6 +11,7 @@ import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { ApplicationService } from 'src/application/application.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 
 const SYNC_INTERVAL_MS = 60_000;
 
@@ -33,6 +34,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
     private readonly applications: ApplicationService,
     private readonly karma: KarmaService,
     private readonly badges: BadgeService,
+    private readonly reviews: ReviewService,
   ) {}
 
   onModuleInit() {
@@ -61,6 +63,13 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       await this.badges.processPendingEventSyncs();
     } catch (error) {
       this.logger.error('Synchronisation des statuts impossible', error);
+    }
+    // Lot 6c : fenêtres d'évaluation manquantes, révélations arrivées à échéance. Isolé : un
+    // échec persistant d'une étape précédente ne bloque jamais l'ouverture ni la révélation.
+    try {
+      await this.reviews.processDue();
+    } catch (error) {
+      this.logger.error('Traitement des évaluations impossible', error);
     } finally {
       this.running = false;
     }
@@ -113,6 +122,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       if (done && target === event_status.end) {
         await this.karma.processOrganizationSyncSafely(event.id);
         await this.badges.processEventSyncSafely(event.id);
+        await this.reviews.openForEventSafely(event.id);
       }
     }
     return changed;

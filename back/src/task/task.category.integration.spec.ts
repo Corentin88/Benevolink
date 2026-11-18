@@ -28,6 +28,7 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import { TaskService } from './task.service';
 
@@ -154,6 +155,7 @@ describe('Catégorie de mission (intégration)', () => {
         ResourceAccessService,
         KarmaService,
         BadgeService,
+        ReviewService,
         PrismaService,
         DomainService,
         SkillCategoryService,

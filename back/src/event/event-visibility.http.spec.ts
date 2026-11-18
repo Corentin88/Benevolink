@@ -5,6 +5,7 @@
  */
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -138,6 +139,10 @@ describe('Visibilité des brouillons (HTTP)', () => {
         {
           provide: BadgeService,
           useValue: { processEventSyncSafely: jest.fn() },
+        },
+        {
+          provide: ReviewService,
+          useValue: { openForEventSafely: jest.fn() },
         },
         { provide: PrismaService, useValue: prisma },
         { provide: TaskService, useValue: taskService },

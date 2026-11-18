@@ -76,6 +76,11 @@ const MAIL_ACTIONS: Record<
   },
   // Lot 6b : jamais d'e-mail (IN_APP_ONLY_KINDS), entrée requise par le typage exhaustif
   badge_awarded: { label: 'Voir mes badges', needsAction: false },
+  // Lot 6c : jamais d'e-mail (IN_APP_ONLY_KINDS)
+  review_available: { label: 'Évaluer', needsAction: false },
+  review_published: { label: 'Voir l’évaluation', needsAction: false },
+  review_response_received: { label: 'Voir la réponse', needsAction: false },
+  review_moderation: { label: 'Voir la décision', needsAction: false },
 };
 
 export const OUTBOX = {

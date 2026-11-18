@@ -10,6 +10,7 @@ import { ScheduleModule } from 'src/schedule/schedule.module';
 import { ApplicationModule } from 'src/application/application.module';
 import { KarmaModule } from 'src/karma/karma.module';
 import { BadgeModule } from 'src/badge/badge.module';
+import { ReviewModule } from 'src/review/review.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { BadgeModule } from 'src/badge/badge.module';
     ApplicationModule,
     KarmaModule,
     BadgeModule,
+    ReviewModule,
   ],
   controllers: [EventController],
   providers: [EventService, EventLifecycleService, GeocodingService],
