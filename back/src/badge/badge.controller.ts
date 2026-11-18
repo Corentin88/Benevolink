@@ -55,4 +55,14 @@ export class BadgeController {
   ) {
     return this.badges.volunteerInEvent(eventId, userId, req.user);
   }
+
+  /** Profil de réputation d'un bénévole, contexte de candidature ou de mission (lot 6d.3). */
+  @Get('event/:eventId/volunteers/:userId/profile')
+  volunteerProfile(
+    @Req() req: AuthenticatedRequest,
+    @Param('eventId', ParseIntPipe) eventId: number,
+    @Param('userId', ParseIntPipe) userId: number,
+  ) {
+    return this.badges.volunteerProfileInEvent(eventId, userId, req.user);
+  }
 }

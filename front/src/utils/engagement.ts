@@ -195,6 +195,43 @@ export const REPORT_STATUS_LABELS: Record<string, string> = {
   upheld: "Retenu : contenu masqué",
 };
 
+// ── Organisateur : repères d'un candidat (lot 6d.3) ─────────────────────────────────
+
+/** Badge de la catégorie de la mission (identifiant stable `refKey`), mis en avant. */
+export function isMissionBadge(b: { family: string; refKey: string | null }, categories: string[]): boolean {
+  return b.family === "volunteer_category" && b.refKey !== null && categories.includes(b.refKey);
+}
+
+/** Repères affichés tels quels : badges de la mission d'abord, jamais de tri des candidats. */
+export function orderHighlights<B extends { family: string; refKey: string | null; threshold: number }>(
+  badges: B[],
+  categories: string[],
+): B[] {
+  return [...badges].sort(
+    (a, b) => Number(isMissionBadge(b, categories)) - Number(isMissionBadge(a, categories)) || b.threshold - a.threshold,
+  );
+}
+
+/** « 3 événements réalisés » ; nouveau bénévole : libellé neutre, jamais disqualifiant. */
+export function experienceLabel(realizedEvents: number): string {
+  if (realizedEvents <= 0) return "Première participation possible";
+  return `${realizedEvents.toLocaleString("fr-FR")} événement${realizedEvents > 1 ? "s" : ""} réalisé${realizedEvents > 1 ? "s" : ""}`;
+}
+
+/** Note moyenne compacte avec le nombre d'avis (« 4,3/5 · 3 avis ») ; sans avis : neutre. */
+export function reviewsLabel(summary: { count: number; overall: number | null } | null): string {
+  if (!summary || summary.count === 0 || summary.overall === null) return "Pas encore évalué";
+  return `${formatScore(summary.overall)} · ${summary.count.toLocaleString("fr-FR")} avis`;
+}
+
+export type ReviewTodoState = "to_do" | "done" | "expired";
+
+export const REVIEW_TODO_LABELS: Record<ReviewTodoState, string> = {
+  to_do: "À faire",
+  done: "Terminées",
+  expired: "Délai dépassé",
+};
+
 // ── Notifications ──────────────────────────────────────────────────────────────────────
 
 /**

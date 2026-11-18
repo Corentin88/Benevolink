@@ -73,3 +73,27 @@ export function useClubModeration(orgId: number) {
     enabled: valid(orgId) && viewer !== null,
   });
 }
+
+/** Profil d'un bénévole pour l'équipe d'un événement : chargé à l'ouverture seulement. */
+export function useVolunteerProfileInEvent(eventId: number, userId: number | null) {
+  const viewer = useViewer();
+  return useQuery({
+    queryKey: ["volunteer-profile", eventId, userId, viewer],
+    queryFn: () => OrganizationReputationApi.volunteerProfile(eventId, userId!),
+    enabled: viewer !== null && userId !== null && valid(eventId),
+    retry: false,
+  });
+}
+
+export function useVolunteerReviewsInEvent(eventId: number, userId: number | null) {
+  const viewer = useViewer();
+  return useInfiniteQuery({
+    queryKey: ["volunteer-profile", eventId, userId, viewer, "reviews"],
+    queryFn: ({ pageParam }) =>
+      OrganizationReputationApi.volunteerReviews(eventId, userId!, { cursor: pageParam, limit: 5 }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: viewer !== null && userId !== null && valid(eventId),
+    retry: false,
+  });
+}

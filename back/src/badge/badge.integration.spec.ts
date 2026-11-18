@@ -23,7 +23,11 @@ import {
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { readCommitted } from 'src/schedule/transaction';
-import { BadgeService } from './badge.service';
+import {
+  BadgeService,
+  relevantExperience,
+  volunteerHighlights,
+} from './badge.service';
 import { ReviewService } from 'src/review/review.service';
 
 jest.setTimeout(180_000);
@@ -1177,6 +1181,110 @@ describe('Moteur de badges (intégration)', () => {
       (await badges.organizationReputation(other.id, users.admin))
         .organizationId,
     ).toBe(other.id);
+  });
+
+  it('repères de candidature et profil (6d.3) : groupés, badges de la catégorie de mission, contexte d’événement', async () => {
+    let last = await participate(users.v1, [CAT.service]);
+    for (let i = 0; i < 2; i++) {
+      await closeEvent(last.eventId);
+      last = await participate(users.v1, [CAT.service]);
+    }
+    await closeEvent(last.eventId);
+    const marks = await volunteerHighlights(
+      prisma,
+      [users.v1.userId, users.v2.userId],
+      [CAT.service, CAT.accueil],
+    );
+    const v1 = marks.get(users.v1.userId)!;
+    expect(v1.realizedEvents).toBe(3);
+    // Meilleur badge de participation + Bronze de la catégorie (identifiant stable `ref_key`)
+    expect(
+      v1.badges.map((b) => `${b.family}|${b.refKey}|${b.tier}`).sort(),
+    ).toEqual(
+      [
+        'volunteer_general|null|null',
+        `volunteer_category|${CAT.service}|bronze`,
+      ].sort(),
+    );
+    expect(Object.keys(v1.badges[0]).sort()).toEqual(
+      ['code', 'family', 'icon', 'name', 'refKey', 'threshold', 'tier'].sort(),
+    );
+    // Mission d'une autre catégorie : badge de catégorie écarté ; nouveau bénévole : légitime
+    expect(
+      relevantExperience(v1, [CAT.accueil]).badges.map((b) => b.family),
+    ).toEqual(['volunteer_general']);
+    expect(marks.get(users.v2.userId)).toEqual({
+      realizedEvents: 0,
+      badges: [],
+    });
+    expect(relevantExperience(undefined, [CAT.service])).toEqual({
+      realizedEvents: 0,
+      badges: [],
+    });
+
+    // Profil : équipe de l'événement, bénévole de CET événement
+    const profile = await badges.volunteerProfileInEvent(
+      last.eventId,
+      users.v1.userId,
+      users.manager,
+    );
+    expect(profile.stats).toMatchObject({
+      realizedEvents: 3,
+      distinctCategories: 1,
+    });
+    expect(profile.karma.balance).toBe(130);
+    expect(profile.reviews.count).toBe(0);
+    expect(profile.badges.length).toBeGreaterThanOrEqual(2);
+    const text = JSON.stringify(profile);
+    expect(text).not.toMatch(
+      /mail|phone|password|progress|history|reason|attachment|firstAwardedAt|report/i,
+    );
+    // Hors contexte : bénévole d'un autre événement, tiers, association B
+    const other = await participate(users.v2);
+    await expect(
+      badges.volunteerProfileInEvent(
+        other.eventId,
+        users.v1.userId,
+        users.manager,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      badges.volunteerProfileInEvent(
+        last.eventId,
+        users.v1.userId,
+        users.outsider,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const orgB = await prisma.organization.create({
+      data: {
+        name: `Asso 6b C ${SUFFIX}`,
+        description: 'Association 6d.3',
+        user_id: users.outsider.userId,
+        address_id: (
+          await prisma.address.create({
+            data: { city: 'Nancy', postal_code: '54000', country: 'France' },
+          })
+        ).id,
+      },
+    });
+    const eventB = await scenario([{ categories: [] }], [], orgB.id);
+    await eventB.assign(0, 0, users.v1);
+    await expect(
+      badges.volunteerProfileInEvent(
+        eventB.eventId,
+        users.v1.userId,
+        users.manager,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(
+      (
+        await badges.volunteerProfileInEvent(
+          eventB.eventId,
+          users.v1.userId,
+          users.outsider,
+        )
+      ).volunteer.id,
+    ).toBe(users.v1.userId);
   });
 
   it('anonymisation : faits et badges personnels supprimés, plus aucune progression ; bénévole toujours compté par l’association', async () => {

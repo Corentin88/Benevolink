@@ -241,3 +241,57 @@ export interface OrganizationModeration {
   reports: (MyReport & { mine: boolean })[];
   decisions: (ModerationDecision & { reviewId: number })[];
 }
+
+// ── Organisateur : réputation d'un bénévole (lot 6d.3) ────────────────────────────────
+
+/** Badge compact d'un candidat (meilleur badge de participation, badges de la catégorie). */
+export interface BadgeHighlight {
+  code: string;
+  name: string;
+  icon: string;
+  family: BadgeFamily;
+  refKey: string | null;
+  threshold: number;
+  tier: BadgeTier | null;
+}
+
+/** `GET /event/:eventId/volunteers/:userId/profile` (équipe de l'événement). */
+export interface VolunteerProfileInEvent {
+  eventId: number;
+  volunteer: {
+    id: number;
+    name: string;
+    description: string | null;
+    picture: string | null;
+    skills: string[];
+    domains: string[];
+  };
+  karma: { balance: number; scale: Pick<KarmaScale, "initial" | "min" | "max"> };
+  stats: {
+    realizedEvents: number;
+    lateReplacements: number;
+    distinctCategories: number;
+    distinctDomains: number;
+    distinctOrganizations: number;
+  };
+  badges: Omit<EarnedBadge, "firstAwardedAt">[];
+  reviews: ReputationSummary;
+}
+
+export interface VolunteerReviewInEvent {
+  id: number;
+  criteria: { punctuality: number; communication: number; commitment: number };
+  overall: number;
+  comment: string | null;
+  organization: { id: number; name: string };
+  publishedMonth: string | null;
+  /** Réponse du bénévole (masquée = état seul) */
+  response: ReviewResponse | { hidden: true } | null;
+}
+
+export interface VolunteerReviewsInEventPage {
+  volunteerId: number;
+  summary: ReputationSummary;
+  items: VolunteerReviewInEvent[];
+  nextCursor: number | null;
+}

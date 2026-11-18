@@ -4,6 +4,7 @@ import { Check, CircleAlert, ClipboardList, Download, FileText, History, Hourgla
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { RecordAttendanceModal, ResolveClaimModal } from "../../components/attendance/AttendanceModals";
+import VolunteerProfileModal from "../../components/engagement/VolunteerProfileModal";
 import Alert from "../../components/ui/Alert";
 import Badge, { type BadgeTone } from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
@@ -65,6 +66,8 @@ const EventAttendancePage = () => {
   const [action, setAction] = useState<Action>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [downloading, setDownloading] = useState<number | null>(null);
+  // Profil du bénévole (lot 6d.3) : consultation seule, sans effet sur le pointage
+  const [profile, setProfile] = useState<{ id: number; name: string } | null>(null);
 
   if (isLoading) return <LoadingState label="Chargement des participations…" className="py-10" />;
   if (!valid || isError || !data)
@@ -185,7 +188,16 @@ const EventAttendancePage = () => {
                         <li key={a.id} className="flex flex-col gap-2 py-3">
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="flex flex-col gap-1">
-                              <span className="font-medium text-ink">{a.volunteer.name}</span>
+                              <span className="flex flex-wrap items-center gap-x-2">
+                                <span className="font-medium text-ink">{a.volunteer.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setProfile({ id: a.volunteer.id, name: a.volunteer.name })}
+                                  className="text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline"
+                                >
+                                  Profil
+                                </button>
+                              </span>
                               <div className="flex flex-wrap gap-1">
                                 {meta ? (
                                   <Badge tone={meta.tone}>{recordLabel(a.current!)}</Badge>
@@ -369,6 +381,14 @@ const EventAttendancePage = () => {
           initialOutcome={action.outcome}
           onClose={() => setAction(null)}
           onDone={(text) => notify(text)}
+        />
+      )}
+      {profile && (
+        <VolunteerProfileModal
+          eventId={eventId}
+          volunteerId={profile.id}
+          name={profile.name}
+          onClose={() => setProfile(null)}
         />
       )}
       {action?.kind === "resolve" && (

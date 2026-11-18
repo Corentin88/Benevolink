@@ -5,6 +5,8 @@ import type {
   OrganizationModeration,
   OrganizationReputation,
   OrganizationReviewsPage,
+  VolunteerProfileInEvent,
+  VolunteerReviewsInEventPage,
 } from "../../interfaces/Engagement";
 import { api } from "../utils/axios-client";
 
@@ -37,6 +39,22 @@ export class OrganizationReputationApi {
 
   static async badges(id: number): Promise<OrganizationBadges> {
     const { data } = await api.get(`club/${id}/badges`, LOCAL);
+    return data;
+  }
+
+  // ── Profil d'un bénévole, contexte d'un événement de l'équipe (lot 6d.3) ──
+
+  static async volunteerProfile(eventId: number, userId: number): Promise<VolunteerProfileInEvent> {
+    const { data } = await api.get(`event/${eventId}/volunteers/${userId}/profile`, LOCAL);
+    return data;
+  }
+
+  static async volunteerReviews(
+    eventId: number,
+    userId: number,
+    params: { cursor?: number; limit?: number },
+  ): Promise<VolunteerReviewsInEventPage> {
+    const { data } = await api.get(`event/${eventId}/volunteers/${userId}/reviews`, { ...LOCAL, params });
     return data;
   }
 

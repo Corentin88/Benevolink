@@ -44,11 +44,13 @@ type Db = Tx | PrismaService;
 /** Liens internes des notifications (écrans dédiés au jalon 6d). */
 export const REVIEW_LINKS = {
   volunteer: '/mon-engagement/evaluations',
-  team: '/notifications',
+  team: (eventId: number) => `/feedback/${eventId}`,
   organization: (id: number) => `/club/${id}/gestion/reputation/avis`,
 };
 
 const PAGE_MAX = 50;
+/** « Évaluations à faire » : événements dont l'échéance est passée depuis 60 jours au plus */
+const ORGANIZER_HISTORY_DAYS = 60;
 const BATCH = 200;
 
 /** Mois de publication seul : aucune date précise ni événement côté public (réidentification). */
@@ -296,7 +298,7 @@ export class ReviewService {
           kind: 'review_available',
           title: 'Évaluations à faire',
           body: `Des bénévoles de « ${w.event.name} » peuvent être évalués.`,
-          link: REVIEW_LINKS.team,
+          link: REVIEW_LINKS.team(w.event_id),
           dedupeKey: `review-available-event:${w.event_id}`,
         });
     }
@@ -802,23 +804,28 @@ export class ReviewService {
   // ── Listes ──────────────────────────────────────────────────────────────────────────────
 
   /**
-   * « Évaluations à faire » de l'organisateur (forme de l'ancien `GET /feedback/notifications`) :
-   * événements de ses associations avec des bénévoles éligibles non encore évalués.
+   * « Évaluations à faire » de l'organisateur (lot 6d.3) : événements de ses associations avec
+   * des bénévoles éligibles, état par événement — à faire (au moins une évaluation possible),
+   * terminé (toutes déposées), expiré (délai écoulé, évaluations manquantes). Les événements
+   * dont le délai est passé depuis plus de `ORGANIZER_HISTORY_DAYS` jours ne sont plus listés.
+   * Compteurs seuls : jamais l'avis du bénévole sur l'association.
    */
   async organizerToDo(user: AuthUser, now = new Date()) {
+    const since = new Date(now.getTime() - ORGANIZER_HISTORY_DAYS * 86_400_000);
     const windows = await this.prisma.review_window.findMany({
       where: {
         organization: ResourceAccessService.managedOrganizationsWhere(
           user.userId,
         ),
         eligible: true,
-        deadline_at: { gt: now },
+        deadline_at: { gt: since },
         volunteer_id: { not: null },
         NOT: { volunteer_id: user.userId },
       },
       select: {
         event_id: true,
         deadline_at: true,
+        revealed_at: true,
         reviews: {
           where: { direction: 'volunteer_review' },
           select: { id: true },
@@ -827,49 +834,80 @@ export class ReviewService {
           select: {
             name: true,
             end: true,
-            organization: { select: { name: true } },
+            organization: { select: { id: true, name: true } },
             media_association: { select: { url: true }, take: 1 },
           },
         },
       },
     });
-    const byEvent = new Map<
-      number,
-      {
-        eventId: number;
-        eventName: string | null;
-        eventImage: string | null;
-        organizationName: string | null;
-        eventEnd: string | null;
-        deadlineAt: Date;
-        totalAssigned: number;
-        feedbackDone: number;
-        feedbackMissing: number;
-      }
-    >();
+    type Row = {
+      eventId: number;
+      eventName: string | null;
+      eventImage: string | null;
+      organizationId: number | null;
+      organizationName: string | null;
+      eventEnd: string | null;
+      /** Échéance la plus proche d'une évaluation encore possible, sinon la dernière échéance */
+      deadlineAt: Date;
+      totalAssigned: number;
+      feedbackDone: number;
+      /** Évaluations encore possibles (délai non écoulé) */
+      feedbackMissing: number;
+      /** Évaluations non déposées dans le délai */
+      feedbackExpired: number;
+      /** Évaluations déposées, pas encore révélées (publication différée) */
+      awaitingReveal: number;
+      state: 'to_do' | 'done' | 'expired';
+    };
+    const byEvent = new Map<number, Row>();
     for (const w of windows) {
-      const row = byEvent.get(w.event_id) ?? {
+      const row: Row = byEvent.get(w.event_id) ?? {
         eventId: w.event_id,
         eventName: w.event.name,
         eventImage: w.event.media_association[0]?.url ?? null,
+        organizationId: w.event.organization?.id ?? null,
         organizationName: w.event.organization?.name ?? null,
         eventEnd: w.event.end?.toISOString() ?? null,
         deadlineAt: w.deadline_at,
         totalAssigned: 0,
         feedbackDone: 0,
         feedbackMissing: 0,
+        feedbackExpired: 0,
+        awaitingReveal: 0,
+        state: 'done',
       };
+      const open = w.deadline_at > now;
       row.totalAssigned++;
-      if (w.reviews.length) row.feedbackDone++;
-      else {
+      if (w.reviews.length) {
+        row.feedbackDone++;
+        if (!w.revealed_at) row.awaitingReveal++;
+      } else if (open) {
+        // Première évaluation possible : l'échéance affichée devient la plus proche ouverte
+        if (row.feedbackMissing === 0 || w.deadline_at < row.deadlineAt)
+          row.deadlineAt = w.deadline_at;
         row.feedbackMissing++;
-        if (w.deadline_at < row.deadlineAt) row.deadlineAt = w.deadline_at;
-      }
+      } else row.feedbackExpired++;
+      if (row.feedbackMissing === 0 && w.deadline_at > row.deadlineAt)
+        row.deadlineAt = w.deadline_at;
       byEvent.set(w.event_id, row);
     }
+    const rank = { to_do: 0, expired: 1, done: 2 } as const;
     return [...byEvent.values()]
-      .filter((r) => r.feedbackMissing > 0)
-      .sort((a, b) => a.deadlineAt.getTime() - b.deadlineAt.getTime());
+      .map((r) => ({
+        ...r,
+        state: (r.feedbackMissing > 0
+          ? 'to_do'
+          : r.feedbackExpired > 0
+            ? 'expired'
+            : 'done') satisfies Row['state'],
+      }))
+      .sort(
+        (a, b) =>
+          rank[a.state] - rank[b.state] ||
+          (a.state === 'to_do'
+            ? a.deadlineAt.getTime() - b.deadlineAt.getTime()
+            : b.deadlineAt.getTime() - a.deadlineAt.getTime()),
+      );
   }
 
   /** Page d'évaluation d'un événement (équipe) : un bénévole par fenêtre, avis de l'association. */
@@ -946,6 +984,8 @@ export class ReviewService {
             revealedAt: w.revealed_at,
           },
           review: review ? this.authorView(review) : null,
+          /** Le compte connecté est ce bénévole : aucune auto-évaluation */
+          isSelf: w.volunteer_id === user.userId,
           canSubmit: open && !review && w.volunteer_id !== user.userId,
           canEdit: open && review?.status === 'pending',
         };

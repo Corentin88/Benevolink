@@ -53,6 +53,10 @@ import {
   sniffAttachmentType,
 } from './application-rules';
 import {
+  relevantExperience,
+  volunteerHighlights,
+} from 'src/badge/badge.service';
+import {
   ApplyDto,
   DecideApplicationDto,
   OfferSeatDto,
@@ -1050,7 +1054,15 @@ export class ApplicationService {
           end: true,
           capacity: true,
           status: true,
-          task: { select: { id: true, name: true } },
+          task: {
+            select: {
+              id: true,
+              name: true,
+              task_skill_category: {
+                select: { skill_CATEGORY_NAME: true },
+              },
+            },
+          },
           _count: {
             select: {
               task_assign: { where: SEAT_HOLDING },
@@ -1123,7 +1135,14 @@ export class ApplicationService {
         end: s.end,
         capacity: s.capacity,
         status: s.status,
-        task: s.task,
+        task: {
+          id: s.task.id,
+          name: s.task.name,
+          /** Catégorie(s) de mission : identifiants stables du catalogue */
+          categories: s.task.task_skill_category.map(
+            (c) => c.skill_CATEGORY_NAME,
+          ),
+        },
         held,
         offered,
         free: freeSeats(s.capacity, held, offered),
@@ -1290,6 +1309,19 @@ export class ApplicationService {
       'volunteer_review',
       rows.map((r) => r.user.id),
     );
+    // Lot 6d.3 : participations validées et badges utiles (participation, catégorie de la
+    // mission), deux requêtes groupées ; information seule : aucun tri ni refus automatique
+    const categoriesOf = new Map(
+      slots.map((s) => [
+        s.id,
+        s.task.task_skill_category.map((c) => c.skill_CATEGORY_NAME),
+      ]),
+    );
+    const highlights = await volunteerHighlights(
+      this.prisma,
+      rows.map((r) => r.user.id),
+      [...categoriesOf.values()].flat(),
+    );
     return {
       event,
       slots: slotViews,
@@ -1299,6 +1331,10 @@ export class ApplicationService {
           ...a.volunteer,
           karma: scores.get(a.volunteer.id) ?? null,
           reviews: reputations.get(a.volunteer.id) ?? null,
+          experience: relevantExperience(
+            highlights.get(a.volunteer.id),
+            categoriesOf.get(a.slotId) ?? [],
+          ),
         },
       })),
     };

@@ -54,6 +54,8 @@ export interface FeedbackVolunteer {
     revealedAt: string | null;
   };
   review: OwnReview | null;
+  /** Le compte connecté est ce bénévole : aucune auto-évaluation (lot 6d.3) */
+  isSelf: boolean;
   canSubmit: boolean;
   canEdit: boolean;
 }
@@ -76,7 +78,15 @@ export interface FeedbackNotification {
   organizationName: string | null;
   eventEnd: string;
   deadlineAt: string;
+  /** Bénévoles éligibles (participation validée) */
   totalAssigned: number;
   feedbackDone: number;
+  /** Évaluations encore possibles avant l'échéance */
   feedbackMissing: number;
+  /** Évaluations non déposées dans le délai (lot 6d.3) */
+  feedbackExpired: number;
+  /** Évaluations déposées, pas encore révélées (publication différée) */
+  awaitingReveal: number;
+  organizationId: number | null;
+  state: "to_do" | "done" | "expired";
 }

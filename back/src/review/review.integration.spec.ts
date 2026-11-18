@@ -363,6 +363,8 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(todo.find((t) => t.eventId === s.eventId)).toMatchObject({
       totalAssigned: 1,
       feedbackMissing: 1,
+      feedbackExpired: 0,
+      state: 'to_do',
     });
   });
 
@@ -997,6 +999,65 @@ describe('Évaluations réciproques (intégration)', () => {
       status: 'upheld',
       decisionNote: 'Propos inexacts',
     });
+  });
+
+  it('évaluations à faire (6d.3) : à faire, terminé, expiré ; jamais l’avis du bénévole ; auto-évaluation signalée', async () => {
+    const done = await participated([users.v1]);
+    const late = await participated([users.v2]);
+    await reviews.submitOrganizationReview(done.eventId, ORG, users.v1);
+    const state = async (eventId: number) =>
+      (await reviews.organizerToDo(users.owner)).find(
+        (t) => t.eventId === eventId,
+      );
+    expect(await state(done.eventId)).toMatchObject({
+      state: 'to_do',
+      feedbackMissing: 1,
+      awaitingReveal: 0,
+    });
+    await reviews.submitVolunteerReview(
+      done.eventId,
+      users.v1.userId,
+      VOL,
+      users.owner,
+    );
+    expect(await state(done.eventId)).toMatchObject({
+      state: 'done',
+      feedbackDone: 1,
+      feedbackMissing: 0,
+      awaitingReveal: 0,
+    });
+    // Délai écoulé sans évaluation : expiré, plus aucun dépôt possible
+    await prisma.review_window.updateMany({
+      where: { event_id: late.eventId },
+      data: { deadline_at: ago(24) },
+    });
+    expect(await state(late.eventId)).toMatchObject({
+      state: 'expired',
+      feedbackExpired: 1,
+      feedbackMissing: 0,
+    });
+    const page = await reviews.eventVolunteers(late.eventId, users.owner);
+    expect(page.volunteers[0]).toMatchObject({
+      canSubmit: false,
+      canEdit: false,
+      isSelf: false,
+    });
+    // Au-delà de l'historique (60 j) : plus listé
+    await prisma.review_window.updateMany({
+      where: { event_id: late.eventId },
+      data: { deadline_at: ago(24 * 61) },
+    });
+    expect(await state(late.eventId)).toBeUndefined();
+    // Aucune donnée de l'avis du bénévole sur l'association dans la liste
+    expect(
+      JSON.stringify(await reviews.organizerToDo(users.owner)),
+    ).not.toMatch(/criteria|comment|organization_review/);
+    // Membre de l'équipe ayant participé : sa fenêtre est marquée, aucune auto-évaluation
+    const self = await participated([users.manager]);
+    const mine = (
+      await reviews.eventVolunteers(self.eventId, users.manager)
+    ).volunteers.find((v) => v.id === users.manager.userId);
+    if (mine) expect(mine).toMatchObject({ isSelf: true, canSubmit: false });
   });
 
   it('gestion associative (6d.2) : suivi de modération cloisonné par association, sans identité', async () => {

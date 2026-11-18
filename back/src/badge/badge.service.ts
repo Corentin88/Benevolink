@@ -15,6 +15,7 @@ import { KARMA_SCALE } from 'src/karma/karma-rules';
 import { ReviewService } from 'src/review/review.service';
 import { notify, NotificationInput } from 'src/notification/notify';
 import { readCommitted } from 'src/schedule/transaction';
+import { displayName } from 'src/schedule/schedule.service';
 import {
   AwardChange,
   catalogSeeds,
@@ -792,11 +793,14 @@ export class BadgeService {
   }
 
   /**
-   * Badges obtenus d'un bénévole, pour l'équipe d'un événement auquel il a candidaté ou été
-   * affecté (contexte de candidature ou de mission). Jamais la progression, l'historique, les
-   * faits ni les justificatifs ; aucun annuaire : 404 hors de ce contexte.
+   * Contexte d'événement : équipe de l'événement ET bénévole candidat ou affecté à CET événement,
+   * compte non supprimé ; 404 sinon (aucun annuaire, aucune fuite d'existence).
    */
-  async volunteerInEvent(eventId: number, volunteerId: number, user: AuthUser) {
+  private async assertVolunteerInEvent(
+    eventId: number,
+    volunteerId: number,
+    user: AuthUser,
+  ) {
     await this.resourceAccess.assertCanManageEvent(eventId, user);
     const [application, assignment, account] = await Promise.all([
       this.prisma.user_apply_task.findFirst({
@@ -814,6 +818,92 @@ export class BadgeService {
     ]);
     if ((!application && !assignment) || !account || account.deleted_at)
       throw new NotFoundException('Bénévole introuvable pour cet événement');
+  }
+
+  /**
+   * Profil d'un bénévole pour l'équipe d'un événement où il est candidat ou affecté (lot 6d.3) :
+   * nom, photo, présentation, compétences, domaines, karma (nombre seul), statistiques de
+   * participations validées, badges obtenus, agrégat des avis publiés. Jamais de coordonnées,
+   * d'historique de karma, de motif, de justificatif, de progression ni de signalement.
+   */
+  async volunteerProfileInEvent(
+    eventId: number,
+    volunteerId: number,
+    user: AuthUser,
+  ) {
+    await this.assertVolunteerInEvent(eventId, volunteerId, user);
+    const owner: Owner = { type: 'volunteer', id: volunteerId };
+    const [account, counts, earned, summaries, scores] = await Promise.all([
+      this.prisma.user.findUniqueOrThrow({
+        where: { id: volunteerId },
+        select: {
+          id: true,
+          deleted_at: true,
+          profil: {
+            select: {
+              first_name: true,
+              last_name: true,
+              description: true,
+              profil_picture: true,
+            },
+          },
+          user_skill: {
+            orderBy: { skill_name: 'asc' },
+            select: { skill_name: true },
+          },
+          user_domain: {
+            orderBy: { domain_name: 'asc' },
+            select: { domain_name: true },
+          },
+        },
+      }),
+      this.counts(this.prisma as unknown as Tx, owner),
+      this.earned(owner),
+      ReviewService.summaries(this.prisma, 'volunteer_review', [volunteerId]),
+      this.karma.scoresOf([{ id: volunteerId, deleted_at: null }]),
+    ]);
+    const profil = account.profil[0];
+    return {
+      eventId,
+      volunteer: {
+        id: account.id,
+        name: displayName(account),
+        description: profil?.description ?? null,
+        picture: profil?.profil_picture ?? null,
+        skills: account.user_skill.map((s) => s.skill_name),
+        domains: account.user_domain.map((d) => d.domain_name),
+      },
+      karma: {
+        balance: scores.get(volunteerId) ?? KARMA_SCALE.initial,
+        scale: {
+          initial: KARMA_SCALE.initial,
+          min: KARMA_SCALE.min,
+          max: KARMA_SCALE.max,
+        },
+      },
+      stats: {
+        realizedEvents: criterionValue('events', '', counts),
+        lateReplacements: criterionValue('late_replacements', '', counts),
+        distinctCategories: criterionValue('distinct_categories', '', counts),
+        distinctDomains: criterionValue('distinct_domains', '', counts),
+        distinctOrganizations: criterionValue(
+          'distinct_organizations',
+          '',
+          counts,
+        ),
+      },
+      badges: earned.map(({ firstAwardedAt: _f, ...b }) => b),
+      reviews: summaries.get(volunteerId)!,
+    };
+  }
+
+  /**
+   * Badges obtenus d'un bénévole, pour l'équipe d'un événement auquel il a candidaté ou été
+   * affecté (contexte de candidature ou de mission). Jamais la progression, l'historique, les
+   * faits ni les justificatifs ; aucun annuaire : 404 hors de ce contexte.
+   */
+  async volunteerInEvent(eventId: number, volunteerId: number, user: AuthUser) {
+    await this.assertVolunteerInEvent(eventId, volunteerId, user);
     return {
       volunteerId,
       earned: (await this.earned({ type: 'volunteer', id: volunteerId })).map(
@@ -821,6 +911,116 @@ export class BadgeService {
       ),
     };
   }
+}
+
+/** Repère compact d'un badge (liste de candidats) : jamais de date ni de progression. */
+export interface BadgeHighlight {
+  code: string;
+  name: string;
+  icon: string;
+  family: string;
+  refKey: string | null;
+  threshold: number;
+  tier: string | null;
+}
+
+/**
+ * Lot 6d.3 — repères de réputation d'une liste de bénévoles, en DEUX requêtes groupées (jamais
+ * une par candidat) : nombre d'événements à participation validée (faits `participation`,
+ * mêmes règles que les badges) et badges obtenus utiles au tri visuel de l'équipe : meilleur
+ * badge de participation et badges des catégories de mission demandées (`ref_key` = identifiant
+ * stable de la catégorie). Aucune progression, aucune date.
+ */
+export async function volunteerHighlights(
+  db: PrismaService | Tx,
+  volunteerIds: number[],
+  categories: string[],
+) {
+  const ids = [...new Set(volunteerIds)];
+  const refs = [...new Set(categories)];
+  const [facts, awards] = ids.length
+    ? await Promise.all([
+        db.achievement_fact.groupBy({
+          by: ['owner_id'],
+          where: {
+            owner_type: 'volunteer',
+            owner_id: { in: ids },
+            kind: 'participation',
+            active: true,
+          },
+          _count: { _all: true },
+        }),
+        db.badge_award.findMany({
+          where: {
+            owner_type: 'volunteer',
+            owner_id: { in: ids },
+            active: true,
+            definition: {
+              OR: [
+                { family: 'volunteer_general', criterion: 'events' },
+                ...(refs.length
+                  ? [
+                      {
+                        family: 'volunteer_category' as const,
+                        ref_key: { in: refs },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          },
+          select: { owner_id: true, definition: { select: DEFINITION_SELECT } },
+        }),
+      ])
+    : [[], []];
+  const events = new Map(facts.map((f) => [f.owner_id, f._count._all]));
+  // Meilleur palier par piste (participation ; chaque catégorie)
+  const best = new Map<number, Map<string, Definition>>();
+  for (const a of awards) {
+    const tracks = best.get(a.owner_id) ?? new Map<string, Definition>();
+    const key = `${a.definition.family}|${a.definition.ref_key}`;
+    const current = tracks.get(key);
+    if (!current || current.threshold < a.definition.threshold)
+      tracks.set(key, a.definition);
+    best.set(a.owner_id, tracks);
+  }
+  return new Map(
+    ids.map((id) => [
+      id,
+      {
+        realizedEvents: events.get(id) ?? 0,
+        badges: [...(best.get(id)?.values() ?? [])].map(
+          (d): BadgeHighlight => ({
+            code: d.code,
+            name: d.name,
+            icon: d.icon,
+            family: d.family,
+            refKey: d.ref_key || null,
+            threshold: d.threshold,
+            tier: d.tier,
+          }),
+        ),
+      },
+    ]),
+  );
+}
+
+/**
+ * Repères d'un candidat pour UNE mission : meilleur badge de participation et badges des
+ * catégories de cette mission seulement. Nouveau bénévole = 0 et aucun badge (jamais bloquant).
+ */
+export function relevantExperience(
+  highlight: { realizedEvents: number; badges: BadgeHighlight[] } | undefined,
+  categories: string[],
+) {
+  return {
+    realizedEvents: highlight?.realizedEvents ?? 0,
+    badges: (highlight?.badges ?? []).filter(
+      (b) =>
+        b.family === 'volunteer_general' ||
+        (b.refKey !== null && categories.includes(b.refKey)),
+    ),
+  };
 }
 
 /** Pistes de progression (exportée pour les tests). */

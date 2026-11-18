@@ -487,6 +487,8 @@ describe('Autorisations HTTP (P0-3)', () => {
         '/club/7/karma/history',
         '/club/7/badges',
         '/club/7/karma',
+        // Lot 6d.3 : profil d'un bénévole, contexte d'événement seulement
+        '/event/5/volunteers/30/profile',
       ])
         await request(app.getHttpServer()).get(url).expect(401);
       expect(moderationService.organizationModeration).not.toHaveBeenCalled();

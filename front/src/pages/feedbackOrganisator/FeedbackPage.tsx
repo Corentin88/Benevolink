@@ -13,6 +13,7 @@ import ErrorPage from "../../components/error/erreur403";
 import PageHeader from "../../components/Header";
 import Badge, { type BadgeTone } from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
+import RatingInput from "../../components/engagement/RatingInput";
 
 const CRITERIA: { key: keyof VolunteerCriteria; label: string }[] = [
   { key: "punctuality", label: "Ponctualité" },
@@ -25,51 +26,15 @@ const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 function statusOf(v: FeedbackVolunteer): { label: string; tone: BadgeTone } {
+  if (v.isSelf) return { label: "Vous-même : pas d'auto-évaluation", tone: "neutral" };
   if (!v.window.eligible) return { label: "Participation non retenue", tone: "neutral" };
   const s = v.review?.status;
   if (s === "published") return { label: "Publiée", tone: "brand" };
   if (s === "hidden") return { label: "Masquée par la modération", tone: "danger" };
-  if (s === "pending") return { label: "En attente de révélation", tone: "info" };
+  if (s === "pending")
+    return { label: v.canEdit ? "En attente de révélation" : "Révélation en cours", tone: "info" };
   if (!v.canSubmit) return { label: "Délai dépassé", tone: "neutral" };
   return { label: "À évaluer", tone: "warning" };
-}
-
-/** Note de 1 à 5 sous forme de boutons (accessibles au clavier). */
-function ScoreInput({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: number | undefined;
-  disabled: boolean;
-  onChange: (n: number) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-sm text-gray-700">{label}</span>
-      <div role="radiogroup" aria-label={label} className="flex gap-1">
-        {[1, 2, 3, 4, 5].map((n) => (
-          <button
-            key={n}
-            type="button"
-            role="radio"
-            aria-checked={value === n}
-            disabled={disabled}
-            onClick={() => onChange(n)}
-            className={`w-8 h-8 rounded-lg text-sm font-medium border transition ${
-              value !== undefined && n <= value
-                ? "bg-brand-600 text-white border-brand-600"
-                : "bg-white text-gray-500 border-gray-200 hover:border-brand-400"
-            } disabled:opacity-60 disabled:cursor-not-allowed`}
-          >
-            {n}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function VolunteerReviewCard({
@@ -141,7 +106,7 @@ function VolunteerReviewCard({
 
       <div className="space-y-2">
         {CRITERIA.map((c) => (
-          <ScoreInput
+          <RatingInput
             key={c.key}
             label={c.label}
             value={scores[c.key]}
@@ -165,11 +130,15 @@ function VolunteerReviewCard({
       </label>
       <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
         <p className="text-xs text-gray-400">
-          {editable
-            ? `Modifiable jusqu’à la révélation, au plus tard le ${dateFr(volunteer.window.deadlineAt)}`
-            : review?.publishedAt
-              ? `Publiée le ${dateFr(review.publishedAt)}`
-              : `Délai : ${dateFr(volunteer.window.deadlineAt)}`}
+          {volunteer.isSelf
+            ? "Un membre de l’équipe ne peut pas évaluer sa propre participation."
+            : editable
+              ? `Modifiable jusqu’à la révélation, au plus tard le ${dateFr(volunteer.window.deadlineAt)}`
+              : review?.publishedAt
+                ? `Publiée le ${dateFr(review.publishedAt)}`
+                : review
+                  ? `Publication au plus tard le ${dateFr(volunteer.window.deadlineAt)}`
+                  : `Délai dépassé le ${dateFr(volunteer.window.deadlineAt)} : plus aucune évaluation possible`}
         </p>
         <span className="text-xs text-gray-400">
           {comment.length} / {COMMENT_MAX}
@@ -219,6 +188,7 @@ export default function FeedbackPage() {
     setTimeout(() => setToast(null), 3000);
   };
   const done = data.volunteers.filter((v) => v.review).length;
+  const toDo = data.volunteers.filter((v) => v.canSubmit).length;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -236,7 +206,15 @@ export default function FeedbackPage() {
           Une évaluation par bénévole pour l’événement, quel que soit le nombre de missions.
           Elle reste confidentielle jusqu’à ce que le bénévole ait déposé la sienne, ou jusqu’à
           la fin du délai de 30 jours. Elle n’a aucun effet sur le karma ni sur les badges.
+          L’avis du bénévole sur l’association n’apparaît jamais ici avant sa publication.
         </div>
+        {data.volunteers.length > 0 && (
+          <p className="text-xs text-gray-500 mb-3">
+            {toDo > 0
+              ? `${toDo} évaluation${toDo > 1 ? "s" : ""} restant à effectuer`
+              : "Aucune évaluation restant à effectuer"}
+          </p>
+        )}
 
         {data.volunteers.length === 0 ? (
           <p className="text-sm text-gray-500 text-center py-8">

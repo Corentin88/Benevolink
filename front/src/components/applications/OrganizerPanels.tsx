@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
-import { Check, Download, FileText, Hourglass, Send, Undo2, UserMinus, X } from "lucide-react";
+import { Check, Download, FileText, Hourglass, Send, Undo2, UserMinus, UserRound, X } from "lucide-react";
 import Alert from "../ui/Alert";
 import Badge, { type BadgeTone } from "../ui/Badge";
 import Button from "../ui/Button";
@@ -22,6 +22,8 @@ import { ApplicationApi } from "../../services/api/Application.api";
 import { useOrganizerApplicationActions } from "../../services/hooks/use-application.service";
 import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
+import { experienceLabel, isMissionBadge, orderHighlights, reviewsLabel } from "../../utils/engagement";
+import VolunteerProfileModal from "../engagement/VolunteerProfileModal";
 
 type Feedback = { tone: "success" | "error"; text: string } | null;
 
@@ -87,23 +89,72 @@ const SlotTitle = ({ slot, tz }: { slot: ManagedSlot; tz: string }) => (
   </div>
 );
 
-const VolunteerLine = ({ app }: { app: ManagedApplication }) => (
-  <div className="flex flex-col gap-1">
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="font-medium text-ink">{app.volunteer.name}</span>
-      {!app.volunteer.emailVerified && <Badge tone="warning">Adresse non vérifiée</Badge>}
-    </div>
-    {app.volunteer.skills.length > 0 && (
-      <div className="flex flex-wrap gap-1">
-        {app.volunteer.skills.map((s) => (
-          <Badge key={s} tone="neutral">
-            {s}
-          </Badge>
-        ))}
+/**
+ * Candidat : nom, compétences et repères de réputation compacts (karma, avis, participations,
+ * badges utiles à la mission en premier). Information seule : aucun tri ni refus automatique ;
+ * un nouveau bénévole reste un candidat légitime. Profil détaillé chargé à la demande.
+ */
+const VolunteerLine = ({ app, eventId, slot }: { app: ManagedApplication; eventId: number; slot: ManagedSlot }) => {
+  const [profileOpen, setProfileOpen] = useState(false);
+  const v = app.volunteer;
+  const categories = slot.task.categories ?? [];
+  const badges = orderHighlights(v.experience?.badges ?? [], categories);
+  const realized = v.experience?.realizedEvents ?? 0;
+  return (
+    <div className="flex flex-col gap-1 min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-ink">{v.name}</span>
+        {!v.emailVerified && <Badge tone="warning">Adresse non vérifiée</Badge>}
       </div>
-    )}
-  </div>
-);
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+        <span>{experienceLabel(realized)}</span>
+        {v.karma !== null && realized > 0 && (
+          <span>
+            Karma <span className="font-medium text-ink tabular-nums">{v.karma}</span>/200
+          </span>
+        )}
+        <span>{reviewsLabel(v.reviews)}</span>
+      </p>
+      {badges.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Badges utiles pour cette mission">
+          {badges.map((b) => {
+            const mission = isMissionBadge(b, categories);
+            return (
+              <li key={b.code}>
+                <Badge tone={mission ? "brand" : "neutral"}>
+                  {b.name}
+                  {mission && <span className="sr-only"> (catégorie de la mission)</span>}
+                </Badge>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {v.skills.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {v.skills.map((s) => (
+            <Badge key={s} tone="neutral">
+              {s}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {v.karma !== null && (
+        <button
+          type="button"
+          onClick={() => setProfileOpen(true)}
+          className="self-start inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700 hover:underline"
+        >
+          <UserRound className="w-3.5 h-3.5" aria-hidden="true" />
+          Voir le profil
+        </button>
+      )}
+      {profileOpen && (
+        <VolunteerProfileModal eventId={eventId} volunteerId={v.id} name={v.name} onClose={() => setProfileOpen(false)} />
+      )}
+    </div>
+  );
+};
 
 // ---------------------------------------------------------------------------------------------
 // Candidatures
@@ -224,7 +275,7 @@ export const ApplicationsPanel = ({ data, readOnly }: { data: EventApplications;
             return (
               <Card as="li" key={a.id} className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <VolunteerLine app={a} />
+                  <VolunteerLine app={a} eventId={data.event.id} slot={slot} />
                   <Badge tone={meta.tone}>
                     {meta.label}
                     {a.waitlistPosition ? ` · n°${a.waitlistPosition}` : ""}
@@ -432,7 +483,7 @@ export const WaitlistPanel = ({ data, readOnly }: { data: EventApplications; rea
                         {e.waitlistPosition}
                       </span>
                       <div className="flex flex-col gap-1">
-                        <VolunteerLine app={e} />
+                        <VolunteerLine app={e} eventId={data.event.id} slot={slot} />
                         <p className="text-xs text-ink-muted">En attente depuis le {dateTime(e.waitlistedAt ?? e.createdAt, tz)}</p>
                         {offer && (
                           <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
