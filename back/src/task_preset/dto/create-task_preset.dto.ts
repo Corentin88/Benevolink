@@ -29,6 +29,13 @@ export class CreateTaskPresetDto {
   @Max(10000)
   number_of_volunteer: number;
 
+  /** Catégorie de mission suggérée (lot 6b) : catégorie non archivée du catalogue */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  category?: string;
+
   /** Compétences suggérées : noms de compétences publiées du catalogue (facultatif) */
   @IsOptional()
   @IsArray()

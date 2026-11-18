@@ -7,6 +7,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import { skill_status } from 'prisma/generated/prisma/enums';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import { CreateTaskPresetDto } from './dto/create-task_preset.dto';
+import { presentCategories, resolveCategory } from 'src/task/task-category';
 
 const PRESET_INCLUDE = {
   taskpreset_skill: {
@@ -20,7 +21,7 @@ type RawPreset = Prisma.task_presetGetPayload<{
   include: typeof PRESET_INCLUDE;
 }>;
 
-/** Modèle exposé : compétences du catalogue ; anciennes catégories à part, en archive. */
+/** Modèle exposé : compétences du catalogue, catégorie de mission suggérée (6b). */
 function present({
   taskpreset_skill,
   taskpreset_skill_category,
@@ -29,16 +30,16 @@ function present({
   return {
     ...preset,
     skills: taskpreset_skill.map((s) => s.skill_name),
-    legacy_skill_categories: taskpreset_skill_category.map(
-      (c) => c.skill_CATEGORY,
+    ...presentCategories(
+      taskpreset_skill_category.map((c) => ({ name: c.skill_CATEGORY })),
     ),
   };
 }
 
 /**
  * Modèles de tâches (3d) : les compétences suggérées sont des compétences publiées du
- * catalogue, comme pour les tâches. Les anciennes catégories restent en archive (lecture
- * seule), sans conversion artificielle.
+ * catalogue, comme pour les tâches. Catégorie de mission suggérée (6b) : catégorie non
+ * archivée ; reprise par la mission créée depuis le modèle (revérifiée à la création).
  */
 @Injectable()
 export class TaskPresetService {
@@ -46,6 +47,9 @@ export class TaskPresetService {
 
   async create(dto: CreateTaskPresetDto) {
     const skills = await this.resolveSkills(dto.skills ?? []);
+    const category = dto.category
+      ? await resolveCategory(this.prismaService, dto.category)
+      : null;
     const preset = await this.prismaService.task_preset.create({
       data: {
         name: dto.name.trim(),
@@ -54,6 +58,9 @@ export class TaskPresetService {
         number_of_volunteer: dto.number_of_volunteer,
         taskpreset_skill: {
           create: skills.map((skill_name) => ({ skill_name })),
+        },
+        taskpreset_skill_category: {
+          create: category ? [{ skill_CATEGORY: category }] : [],
         },
       },
       include: PRESET_INCLUDE,

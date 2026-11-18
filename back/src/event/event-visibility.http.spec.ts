@@ -4,6 +4,7 @@
  * seules la base (Prisma) et les dépendances annexes sont simulées.
  */
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -133,6 +134,10 @@ describe('Visibilité des brouillons (HTTP)', () => {
             requestOrganizationSync: jest.fn(),
             processOrganizationSyncSafely: jest.fn(),
           },
+        },
+        {
+          provide: BadgeService,
+          useValue: { processEventSyncSafely: jest.fn() },
         },
         { provide: PrismaService, useValue: prisma },
         { provide: TaskService, useValue: taskService },

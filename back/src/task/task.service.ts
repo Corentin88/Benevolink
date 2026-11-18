@@ -38,6 +38,7 @@ import {
   presentTask,
 } from './task-view';
 import { deriveTaskPeriod, refreshTaskDerived } from './task-derived';
+import { resolveCategory } from './task-category';
 
 type Tx = Prisma.TransactionClient;
 
@@ -74,6 +75,8 @@ const STALE = () =>
  *  - horaires d'un créneau occupé modifiables uniquement par le report avec reconfirmation
  *    (`POST /task-slot/:id/reschedule`, ScheduleService) ; changements mineurs historisés ;
  *  - compétences recherchées : compétences publiées du catalogue (`task_skill`) ;
+ *  - catégorie de mission (6b, `task_skill_category`) : une catégorie non archivée, choisie par
+ *    l'organisateur, obligatoire hors brouillon ; figée dès qu'une participation est validée ;
  *  - verrou optimiste (`version`) contre les éditions concurrentes et verrou de ligne
  *    (SELECT … FOR UPDATE) sur la tâche / le créneau pendant la modification, que la future
  *    acceptation des candidatures (lot 4) prendra aussi ;
@@ -169,6 +172,17 @@ export class TaskService {
     await this.resourceAccess.assertCanManageEvent(eventId, user);
     const event = await this.loadEditableEvent(eventId);
     const skills = await this.resolveSkills(dto.skills ?? []);
+    const category = dto.category
+      ? await resolveCategory(this.prismaService, dto.category)
+      : null;
+    // Brouillon : catégorie exigée à la publication ; événement publié : dès la création
+    if (!category && event.status !== event_status.draft)
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Choisissez la catégorie de la mission.',
+        code: 'CATEGORY_REQUIRED',
+      });
     dto.slots.forEach((slot, index) =>
       this.assertSlotValid(event, dto.type, slot, `Créneau ${index + 1}`),
     );
@@ -199,6 +213,9 @@ export class TaskService {
           task_skill: {
             create: skills.map((skill_name) => ({ skill_name })),
           },
+          task_skill_category: {
+            create: category ? [{ skill_CATEGORY_NAME: category }] : [],
+          },
         },
         select: { id: true },
       });
@@ -214,6 +231,18 @@ export class TaskService {
       dto.skills !== undefined
         ? await this.resolveSkills(dto.skills)
         : undefined;
+    // Catégorie inchangée (même archivée depuis) : aucune vérification, aucune écriture
+    const before = await this.prismaService.task_skill_category.findMany({
+      where: { task_id: taskId },
+      select: { skill_CATEGORY_NAME: true },
+    });
+    const unchanged =
+      before.length === 1 &&
+      before[0].skill_CATEGORY_NAME === dto.category?.trim();
+    const category =
+      dto.category !== undefined && !unchanged
+        ? await resolveCategory(this.prismaService, dto.category)
+        : undefined;
 
     await this.prismaService.$transaction(async (tx) => {
       await this.lockTask(tx, taskId);
@@ -223,9 +252,33 @@ export class TaskService {
           version: true,
           type: true,
           slots: { select: { start: true, end: true, status: true } },
+          task_skill_category: { select: { skill_CATEGORY_NAME: true } },
         },
       });
       if (task.version !== dto.version) throw STALE();
+      const current = task.task_skill_category.map(
+        (c) => c.skill_CATEGORY_NAME,
+      );
+      const recategorize =
+        category !== undefined &&
+        !(current.length === 1 && current[0] === category);
+      // Participation déjà validée : la classification de la mission est figée (pas de
+      // manipulation des réalisations acquises ni de badge rétroactif). Sous verrou de la tâche,
+      // que le pointage prend aussi.
+      if (recategorize) {
+        const validated = await tx.karma_event.count({
+          where: {
+            kind: 'participation',
+            status: 'confirmed',
+            slot: { task_id: taskId },
+          },
+        });
+        if (validated > 0)
+          throw conflict(
+            'Des participations ont déjà été validées sur cette mission : sa catégorie ne peut plus changer.',
+            'CATEGORY_LOCKED',
+          );
+      }
 
       // Changement de phase : chaque créneau actif doit rester cohérent avec la nouvelle phase
       if (dto.type && dto.type !== task.type) {
@@ -247,6 +300,12 @@ export class TaskService {
             ? {
                 deleteMany: {},
                 create: skills.map((skill_name) => ({ skill_name })),
+              }
+            : undefined,
+          task_skill_category: recategorize
+            ? {
+                deleteMany: {},
+                create: [{ skill_CATEGORY_NAME: category }],
               }
             : undefined,
         },

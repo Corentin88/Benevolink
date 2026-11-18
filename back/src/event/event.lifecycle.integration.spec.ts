@@ -4,6 +4,7 @@
  * géocodage simulé, domaines et catégories réels (« Autre »).
  */
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -129,6 +130,8 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     name: 'Accueil',
     description: 'Accueil du public',
     type: task_type.during,
+    // Lot 6b : catégorie de mission (obligatoire hors brouillon et à la publication)
+    category: 'Autre',
     slots: [{ start: inDays(10, 1), end: inDays(10, 3), capacity: 2 }],
     ...overrides,
   });
@@ -152,6 +155,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         EventLifecycleService,
         ResourceAccessService,
         KarmaService,
+        BadgeService,
         {
           provide: ReconfirmationService,
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },
@@ -177,6 +181,12 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    // Lot 6b : catégorie de mission du catalogue utilisée par les tâches de test
+    await prisma.skill_category.upsert({
+      where: { name: 'Autre' },
+      update: { archived_at: null },
+      create: { name: 'Autre' },
+    });
     events = moduleRef.get(EventService);
     lifecycle = moduleRef.get(EventLifecycleService);
     tasks = moduleRef.get(TaskService);

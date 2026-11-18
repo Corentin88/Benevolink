@@ -9,6 +9,7 @@ import { TASK_PHASE_META, TASK_PHASES } from "../../config/taskDisplay";
 import type { SlotInput, Task, TaskInput, TaskPhase, TaskSlot } from "../../interfaces/Task";
 import type { ITaskPreset } from "../../services/api/TaskPreset.api";
 import { getApiErrorMessage } from "../../services/utils/api-error";
+import { useMissionCategories } from "../../services/hooks/use-mission-category.service";
 import { isoToSlotFields, slotFieldsToIso } from "../../utils/event-time";
 
 export const fieldClasses =
@@ -127,6 +128,7 @@ export const TaskEditorModal = ({
   timezone,
   defaultDate,
   presets,
+  categoryRequired,
   onClose,
   onSave,
 }: {
@@ -136,6 +138,8 @@ export const TaskEditorModal = ({
   timezone: string;
   defaultDate: string;
   presets: ITaskPreset[];
+  /** Événement publié ou en cours : catégorie obligatoire (brouillon : avant la publication) */
+  categoryRequired: boolean;
   onClose: () => void;
   onSave: (input: TaskInput, slots: SlotInput[]) => Promise<unknown>;
 }) => {
@@ -145,6 +149,10 @@ export const TaskEditorModal = ({
   const [description, setDescription] = useState(task?.description ?? "");
   const [type, setType] = useState<TaskPhase>(task?.type ?? "during");
   const [skills, setSkills] = useState<string[]>(task?.skills ?? []);
+  const [category, setCategory] = useState(task?.category ?? "");
+  const { data: catalog = [] } = useMissionCategories();
+  // Catégories sélectionnables : non archivées, plus la catégorie actuelle (même archivée)
+  const choices = catalog.filter((c) => !c.archived_at || c.name === task?.category);
   const [slots, setSlots] = useState<SlotFields[]>(() => [emptySlot(defaultDate)]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -155,12 +163,15 @@ export const TaskEditorModal = ({
     setName(preset.name);
     setType(preset.type);
     setSkills(preset.skills);
+    if (preset.category && catalog.some((c) => c.name === preset.category && !c.archived_at))
+      setCategory(preset.category);
     setSlots((list) => list.map((s, i) => (i === 0 ? { ...s, capacity: String(preset.number_of_volunteer || 1) } : s)));
   };
 
   const submit = async () => {
     setError("");
     if (!name.trim() || !description.trim()) return setError("Le nom et la description sont obligatoires.");
+    if (categoryRequired && !category) return setError("Choisissez la catégorie de la mission.");
     const inputs: SlotInput[] = [];
     if (!isEdit) {
       for (const s of slots) {
@@ -171,7 +182,10 @@ export const TaskEditorModal = ({
     }
     setSaving(true);
     try {
-      await onSave({ name: name.trim(), description: description.trim(), type, skills }, inputs);
+      await onSave(
+        { name: name.trim(), description: description.trim(), type, skills, ...(category ? { category } : {}) },
+        inputs,
+      );
       onClose();
     } catch (e) {
       setError(getApiErrorMessage(e, "L'enregistrement de la tâche a échoué."));
@@ -215,6 +229,33 @@ export const TaskEditorModal = ({
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
+        <label className="text-sm font-medium text-ink">
+          Catégorie de mission{" "}
+          {categoryRequired ? (
+            <span className="text-red-600" aria-hidden="true">
+              *
+            </span>
+          ) : (
+            <span className="font-normal text-ink-subtle">(obligatoire avant la publication)</span>
+          )}
+          <select className={`${fieldClasses} mt-1`} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">Choisir une catégorie</option>
+            {choices.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name}
+                {c.archived_at ? " (archivée)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs font-normal text-ink-subtle mt-1">
+            Activité réalisée par les bénévoles (accueil, logistique…). « Autre » pour une activité non référencée.
+          </span>
+          {!task?.category && (task?.categories.length ?? 0) > 1 && (
+            <span className="block text-xs font-normal text-ink-subtle mt-1">
+              Ancienne classification conservée : {task!.categories.join(", ")}.
+            </span>
+          )}
+        </label>
         <fieldset>
           <legend className="text-sm font-medium text-ink mb-2">Phase</legend>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -240,12 +281,6 @@ export const TaskEditorModal = ({
             Compétences publiées du catalogue Bénévolink. Elles restent indicatives : tout bénévole peut candidater.
           </p>
           <SkillPicker value={skills} onChange={setSkills} fieldClassName={fieldClasses} />
-          {(task?.legacy_skill_categories.length ?? 0) > 0 && (
-            <p className="text-xs text-ink-subtle mt-2">
-              Anciennes catégories conservées en archive : {task!.legacy_skill_categories.join(", ")}. Choisissez les
-              compétences du catalogue correspondantes.
-            </p>
-          )}
         </fieldset>
 
         {!isEdit && (

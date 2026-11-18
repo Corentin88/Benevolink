@@ -15,6 +15,7 @@ import { ScheduleModule } from './schedule/schedule.module';
 import { ApplicationModule } from './application/application.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { KarmaModule } from './karma/karma.module';
+import { BadgeModule } from './badge/badge.module';
 import { NotificationModule } from './notification/notification.module';
 import { SkillModule } from './skill/skill.module';
 import { SkillCategoryModule } from './skill_category/skill_category.module';
@@ -46,6 +47,7 @@ import { FeedbackOrganizationModule } from './feedback_organization/feedback_org
     ApplicationModule,
     AttendanceModule,
     KarmaModule,
+    BadgeModule,
     NotificationModule,
     SkillModule,
     SkillCategoryModule,

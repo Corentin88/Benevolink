@@ -4,6 +4,7 @@
  * Prisma et services annexes simulés. Aucune écriture en base réelle.
  */
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { SEAT_HOLDING } from 'src/task/task-view';
 import { APP_GUARD } from '@nestjs/core';
@@ -175,6 +176,10 @@ describe('Routes événementielles sensibles (HTTP)', () => {
             requestOrganizationSync: jest.fn(),
             processOrganizationSyncSafely: jest.fn(),
           },
+        },
+        {
+          provide: BadgeService,
+          useValue: { processEventSyncSafely: jest.fn() },
         },
         { provide: PrismaService, useValue: prisma },
         {

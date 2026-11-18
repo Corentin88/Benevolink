@@ -13,6 +13,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { readCommitted } from 'src/schedule/transaction';
+import { requestBadgeSync } from 'src/badge/badge-sync';
 import {
   ActiveGrant,
   foldBalance,
@@ -142,6 +143,8 @@ export class KarmaService {
       ON DUPLICATE KEY UPDATE requested_version = requested_version + 1,
         requested_at = VALUES(requested_at), next_attempt_at = VALUES(next_attempt_at),
         attempts = 0, last_error = NULL`;
+    // Lot 6b : badges de l'événement à réévaluer (file distincte, même transaction)
+    await requestBadgeSync(tx, eventId, now);
   }
 
   /**
@@ -622,85 +625,5 @@ export class KarmaService {
         !this.resourceAccess.canManage(organization, user))
     )
       throw new NotFoundException('Association introuvable');
-  }
-
-  // ---------------------------------------------------------------------------------------------
-  // Préparation des badges (lot 6b) — lecture seule, non exposée
-  // ---------------------------------------------------------------------------------------------
-
-  /**
-   * Réalisations effectives d'un bénévole, déduites des récompenses en vigueur du registre
-   * (participations validées non compensées) : événements, associations, domaines, catégories
-   * des compétences des tâches réellement effectuées, remplacements tardifs réalisés.
-   */
-  async achievementFacts(userId: number) {
-    const rows = await this.prisma.karma_entry.findMany({
-      where: {
-        account: { user_id: userId },
-        operation: 'grant',
-        reversed_by: null,
-        origin: {
-          in: [karma_origin.participation, karma_origin.late_replacement],
-        },
-      },
-      select: { origin: true, event_id: true, organization_id: true },
-    });
-    const events = [
-      ...new Set(
-        rows
-          .filter((r) => r.origin === karma_origin.participation)
-          .map((r) => r.event_id)
-          .filter((id): id is number => id !== null),
-      ),
-    ];
-    const [domains, categories] = await Promise.all([
-      this.prisma.event_domain.findMany({
-        where: { event_id: { in: events } },
-        select: { domain_name: true },
-        distinct: ['domain_name'],
-      }),
-      this.prisma.skill_has_category.findMany({
-        where: {
-          skill: {
-            task_skill: {
-              some: {
-                task: {
-                  event_id: { in: events },
-                  slots: {
-                    some: {
-                      karma_events: {
-                        some: {
-                          user_id: userId,
-                          kind: karma_event_kind.participation,
-                          status: karma_event_status.confirmed,
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-        select: { skill_Category_name: true },
-        distinct: ['skill_Category_name'],
-      }),
-    ]);
-    return {
-      events,
-      organizations: [
-        ...new Set(
-          rows
-            .filter((r) => r.origin === karma_origin.participation)
-            .map((r) => r.organization_id)
-            .filter((id): id is number => id !== null),
-        ),
-      ],
-      domains: domains.map((d) => d.domain_name),
-      skillCategories: categories.map((c) => c.skill_Category_name),
-      lateReplacements: rows.filter(
-        (r) => r.origin === karma_origin.late_replacement,
-      ).length,
-    };
   }
 }

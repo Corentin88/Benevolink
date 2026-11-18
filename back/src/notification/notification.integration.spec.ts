@@ -7,6 +7,7 @@
  * puis supprimés de Mailpit.
  */
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import { Test } from '@nestjs/testing';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
@@ -102,6 +103,9 @@ describe('Notifications internes (intégration)', () => {
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: eventIds } } },
+    });
     await prisma.task.deleteMany({ where: { event_id: { in: eventIds } } });
     await prisma.event_domain.deleteMany({
       where: { event_id: { in: eventIds } },
@@ -153,6 +157,7 @@ describe('Notifications internes (intégration)', () => {
         name: 'Bar',
         description: 'Tenue du bar',
         type: task_type.during,
+        category: 'Autre',
         slots: [
           { start: at(10, 10), end: at(10, 14), capacity: 2 },
           { start: at(10, 15), end: at(10, 18), capacity: 1 },
@@ -199,6 +204,7 @@ describe('Notifications internes (intégration)', () => {
         NotificationService,
         ResourceAccessService,
         KarmaService,
+        BadgeService,
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -213,6 +219,12 @@ describe('Notifications internes (intégration)', () => {
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    // Lot 6b : catégorie de mission du catalogue utilisée par les tâches de test
+    await prisma.skill_category.upsert({
+      where: { name: 'Autre' },
+      update: { archived_at: null },
+      create: { name: 'Autre' },
+    });
     tasks = moduleRef.get(TaskService);
     events = moduleRef.get(EventService);
     schedule = moduleRef.get(ScheduleService);
@@ -404,6 +416,7 @@ describe('Notifications internes (intégration)', () => {
         name: 'Accueil',
         description: 'Accueil',
         type: task_type.during,
+        category: 'Autre',
         slots: [
           { start: at(11, 10), end: at(11, 12), capacity: 2 },
           { start: at(11, 13), end: at(11, 15), capacity: 2 },

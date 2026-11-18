@@ -1,6 +1,7 @@
-import { PartialType } from '@nestjs/mapped-types';
-import { CreateSkillCategoryDto } from './create-skill_category.dto';
+import { IsBoolean } from 'class-validator';
 
-export class UpdateSkillCategoryDto extends PartialType(
-  CreateSkillCategoryDto,
-) {}
+/** Seule modification d'une catégorie : archivage (l'identifiant `name` est stable). */
+export class UpdateSkillCategoryDto {
+  @IsBoolean()
+  archived: boolean;
+}

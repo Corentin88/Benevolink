@@ -19,7 +19,9 @@ export type NotificationKind =
     | "organization_transfer_requested"
     | "organization_transfer_answered"
     | "organization_status_changed"
-    | "organization_verification_changed";
+    | "organization_verification_changed"
+    // Lot 6b : badge ou palier obtenu
+    | "badge_awarded";
 
 export interface InAppNotification {
     id: number;

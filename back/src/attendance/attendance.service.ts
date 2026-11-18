@@ -32,6 +32,7 @@ import type { UploadedJustification } from 'src/application/application.service'
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import {
   describeSlot,
   eventTeam,
@@ -154,6 +155,7 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
     private readonly resourceAccess: ResourceAccessService,
     private readonly karma: KarmaService,
+    private readonly badges: BadgeService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -373,12 +375,20 @@ export class AttendanceService {
       });
       // Lot 6a : karma du bénévole aligné dans la même transaction (verrou compte en dernier)
       await this.karma.reconcileVolunteer(tx, head.user_id, head.task.event_id);
+      // Lot 6b : badges du bénévole réévalués dans la même transaction (correction comprise)
+      await this.badges.reconcileVolunteerEvent(
+        tx,
+        head.user_id,
+        head.task.event_id,
+        { now },
+      );
       // Karma associatif : demande persistante, validée avec le pointage (traitée après)
       await this.karma.requestOrganizationSync(tx, head.task.event_id, now);
       return created.id;
     });
     // Récompense associative : réévaluée après validation (correction comprise)
     await this.karma.processOrganizationSyncSafely(head.task.event_id);
+    await this.badges.processEventSyncSafely(head.task.event_id);
     return this.prisma.attendance_record
       .findUniqueOrThrow({ where: { id: recordId }, select: RECORD_SELECT })
       .then(presentRecord);

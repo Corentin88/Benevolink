@@ -9,6 +9,7 @@ import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 import { ScheduleModule } from 'src/schedule/schedule.module';
 import { ApplicationModule } from 'src/application/application.module';
 import { KarmaModule } from 'src/karma/karma.module';
+import { BadgeModule } from 'src/badge/badge.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { KarmaModule } from 'src/karma/karma.module';
     ScheduleModule,
     ApplicationModule,
     KarmaModule,
+    BadgeModule,
   ],
   controllers: [EventController],
   providers: [EventService, EventLifecycleService, GeocodingService],

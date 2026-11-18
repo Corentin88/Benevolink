@@ -10,6 +10,7 @@ import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { ApplicationService } from 'src/application/application.service';
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 
 const SYNC_INTERVAL_MS = 60_000;
 
@@ -31,6 +32,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
     private readonly reconfirmations: ReconfirmationService,
     private readonly applications: ApplicationService,
     private readonly karma: KarmaService,
+    private readonly badges: BadgeService,
   ) {}
 
   onModuleInit() {
@@ -55,6 +57,8 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       await this.syncTimeBasedStatuses();
       // Lot 6a : demandes de réévaluation du karma associatif dues (file persistante)
       await this.karma.processPendingOrganizationSyncs();
+      // Lot 6b : catalogue des badges puis demandes de réévaluation dues (file distincte)
+      await this.badges.processPendingEventSyncs();
     } catch (error) {
       this.logger.error('Synchronisation des statuts impossible', error);
     } finally {
@@ -106,8 +110,10 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       });
       if (done) changed++;
       // Lot 6a : récompense associative évaluée après la clôture validée
-      if (done && target === event_status.end)
+      if (done && target === event_status.end) {
         await this.karma.processOrganizationSyncSafely(event.id);
+        await this.badges.processEventSyncSafely(event.id);
+      }
     }
     return changed;
   }

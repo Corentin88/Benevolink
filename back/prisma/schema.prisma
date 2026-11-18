@@ -252,8 +252,11 @@ model skill {
   @@index([name], map: "SKILL_index_0")
 }
 
+/// Catégorie de mission (lot 6b) : `name` = identifiant stable. Archivée (`archived_at`) : plus
+/// sélectionnable pour une nouvelle mission, conservée pour l'historique et les badges.
 model skill_category {
   name                      String                      @id @unique(map: "name") @db.VarChar(100)
+  archived_at               DateTime?                   @db.DateTime(0)
   skill_has_category        skill_has_category[]
   task_skill_category       task_skill_category[]
   taskpreset_skill_category taskpreset_skill_category[]
@@ -294,7 +297,8 @@ model task {
   feedback_organization feedback_organization[]
   event                 event                   @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_ibfk_1")
   task_assign           task_assign[]
-  /// Archive (lecture seule depuis 3c) : anciennes catégories recherchées ; voir task_skill
+  /// Catégorie de mission (6b) : une catégorie principale par nouvelle mission, choisie par
+  /// l'organisateur ; plusieurs possibles sur d'anciennes tâches (historique conservé)
   task_skill_category   task_skill_category[]
   /// Compétences recherchées : compétences publiées du catalogue (indicatives, BL-CAND-01)
   task_skill            task_skill[]
@@ -718,7 +722,7 @@ model task_preset {
   status                    task_preset_status
   type                      task_preset_type
   number_of_volunteer       Int
-  /// Archive (lecture seule depuis 3d) : anciennes catégories du modèle
+  /// Catégorie de mission suggérée par le modèle (6b)
   taskpreset_skill_category taskpreset_skill_category[]
   /// Compétences suggérées : compétences publiées du catalogue (comme task_skill)
   taskpreset_skill          taskpreset_skill[]
@@ -1154,6 +1158,8 @@ enum notification_kind {
   organization_transfer_answered
   organization_status_changed
   organization_verification_changed
+  /// Lot 6b : nouveau badge ou palier obtenu (information interne, jamais d'e-mail)
+  badge_awarded
 }
 
 /// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
@@ -1172,4 +1178,190 @@ model notification_preference {
   info_in_app            Boolean  @default(true)
   updated_at             DateTime @updatedAt @db.DateTime(0)
   user                   user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 6b — badges
+// -------------------------------------------------------------------------------------------------
+
+/// Bénéficiaire d'un badge ou d'un fait de progression (sans clé étrangère : aucun verrou posé
+/// sur la ligne `user` / `organization` à l'écriture ; nettoyage explicite à l'anonymisation).
+enum badge_beneficiary {
+  volunteer
+  organization
+}
+
+enum badge_family {
+  volunteer_general
+  volunteer_category
+  volunteer_domain
+  organization_general
+  organization_domain
+  organization_mobilization
+}
+
+/// Ensemble FERMÉ des critères interprétés par le backend (`badge-rules.ts`) : aucune expression
+/// configurable. Chaque critère compte des faits `achievement_fact` actifs.
+enum badge_criterion {
+  /// Bénévole : événements avec participation validée
+  events
+  /// Bénévole : remplacements tardifs effectués (un par événement)
+  late_replacements
+  /// Bénévole : catégories de mission distinctes
+  distinct_categories
+  /// Bénévole : domaines distincts
+  distinct_domains
+  /// Bénévole : associations distinctes
+  distinct_organizations
+  /// Bénévole : événements avec participation dans la catégorie `ref_key`
+  category_events
+  /// Bénévole : événements du domaine `ref_key`
+  domain_events
+  /// Association : événements réalisés
+  realized_events
+  /// Association : événements réalisés du domaine `ref_key`
+  domain_realized_events
+  /// Association : bénévoles distincts ayant participé à un événement réalisé
+  distinct_volunteers
+}
+
+enum badge_tier {
+  bronze
+  silver
+  gold
+}
+
+enum badge_definition_status {
+  active
+  archived
+}
+
+/// Catalogue des badges (lot 6b). `code` : identifiant stable, jamais réutilisé. Un badge archivé
+/// n'est plus attribué ni retiré : les attributions existantes restent acquises. Nom et
+/// description figés à la création (un renommage du référentiel ne les modifie pas).
+model badge_definition {
+  id          Int                     @id @default(autoincrement())
+  code        String                  @unique @db.VarChar(160)
+  beneficiary badge_beneficiary
+  family      badge_family
+  criterion   badge_criterion
+  /// Catégorie (`skill_category.name`) ou domaine (`domain.name`) ; '' pour un badge général
+  ref_key     String                  @default("") @db.VarChar(100)
+  threshold   Int
+  tier        badge_tier?
+  name        String                  @db.VarChar(120)
+  description String                  @db.VarChar(255)
+  icon        String                  @db.VarChar(40)
+  status      badge_definition_status @default(active)
+  created_at  DateTime                @default(now()) @db.DateTime(0)
+  updated_at  DateTime                @updatedAt @db.DateTime(0)
+  archived_at DateTime?               @db.DateTime(0)
+  awards      badge_award[]
+
+  @@unique([family, criterion, ref_key, threshold])
+  @@index([beneficiary, status])
+}
+
+/// Badge obtenu (une ligne par badge et bénéficiaire, jamais dupliquée). Retiré (`revoked`)
+/// seulement quand une correction de présence fait repasser le compteur sous le seuil ; une
+/// nouvelle obtention réactive la même ligne. Historique dans `badge_award_log`.
+model badge_award {
+  id               Int               @id @default(autoincrement())
+  definition_id    Int
+  owner_type       badge_beneficiary
+  owner_id         Int
+  active           Boolean           @default(true)
+  first_awarded_at DateTime          @db.DateTime(0)
+  awarded_at       DateTime          @db.DateTime(0)
+  revoked_at       DateTime?         @db.DateTime(0)
+  definition       badge_definition  @relation(fields: [definition_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  log              badge_award_log[]
+
+  @@unique([definition_id, owner_type, owner_id])
+  @@index([owner_type, owner_id, active])
+}
+
+enum badge_award_action {
+  grant
+  revoke
+}
+
+/// Journal en ajout seul des attributions et retraits (`initial` : initialisation silencieuse).
+model badge_award_log {
+  id         Int                @id @default(autoincrement())
+  award_id   Int
+  action     badge_award_action
+  count      Int
+  initial    Boolean            @default(false)
+  created_at DateTime           @default(now()) @db.DateTime(0)
+  award      badge_award        @relation(fields: [award_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([award_id, id])
+}
+
+/// Nature d'un fait de progression (une ligne par bénéficiaire, nature, événement, référence).
+enum achievement_kind {
+  /// Bénévole : participation validée à l'événement
+  participation
+  /// Bénévole : remplacement tardif effectué
+  late_replacement
+  /// Bénévole : catégorie `ref` d'une tâche réellement effectuée
+  category
+  /// Bénévole : domaine `ref` de l'événement
+  domain
+  /// Bénévole : association organisatrice (`ref` = id)
+  organization
+  /// Association : événement réalisé
+  realized_event
+  /// Association : domaine `ref` d'un événement réalisé
+  realized_domain
+  /// Association : bénévole (`ref` = id) ayant participé à un événement réalisé
+  volunteer
+}
+
+/// Faits de progression des badges (lot 6b), déduits côté serveur des faits validés du lot 4
+/// (`karma_event`) et de l'état des événements ; jamais envoyés par le client. Désactivés
+/// (`active` = false), jamais supprimés, quand la réalisation n'est plus établie (correction de
+/// présence, événement non réalisé) ; une catégorie / un domaine retenu reste acquis même si le
+/// référentiel change ensuite (classification figée, cf. `badge_event_snapshot`).
+model achievement_fact {
+  id         Int               @id @default(autoincrement())
+  owner_type badge_beneficiary
+  owner_id   Int
+  kind       achievement_kind
+  event_id   Int
+  ref        String            @default("") @db.VarChar(100)
+  active     Boolean           @default(true)
+  created_at DateTime          @default(now()) @db.DateTime(0)
+  updated_at DateTime          @updatedAt @db.DateTime(0)
+
+  @@unique([owner_type, owner_id, kind, event_id, ref])
+  @@index([owner_type, owner_id, kind, active])
+  @@index([event_id])
+}
+
+/// Classification figée d'un événement terminé ou annulé (lot 6b) : domaines et catégories de
+/// chaque tâche au moment de la clôture. Écrite une seule fois ; la progression des badges
+/// l'utilise ensuite à la place du référentiel vivant (aucun gain par reclassement rétroactif).
+model badge_event_snapshot {
+  event_id        Int      @id
+  domains         Json
+  /// { "<task_id>": ["<catégorie>", ...] }
+  task_categories Json
+  frozen_at       DateTime @db.DateTime(0)
+}
+
+/// File persistante de réévaluation des badges d'un événement (lot 6b, même principe que
+/// `karma_sync`) : association organisatrice puis bénévoles ayant participé.
+model badge_sync {
+  event_id          Int       @id
+  requested_version Int
+  processed_version Int       @default(0)
+  requested_at      DateTime  @db.DateTime(0)
+  processed_at      DateTime? @db.DateTime(0)
+  next_attempt_at   DateTime? @db.DateTime(0)
+  attempts          Int       @default(0)
+  last_error        String?   @db.VarChar(100)
+
+  @@index([next_attempt_at])
 }

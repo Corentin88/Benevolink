@@ -31,6 +31,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import {
   ACTIVE_APPLICATION_STATES,
   ENGAGED_ASSIGNMENT_STATUSES,
@@ -157,6 +158,7 @@ export class EventService {
     private geocodingService: GeocodingService,
     private resourceAccess: ResourceAccessService,
     private karma: KarmaService,
+    private badges: BadgeService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -425,7 +427,7 @@ export class EventService {
       await this.resourceAccess.assertEmailVerified(user);
 
     const now = new Date();
-    const issues = collectPublishIssues(event, now);
+    const issues = collectPublishIssues(event, now, { requireCategory: true });
     if (issues.length > 0) throw this.notPublishable(issues);
 
     await this.transition(id, [event_status.draft], event_status.published, {
@@ -600,6 +602,8 @@ export class EventService {
     });
     // Lot 6a : récompense associative évaluée après la clôture validée
     await this.karma.processOrganizationSyncSafely(id);
+    // Lot 6b : badges de l'association et des participants
+    await this.badges.processEventSyncSafely(id);
     return this.findOne(id, user);
   }
 
@@ -1037,6 +1041,7 @@ export class EventService {
           slots: {
             select: { start: true, end: true, capacity: true, status: true },
           },
+          _count: { select: { task_skill_category: true } },
         },
       },
     } as const;

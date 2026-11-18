@@ -74,6 +74,8 @@ const MAIL_ACTIONS: Record<
     label: 'Voir l’association',
     needsAction: false,
   },
+  // Lot 6b : jamais d'e-mail (IN_APP_ONLY_KINDS), entrée requise par le typage exhaustif
+  badge_awarded: { label: 'Voir mes badges', needsAction: false },
 };
 
 export const OUTBOX = {

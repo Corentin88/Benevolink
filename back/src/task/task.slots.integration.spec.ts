@@ -3,6 +3,7 @@
  * préservation des données. Base benevolink_test, vrais services et Prisma.
  */
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -125,6 +126,8 @@ describe('Tâches et créneaux (intégration)', () => {
     name: 'Bar',
     description: 'Tenue du bar',
     type: task_type.during,
+    // Lot 6b : catégorie de mission (obligatoire hors brouillon et à la publication)
+    category: 'Autre',
     skills: ['Service en salle'],
     slots: [
       { start: at(10, 10), end: at(10, 14), capacity: 3 },
@@ -153,6 +156,7 @@ describe('Tâches et créneaux (intégration)', () => {
         EventService,
         ResourceAccessService,
         KarmaService,
+        BadgeService,
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -167,6 +171,12 @@ describe('Tâches et créneaux (intégration)', () => {
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    // Lot 6b : catégorie de mission du catalogue utilisée par les tâches de test
+    await prisma.skill_category.upsert({
+      where: { name: 'Autre' },
+      update: { archived_at: null },
+      create: { name: 'Autre' },
+    });
     tasks = moduleRef.get(TaskService);
     events = moduleRef.get(EventService);
     await purge();

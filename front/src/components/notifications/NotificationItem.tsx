@@ -8,6 +8,7 @@ import {
   LogOut,
   MessageSquareWarning,
   AlarmClock,
+  Award,
   Building2,
   KeyRound,
   ShieldAlert,
@@ -40,6 +41,7 @@ const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   organization_transfer_answered: { icon: KeyRound, tone: "bg-sky-50 text-sky-700" },
   organization_status_changed: { icon: ShieldAlert, tone: "bg-amber-50 text-amber-700" },
   organization_verification_changed: { icon: BadgeCheck, tone: "bg-brand-50 text-brand-700" },
+  badge_awarded: { icon: Award, tone: "bg-amber-50 text-amber-700" },
 };
 
 /**

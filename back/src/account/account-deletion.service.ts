@@ -318,6 +318,14 @@ export class AccountDeletionService {
       // Karma personnel (lot 6a) : jamais public, sans valeur après anonymisation ; registre du
       // compte supprimé en cascade. Le karma des associations n'est pas concerné.
       await tx.karma_account.deleteMany({ where: { user_id: userId } });
+      // Badges personnels (lot 6b) : faits et attributions supprimés (journal en cascade) ; les
+      // badges des associations, y compris « bénévoles distincts », ne sont pas concernés.
+      await tx.badge_award.deleteMany({
+        where: { owner_type: 'volunteer', owner_id: userId },
+      });
+      await tx.achievement_fact.deleteMany({
+        where: { owner_type: 'volunteer', owner_id: userId },
+      });
       await tx.user.update({
         where: { id: userId },
         data: {

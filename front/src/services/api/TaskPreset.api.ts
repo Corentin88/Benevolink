@@ -8,8 +8,9 @@ export interface ITaskPreset {
     number_of_volunteer: number
     /** Compétences suggérées : compétences publiées du catalogue */
     skills: string[]
-    /** Anciennes catégories (archive, non reprises) */
-    legacy_skill_categories: string[]
+    /** Catégorie de mission suggérée (lot 6b) */
+    category: string | null
+    categories: string[]
 }
 
 export class TaskPreset {

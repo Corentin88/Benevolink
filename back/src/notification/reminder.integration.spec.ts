@@ -80,6 +80,9 @@ describe('Rappels, préférences et conservation (intégration)', () => {
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: eventIds } } },
+    });
     await prisma.task.deleteMany({ where: { event_id: { in: eventIds } } });
     await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
     await prisma.organization.deleteMany({

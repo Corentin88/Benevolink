@@ -25,6 +25,7 @@ import { ApplicationService } from 'src/application/application.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { replayLedger } from './karma-rules';
 import { KarmaService } from './karma.service';
+import { BadgeService } from 'src/badge/badge.service';
 
 jest.setTimeout(60_000);
 
@@ -84,6 +85,9 @@ describe('Moteur de karma (intégration)', () => {
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: evts } } },
+    });
     await prisma.task.deleteMany({ where: { event_id: { in: evts } } });
     await prisma.event_status_history.deleteMany({
       where: { event_id: { in: evts } },
@@ -235,6 +239,7 @@ describe('Moteur de karma (intégration)', () => {
         AttendanceService,
         ApplicationService,
         KarmaService,
+        BadgeService,
         ResourceAccessService,
         PrismaService,
       ],
@@ -850,10 +855,6 @@ describe('Moteur de karma (intégration)', () => {
     const p2 = await karma.myHistory(users.v1, { cursor: p1.nextCursor! });
     expect(p2.items).toHaveLength(1);
     expect(p2.nextCursor).toBeNull();
-    const facts = await karma.achievementFacts(users.v1.userId);
-    expect(facts.events).toHaveLength(3);
-    expect(facts.organizations).toEqual([orgId]);
-    expect(facts.lateReplacements).toBe(0);
     // Personne d'autre ne voit ce karma : l'API ne lit que le compte de l'appelant
     expect((await karma.mine(users.v2)).balance).toBe(100);
 

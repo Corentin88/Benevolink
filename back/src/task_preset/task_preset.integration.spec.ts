@@ -70,13 +70,40 @@ describe('Modèles de tâches (intégration)', () => {
   it('création : seules les compétences publiées du catalogue sont acceptées', async () => {
     const created = await presets.create(dto([OK_SKILL]));
     expect(created.skills).toEqual([OK_SKILL]);
-    expect(created.legacy_skill_categories).toEqual([]);
+    expect(created).toMatchObject({ category: null, categories: [] });
     await expect(presets.create(dto([PENDING_SKILL]))).rejects.toThrow(
       BadRequestException,
     );
     await expect(presets.create(dto(['Inexistante']))).rejects.toThrow(
       BadRequestException,
     );
+  });
+
+  it('catégorie de mission suggérée (6b) : catégorie du catalogue non archivée', async () => {
+    const withCategory = await presets.create({ ...dto(), category: 'Autre' });
+    expect(withCategory).toMatchObject({
+      category: 'Autre',
+      categories: ['Autre'],
+    });
+    await expect(
+      presets.create({ ...dto(), category: 'Inexistante 6b' }),
+    ).rejects.toThrow(BadRequestException);
+    await prisma.skill_category.update({
+      where: { name: 'Autre' },
+      data: { archived_at: new Date() },
+    });
+    try {
+      await expect(
+        presets.create({ ...dto(), category: 'Autre' }),
+      ).rejects.toThrow(BadRequestException);
+      // Lecture d'un modèle existant toujours possible
+      expect((await presets.findOne(withCategory.id)).category).toBe('Autre');
+    } finally {
+      await prisma.skill_category.update({
+        where: { name: 'Autre' },
+        data: { archived_at: null },
+      });
+    }
   });
 
   it('ancien modèle : catégories exposées en archive, suppression explicite sans erreur', async () => {
@@ -93,7 +120,7 @@ describe('Modèles de tâches (intégration)', () => {
     });
     const read = await presets.findOne(legacy.id);
     expect(read.skills).toEqual([]);
-    expect(read.legacy_skill_categories).toEqual(['Autre']);
+    expect(read).toMatchObject({ category: 'Autre', categories: ['Autre'] });
     await expect(presets.remove(legacy.id)).resolves.toEqual({
       id: legacy.id,
       deleted: true,
