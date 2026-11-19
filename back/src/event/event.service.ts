@@ -42,6 +42,7 @@ import {
 } from 'src/task/task-view';
 import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
 import { notify } from 'src/notification/notify';
+import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -204,6 +205,9 @@ export class EventService {
         end: EndDate,
         status: event_status.draft,
         timezone: timezone ?? undefined,
+        // Lot 7a : créateur = organisateur principal, salon unique créé avec l'événement
+        principal_organizer_id: user.userId,
+        chat_room: { create: {} },
         organization: organization_id
           ? { connect: { id: organization_id } }
           : undefined,
@@ -593,7 +597,13 @@ export class EventService {
       select: { status: true, end: true },
     });
     const now = new Date();
-    const issue = closeIssue(event.status, event.end, now);
+    // Lot 7a : fin effective (dernière mission non annulée comprise)
+    const last = (await lastSlotEnds(this.prismaService, [id])).get(id);
+    const issue = closeIssue(
+      event.status,
+      effectiveEventEnd(event.end, last ?? null),
+      now,
+    );
     if (issue) throw conflict(issue, 'EVENT_NOT_CLOSABLE');
 
     await this.transition(id, ACTIVE_PUBLISHED_STATUSES, event_status.end, {

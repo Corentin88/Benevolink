@@ -594,7 +594,7 @@ export class ScheduleService {
 
   /** Reconfirmations d'un événement (équipe de l'association) : en attente d'abord. */
   async eventReconfirmations(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(eventId, user, 'tasks');
     const rows = await this.prisma.assignment_reconfirmation.findMany({
       where: { slot: { task: { event_id: eventId } } },
       orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
@@ -650,7 +650,7 @@ export class ScheduleService {
 
   /** Historique consultable par l'équipe : statuts et changements de dates / horaires. */
   async eventHistory(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(eventId, user, 'tasks');
     const [statuses, changes] = await Promise.all([
       this.prisma.event_status_history.findMany({
         where: { event_id: eventId },
@@ -1048,7 +1048,7 @@ export class ScheduleService {
     });
     if (!slot) throw new NotFoundException('Créneau introuvable');
     const { event, ...task } = slot.task;
-    await this.resourceAccess.assertCanManageEvent(event.id, user);
+    await this.resourceAccess.assertCanManageEvent(event.id, user, 'tasks');
     if (event.status === event_status.draft)
       throw conflict(
         'Un brouillon se modifie directement : aucun bénévole n’est encore engagé.',

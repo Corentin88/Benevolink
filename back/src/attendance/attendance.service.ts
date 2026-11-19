@@ -166,7 +166,7 @@ export class AttendanceService {
 
   /** Vue de suivi d'un événement : créneaux, bénévoles affectés, pointages, demandes. */
   async eventAttendance(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(eventId, user, 'attendance');
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, name: true, status: true, timezone: true },
@@ -258,7 +258,11 @@ export class AttendanceService {
    */
   async record(assignmentId: number, dto: RecordAttendanceDto, user: AuthUser) {
     const head = await this.assignmentHead(assignmentId);
-    await this.resourceAccess.assertCanManageEvent(head.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      head.task.event_id,
+      user,
+      'attendance',
+    );
     if (head.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas pointer votre propre participation.',
@@ -420,7 +424,11 @@ export class AttendanceService {
     });
     if (!claim) throw new NotFoundException('Demande introuvable');
     const a = claim.record.assignment;
-    await this.resourceAccess.assertCanManageEvent(a.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      a.task.event_id,
+      user,
+      'attendance',
+    );
     if (claim.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas traiter votre propre demande.',
@@ -652,6 +660,7 @@ export class AttendanceService {
       await this.resourceAccess.assertCanManageEvent(
         claim.record.assignment.task.event_id,
         user,
+        'attendance',
       );
     if (!claim.attachment)
       throw new NotFoundException('Justificatif introuvable');

@@ -7,6 +7,7 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import { event_status } from 'prisma/generated/prisma/enums';
 import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
+import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { ApplicationService } from 'src/application/application.service';
 import { KarmaService } from 'src/karma/karma.service';
@@ -17,7 +18,8 @@ const SYNC_INTERVAL_MS = 60_000;
 
 /**
  * Transitions automatiques (BL-EVT-05, BL-EVT-06) : un événement publié passe `in_progress`
- * à son début et `end` à son heure de fin. Chaque transition est historisée (user_id nul).
+ * à son début et `end` à sa fin EFFECTIVE (lot 7a : fin publique ou fin de la dernière mission
+ * non annulée, after comprises ; `closed_at` = fin effective). Chaque transition est historisée (user_id nul).
  * Les reconfirmations sans réponse au début de leur créneau expirent (jalon 3c) : avant la
  * clôture, pour qu'aucune demande ne reste en attente sur un événement terminé.
  * Exécution au démarrage puis chaque minute, désactivée sous Jest.
@@ -87,18 +89,37 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       },
       select: { id: true, status: true, start: true, end: true },
     });
+    const slotEnds = await lastSlotEnds(
+      this.prismaService,
+      due.map((e) => e.id),
+    );
 
     let changed = 0;
     for (const event of due) {
-      const target = timeBasedStatus(event.status, event.start, event.end, now);
+      const effectiveEnd = effectiveEventEnd(
+        event.end,
+        slotEnds.get(event.id) ?? null,
+      );
+      const target = timeBasedStatus(
+        event.status,
+        event.start,
+        effectiveEnd,
+        now,
+      );
       if (target === event.status) continue;
       const done = await this.prismaService.$transaction(async (tx) => {
+        // Créneau ajouté ou reporté entre-temps : fin effective relue avant la clôture
+        if (target === event_status.end) {
+          const last = (await lastSlotEnds(tx, [event.id])).get(event.id);
+          const current = effectiveEventEnd(event.end, last ?? null);
+          if (current && current.getTime() > now.getTime()) return false;
+        }
         // Garde sur le statut lu : une annulation concurrente n'est jamais écrasée
         const { count } = await tx.event.updateMany({
           where: { id: event.id, status: event.status },
           data: {
             status: target,
-            ...(target === event_status.end ? { closed_at: event.end } : {}),
+            ...(target === event_status.end ? { closed_at: effectiveEnd } : {}),
           },
         });
         if (count === 0) return false;
@@ -109,7 +130,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
             to_status: target,
             reason:
               target === event_status.end
-                ? 'Clôture automatique à l’heure de fin'
+                ? 'Clôture automatique à la fin de l’événement et de ses missions'
                 : 'Début de l’événement',
           },
         });

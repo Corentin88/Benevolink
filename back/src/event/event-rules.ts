@@ -169,7 +169,10 @@ export function collectPublishIssues(
   return issues;
 }
 
-/** Clôture manuelle (BL-EVT-05) : uniquement après l'heure de fin prévue, jamais deux fois. */
+/**
+ * Clôture manuelle (BL-EVT-05) : uniquement après la fin effective (lot 7a : fin prévue et
+ * dernière mission non annulée), jamais deux fois. `end` = fin effective.
+ */
 export function closeIssue(
   status: event_status,
   end: Date | null,
@@ -179,7 +182,7 @@ export function closeIssue(
   if (!ACTIVE_PUBLISHED_STATUSES.includes(status))
     return 'Seul un événement publié peut être clôturé.';
   if (!end || end.getTime() > now.getTime())
-    return 'La clôture n’est possible qu’après l’heure de fin prévue.';
+    return 'La clôture n’est possible qu’après la fin de l’événement et de sa dernière mission.';
   return null;
 }
 

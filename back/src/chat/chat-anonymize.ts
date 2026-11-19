@@ -1,0 +1,45 @@
+import type { Prisma } from 'prisma/generated/prisma/client';
+
+/**
+ * Anonymisation d'un compte (lot 7a) : désignations de co-organisateur closes (retrait
+ * automatique, historique conservé) ; principal désigné effacé (le propriétaire en tient lieu) ;
+ * transferts en attente annulés, compte retiré de l'historique des transferts.
+ */
+export async function anonymizeChatRoles(
+  tx: Prisma.TransactionClient,
+  userId: number,
+) {
+  await tx.event_co_organizer.updateMany({
+    where: { active_user_id: userId },
+    data: {
+      active_user_id: null,
+      removed_at: new Date(),
+      removed_by_id: null,
+      removal_reason: 'Compte supprimé',
+    },
+  });
+  await tx.event.updateMany({
+    where: { principal_organizer_id: userId },
+    data: { principal_organizer_id: null, principal_delegated: false },
+  });
+  // Transferts : demandes en attente closes, compte retiré de l'historique
+  await tx.event_principal_transfer.updateMany({
+    where: {
+      status: 'pending',
+      OR: [{ from_user_id: userId }, { to_user_id: userId }],
+    },
+    data: {
+      status: 'cancelled',
+      open_event_id: null,
+      responded_at: new Date(),
+    },
+  });
+  await tx.event_principal_transfer.updateMany({
+    where: { from_user_id: userId },
+    data: { from_user_id: null },
+  });
+  await tx.event_principal_transfer.updateMany({
+    where: { to_user_id: userId },
+    data: { to_user_id: null },
+  });
+}

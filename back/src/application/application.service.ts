@@ -479,6 +479,7 @@ export class ApplicationService {
       await this.resourceAccess.assertCanManageEvent(
         w.slot.task.event_id,
         user,
+        'applications',
       );
     if (!w.attachment) throw new NotFoundException('Justificatif introuvable');
     if (w.attachment.purged_at || !w.attachment.data)
@@ -505,7 +506,11 @@ export class ApplicationService {
       },
     });
     if (!w) throw new NotFoundException('Désistement introuvable');
-    await this.resourceAccess.assertCanManageEvent(w.slot.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      w.slot.task.event_id,
+      user,
+      'applications',
+    );
     if (w.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas examiner votre propre désistement.',
@@ -568,7 +573,11 @@ export class ApplicationService {
   /** Liste d'attente ordonnée d'un créneau (équipe de l'événement). */
   async waitlist(slotId: number, user: AuthUser) {
     const slot = await this.loadSlot(slotId);
-    await this.resourceAccess.assertCanManageEvent(slot.task.event.id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      slot.task.event.id,
+      user,
+      'applications',
+    );
     const [seats, rows] = await Promise.all([
       this.seats(this.prisma, slotId, slot.capacity),
       this.prisma.user_apply_task.findMany({
@@ -618,7 +627,11 @@ export class ApplicationService {
    */
   async offerSeat(slotId: number, dto: OfferSeatDto, user: AuthUser) {
     const slot = await this.loadSlot(slotId);
-    await this.resourceAccess.assertCanManageEvent(slot.task.event.id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      slot.task.event.id,
+      user,
+      'applications',
+    );
     this.assertSlotActive(slot);
     const now = new Date();
     const offerId = await readCommitted(this.prisma, async (tx) => {
@@ -663,6 +676,12 @@ export class ApplicationService {
             ? 'Cette candidature n’est pas en liste d’attente sur ce créneau.'
             : 'Aucun bénévole en attente à qui proposer la place.',
           'NO_WAITLIST_CANDIDATE',
+        );
+      // Lot 7a : un co-organisateur en liste d'attente ne se propose jamais une place
+      if (target.user_id === user.userId)
+        throw conflict(
+          'Vous ne pouvez pas vous proposer une place : un autre membre de l’équipe doit le faire.',
+          'SELF_DECISION',
         );
       if (target.offers.length > 0)
         throw conflict(
@@ -837,6 +856,7 @@ export class ApplicationService {
     await this.resourceAccess.assertCanManageEvent(
       head.slot.task.event_id,
       user,
+      'applications',
     );
     const now = new Date();
     await readCommitted(this.prisma, async (tx) => {
@@ -888,6 +908,7 @@ export class ApplicationService {
     await this.resourceAccess.assertCanManageEvent(
       head.slot.task.event_id,
       user,
+      'applications',
     );
     if (head.user_id === user.userId)
       throw conflict(
@@ -1039,7 +1060,11 @@ export class ApplicationService {
    * la décision est toujours recontrôlée sous verrou).
    */
   async eventApplications(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, name: true, status: true, timezone: true },
@@ -1349,7 +1374,11 @@ export class ApplicationService {
 
   /** Désistements des créneaux d'un événement (équipe) : motifs, justificatif (métadonnées), décision. */
   async eventWithdrawals(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const rows = await this.prisma.assignment_withdrawal.findMany({
       where: { slot: { task: { event_id: eventId } } },
       orderBy: [{ withdrawn_at: 'desc' }, { id: 'desc' }],

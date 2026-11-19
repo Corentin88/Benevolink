@@ -47,35 +47,47 @@ model domain_organization {
 }
 
 model event {
-  id                  Int                    @id @default(autoincrement())
-  name                String?                @db.VarChar(100)
-  description         String?                @db.MediumText
+  id                     Int                        @id @default(autoincrement())
+  name                   String?                    @db.VarChar(100)
+  description            String?                    @db.MediumText
   /// Instants stockés en UTC ; affichage dans le fuseau IANA `timezone` (BL-EVT-07)
-  start               DateTime?              @db.DateTime(0)
-  end                 DateTime?              @db.DateTime(0)
-  address_id          Int
+  start                  DateTime?                  @db.DateTime(0)
+  end                    DateTime?                  @db.DateTime(0)
+  address_id             Int
   /// Cycle de vie (BL-EVT-06) : draft → published → in_progress → end ; cancelled terminal
-  status              event_status           @default(draft)
-  timezone            String                 @default("Europe/Paris") @db.VarChar(64)
-  published_at        DateTime?              @db.DateTime(0)
-  cancelled_at        DateTime?              @db.DateTime(0)
-  cancellation_reason String?                @db.Text
-  closed_at           DateTime?              @db.DateTime(0)
-  created_at          DateTime               @default(now()) @db.DateTime(0)
-  updated_at          DateTime               @updatedAt @db.DateTime(0)
-  organization_id     Int?
-  organization        organization?          @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
-  address             address                @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
-  event_domain        event_domain[]
-  media_association   media_association[]
-  task                task[]
-  status_history      event_status_history[]
-  karma_entries       karma_entry[]
-  schedule_changes    schedule_change[]
-  notifications       notification[]
-  review_windows      review_window[]
+  status                 event_status               @default(draft)
+  timezone               String                     @default("Europe/Paris") @db.VarChar(64)
+  published_at           DateTime?                  @db.DateTime(0)
+  cancelled_at           DateTime?                  @db.DateTime(0)
+  cancellation_reason    String?                    @db.Text
+  closed_at              DateTime?                  @db.DateTime(0)
+  created_at             DateTime                   @default(now()) @db.DateTime(0)
+  updated_at             DateTime                   @updatedAt @db.DateTime(0)
+  organization_id        Int?
+  /// Organisateur principal désigné (lot 7a) : créateur de l'événement. Sans clé étrangère vers
+  /// `user` (aucun verrou parent). Effectif seulement s'il est encore membre de l'association,
+  /// sinon le propriétaire de l'association en tient lieu (`resolveEventRoles`).
+  principal_organizer_id Int?
+  /// Principal devenu tel par transfert sans être membre de l'association (co-organisateur) :
+  /// reste principal sans condition d'appartenance ; sinon repli sur le propriétaire s'il quitte
+  /// l'association.
+  principal_delegated    Boolean                    @default(false)
+  organization           organization?              @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  address                address                    @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
+  event_domain           event_domain[]
+  media_association      media_association[]
+  task                   task[]
+  status_history         event_status_history[]
+  karma_entries          karma_entry[]
+  schedule_changes       schedule_change[]
+  notifications          notification[]
+  review_windows         review_window[]
+  chat_room              chat_room?
+  co_organizers          event_co_organizer[]
+  principal_transfers    event_principal_transfer[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
+  @@index([principal_organizer_id])
   @@index([address_id], map: "address_id")
   @@index([organization_id], map: "organization_id")
 }
@@ -1605,4 +1617,64 @@ model admin_action_log {
 
   @@index([entity, entity_key])
   @@index([created_at])
+}
+
+/// Salon de discussion unique d'un événement (lot 7a). État, échéances de lecture seule et
+/// d'expiration CALCULÉS à partir de l'événement et de ses créneaux (`chat-rules.ts`) : aucune
+/// date stockée à désynchroniser lors d'un report, d'une clôture ou d'une réouverture.
+model chat_room {
+  id         Int      @id @default(autoincrement())
+  event_id   Int      @unique
+  created_at DateTime @default(now()) @db.DateTime(0)
+  event      event    @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+/// Co-organisateur désigné d'un événement (lot 7a). Une ligne par désignation, jamais supprimée :
+/// le retrait renseigne `removed_*` (historique des actions). `active_user_id` = user_id tant que
+/// la désignation est en vigueur, sinon NULL : unicité SQL d'une désignation active par compte.
+/// Comptes sans clé étrangère (aucun verrou parent, nettoyage explicite à l'anonymisation).
+model event_co_organizer {
+  id               Int       @id @default(autoincrement())
+  event_id         Int
+  user_id          Int
+  active_user_id   Int?
+  designated_by_id Int?
+  created_at       DateTime  @default(now()) @db.DateTime(0)
+  removed_at       DateTime? @db.DateTime(0)
+  /// NULL avec removed_at : retrait automatique (compte supprimé)
+  removed_by_id    Int?
+  removal_reason   String?   @db.VarChar(255)
+  event            event     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, active_user_id])
+  @@index([user_id, removed_at])
+  @@index([event_id, created_at])
+}
+
+enum principal_transfer_status {
+  pending
+  accepted
+  declined
+  cancelled
+  /// Devenu sans objet : l'expéditeur n'est plus principal ou le destinataire plus éligible
+  superseded
+}
+
+/// Transfert de la responsabilité d'organisateur principal (lot 7a) : proposé par le principal,
+/// accepté explicitement par le destinataire. Ligne jamais supprimée (historique) ;
+/// `open_event_id` = event_id tant que la demande est en attente : une seule par événement.
+/// Comptes sans clé étrangère (NULL après anonymisation).
+model event_principal_transfer {
+  id            Int                       @id @default(autoincrement())
+  event_id      Int
+  from_user_id  Int?
+  to_user_id    Int?
+  status        principal_transfer_status @default(pending)
+  open_event_id Int?                      @unique
+  created_at    DateTime                  @default(now()) @db.DateTime(0)
+  responded_at  DateTime?                 @db.DateTime(0)
+  event         event                     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, created_at])
+  @@index([to_user_id, status])
 }

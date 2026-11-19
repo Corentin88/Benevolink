@@ -890,7 +890,11 @@ export class BadgeService {
     volunteerId: number,
     user: AuthUser,
   ) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const [application, assignment, account] = await Promise.all([
       this.prisma.user_apply_task.findFirst({
         where: { user_id: volunteerId, task: { event_id: eventId } },

@@ -28,6 +28,7 @@ import { LogsModule } from './logsMs/logs.module';
 import { LoggingInterceptor } from './utils/interceptors/logging.interceptor';
 import { NatsModule } from './nats/nats.module';
 import { ReviewModule } from './review/review.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { ReviewModule } from './review/review.module';
     LogsModule,
     NatsModule,
     ReviewModule,
+    ChatModule,
     ThrottlerModule.forRoot({
       throttlers: [
         {
