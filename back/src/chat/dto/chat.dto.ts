@@ -33,6 +33,50 @@ export class SendMessageDto {
   @IsOptional()
   @IsObject()
   mentions?: Record<string, unknown>;
+
+  /** Lot 7g : pièces jointes déjà téléversées (nombre borné par le rôle côté service) */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  attachmentIds?: number[];
+}
+
+export class AttachmentListQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
+  @IsOptional()
+  @IsIn(['image', 'pdf', 'document', 'spreadsheet', 'presentation', 'text'])
+  kind?: 'image' | 'pdf' | 'document' | 'spreadsheet' | 'presentation' | 'text';
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  mine?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  cursor?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  limit?: number;
+}
+
+export class DownloadQueryDto {
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  inline?: boolean;
 }
 
 export class AnnouncementDto extends SendMessageDto {

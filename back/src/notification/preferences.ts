@@ -59,6 +59,8 @@ export const IN_APP_ONLY_KINDS: ReadonlySet<notification_kind> = new Set([
   'review_moderation',
   // Lot 7f : messages ordinaires regroupés par salon (e-mail = récapitulatif dédié)
   'chat_messages',
+  // Lot 7g : fichier refusé par l'antivirus (information interne du déposant)
+  'attachment_rejected',
 ] as notification_kind[]);
 
 /**

@@ -40,6 +40,9 @@ import { TEAM_ROLES } from './chat-rules';
 import { ChatRealtimeService } from './chat-realtime.service';
 import { ChatService, PublicIdentity } from './chat.service';
 import { unreadByRoom } from './chat-unread';
+import { attachmentsByMessage } from './chat-attachment-view';
+import { chatQuotas } from './chat-attachment-rules';
+import { FileStorageService } from 'src/antivirus/file-storage.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -95,6 +98,8 @@ export interface SendInput {
   mentions?: unknown;
   title?: string;
   requiresAck?: boolean;
+  /** Lot 7g : fichiers déjà téléversés (quarantaine ou disponibles) par l'auteur, dans ce salon */
+  attachmentIds?: number[];
 }
 
 const notFound = () =>
@@ -147,6 +152,7 @@ export class ChatMessageService {
     private readonly access: ChatAccessService,
     private readonly chat: ChatService,
     private readonly realtime: ChatRealtimeService,
+    private readonly storage: FileStorageService,
   ) {}
 
   // ── Lecture ──
@@ -385,8 +391,15 @@ export class ChatMessageService {
     let body: string;
     let title: string | null = null;
     let targets: MentionTargets;
+    const attachmentIds = [...new Set(input.attachmentIds ?? [])].filter(
+      (id) => Number.isInteger(id) && id > 0,
+    );
     try {
-      body = normalizeText(input.body, CHAT_LIMITS.bodyMax);
+      // Lot 7g : message réduit à des pièces jointes = texte facultatif
+      body =
+        attachmentIds.length && !(input.body ?? '').trim()
+          ? ''
+          : normalizeText(input.body, CHAT_LIMITS.bodyMax);
       if (kind === 'announcement')
         title = normalizeText(input.title, CHAT_LIMITS.titleMax);
       targets = sanitizeMentions(input.mentions);
@@ -449,6 +462,15 @@ export class ChatMessageService {
           },
           select: { id: true, created_at: true },
         });
+        if (attachmentIds.length)
+          await this.linkAttachments(
+            tx,
+            c,
+            roomId,
+            user.userId,
+            message.id,
+            attachmentIds,
+          );
         await tx.chat_room.update({
           where: { id: roomId },
           data: {
@@ -611,10 +633,81 @@ export class ChatMessageService {
       });
       await tx.chat_pin.deleteMany({ where: { message_id: messageId } });
       await tx.chat_reaction.deleteMany({ where: { message_id: messageId } });
-      return { eventId: c.eventId, roomId: message.room_id };
+      // Lot 7g : pièces jointes supprimées avec le message (base puis disque)
+      const files = await tx.chat_attachment.findMany({
+        where: {
+          message_id: messageId,
+          status: { in: ['reserved', 'quarantined', 'available'] },
+        },
+        select: { id: true, storage_key: true },
+      });
+      if (files.length)
+        await tx.chat_attachment.updateMany({
+          where: { id: { in: files.map((f) => f.id) } },
+          data: { status: 'deleted', deleted_at: new Date() },
+        });
+      return { eventId: c.eventId, roomId: message.room_id, files };
     }, RC);
+    for (const f of result.files)
+      await this.storage.removeEverywhere(f.storage_key).catch(() => undefined);
     await this.broadcastUpdate(result.eventId, result.roomId, messageId);
     return this.single(messageId, user);
+  }
+
+  /**
+   * Lot 7g : pièces jointes d'un nouveau message — déposées par l'auteur dans CE salon, pas encore
+   * jointes, en quarantaine ou disponibles ; nombre borné par le rôle (5 équipe, 2 bénévoles).
+   */
+  private async linkAttachments(
+    tx: Tx,
+    c: ChatRoomContext,
+    roomId: number,
+    userId: number,
+    messageId: number,
+    ids: number[],
+  ) {
+    const q = chatQuotas();
+    const max =
+      c.access.role && c.access.role !== 'volunteer'
+        ? q.team.filesPerMessage
+        : q.volunteer.filesPerMessage;
+    if (ids.length > max)
+      throw new BadRequestException({
+        statusCode: 400,
+        message: `${max} fichiers au plus par message.`,
+        code: 'CHAT_TOO_MANY_ATTACHMENTS',
+      });
+    const { count } = await tx.chat_attachment.updateMany({
+      where: {
+        id: { in: ids },
+        room_id: roomId,
+        uploader_id: userId,
+        message_id: null,
+        status: { in: ['quarantined', 'available'] },
+      },
+      data: { message_id: messageId },
+    });
+    if (count !== ids.length)
+      throw new BadRequestException({
+        statusCode: 400,
+        message:
+          'Un fichier joint n’est plus disponible : retirez-le puis réessayez.',
+        code: 'CHAT_ATTACHMENT_INVALID',
+      });
+    await tx.chat_message.update({
+      where: { id: messageId },
+      data: { attachment_count: count },
+    });
+  }
+
+  /** Diffusion d'un message modifié (pièce jointe analysée, supprimée) : droits revérifiés. */
+  async broadcastMessage(messageId: number) {
+    const row = await this.prisma.chat_message.findUnique({
+      where: { id: messageId },
+      select: { room_id: true, room: { select: { event_id: true } } },
+    });
+    if (row)
+      await this.broadcastUpdate(row.room.event_id, row.room_id, messageId);
   }
 
   /** Réaction (sans notification) : ajout ou retrait idempotent. */
@@ -1181,7 +1274,7 @@ export class ChatMessageService {
         m.tasks.forEach((id) => taskIds.add(id));
       }
     }
-    const [identities, tasks, mine] = await Promise.all([
+    const [identities, tasks, mine, files] = await Promise.all([
       this.chat.identities([...userIds]),
       taskIds.size
         ? this.prisma.task.findMany({
@@ -1202,6 +1295,12 @@ export class ChatMessageService {
             select: { message_id: true },
           })
         : ([] as { message_id: number }[]),
+      attachmentsByMessage(
+        this.prisma,
+        rows
+          .filter((r) => !isGone(this.state(r)) && r.attachment_count > 0)
+          .map((r) => r.id),
+      ),
     ]);
     const who = new Map<number, PublicIdentity>(
       identities.map((i) => [i.userId, i]),
@@ -1274,6 +1373,7 @@ export class ChatMessageService {
         // Suivi agrégé des confirmations : équipe habilitée seulement
         ackCount: team && r.requires_ack ? r._count.acks : undefined,
         attachmentCount: gone ? 0 : r.attachment_count,
+        attachments: gone ? [] : (files.get(r.id) ?? []),
         mine: viewerId !== null ? r.author_id === viewerId : undefined,
       };
     });

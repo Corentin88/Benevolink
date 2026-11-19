@@ -36,3 +36,18 @@ export function getApiErrorCode(error: unknown): string | undefined {
 export function isEmailNotVerifiedError(error: unknown): boolean {
   return getApiErrorStatus(error) === 403 && getApiErrorCode(error) === "EMAIL_NOT_VERIFIED";
 }
+
+/**
+ * Une erreur sur une requête `responseType: "blob"` porte son corps JSON dans un Blob : on le
+ * décode pour que `getApiErrorMessage` / `getApiErrorCode` fonctionnent, puis on relance l'erreur.
+ */
+export async function unwrapBlobError(error: unknown): Promise<never> {
+  if (isAxiosError(error) && error.response?.data instanceof Blob) {
+    try {
+      error.response.data = JSON.parse(await error.response.data.text());
+    } catch {
+      error.response.data = {};
+    }
+  }
+  throw error;
+}

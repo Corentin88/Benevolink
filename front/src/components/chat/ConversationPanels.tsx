@@ -17,8 +17,11 @@ import {
   useDebounced,
   useParticipants,
   usePins,
+  useUploadRules,
 } from "../../services/hooks/use-chat.service";
 import { newClientId } from "../../services/chat/use-conversation";
+import { useAttachmentUploads } from "../../services/chat/use-attachment-uploads";
+import { AttachmentButton, AttachmentTray } from "./AttachmentUploader";
 import { ChatApi } from "../../services/api/Chat.api";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import {
@@ -47,7 +50,7 @@ interface MessagePanelProps extends PanelProps {
   onShowAcks: (message: ChatMessage) => void;
 }
 
-const PanelShell = ({
+export const PanelShell = ({
   title,
   subtitle,
   onClose,
@@ -70,7 +73,7 @@ const PanelShell = ({
   );
 };
 
-const QueryState = ({
+export const QueryState = ({
   isLoading,
   error,
   onRetry,
@@ -454,14 +457,24 @@ export const AnnouncementForm = ({
   const [error, setError] = useState("");
   // Même identifiant pour tout renvoi de cette annonce (aucun doublon)
   const [clientId] = useState(newClientId);
+  const [pickErrors, setPickErrors] = useState<string[]>([]);
+  const { quota } = useUploadRules(roomId);
+  const uploads = useAttachmentUploads(roomId, quota);
 
-  const valid = title.trim().length > 0 && body.trim().length > 0 && body.length <= CHAT_BODY_MAX;
+  const valid =
+    title.trim().length > 0 &&
+    (body.trim().length > 0 || uploads.attachmentIds.length > 0) &&
+    body.length <= CHAT_BODY_MAX &&
+    uploads.ready;
 
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      const message = await ChatApi.announce(roomId, { clientId, title: title.trim(), body: body.trim(), requiresAck });
+      const message = await ChatApi.announce(roomId, { clientId, title: title.trim(), body: body.trim(), requiresAck,
+        attachmentIds: uploads.attachmentIds.length > 0 ? uploads.attachmentIds : undefined,
+      });
+      uploads.clear();
       onSent({ ...message, mine: true });
       onClose();
     } catch (cause) {
@@ -502,6 +515,13 @@ export const AnnouncementForm = ({
           <p className={`mt-1 text-xs ${body.length > CHAT_BODY_MAX ? "font-medium text-red-700" : "text-ink-subtle"}`}>
             {body.length} / {CHAT_BODY_MAX}
           </p>
+        </div>
+        <div>
+          <div className="mb-1 flex items-center gap-2">
+            <span className="text-sm font-medium text-ink">Pièces jointes</span>
+            <AttachmentButton uploads={uploads} quota={quota} disabled={busy} onErrors={setPickErrors} />
+          </div>
+          <AttachmentTray uploads={uploads} quota={quota} errors={pickErrors} onDismissErrors={() => setPickErrors([])} />
         </div>
         <label className="flex items-start gap-2 text-sm text-ink">
           <input

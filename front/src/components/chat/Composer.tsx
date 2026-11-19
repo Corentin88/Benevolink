@@ -1,7 +1,10 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AtSign, Megaphone, Send, Smile, X } from "lucide-react";
+import { AttachmentButton, AttachmentTray } from "./AttachmentUploader";
+import { useAttachmentUploads } from "../../services/chat/use-attachment-uploads";
+import { formatSize } from "../../utils/chat-files";
 import Button from "../ui/Button";
-import { useParticipants } from "../../services/hooks/use-chat.service";
+import { useParticipants, useUploadRules } from "../../services/hooks/use-chat.service";
 import { chatSocket } from "../../services/chat/chat-socket";
 import { CHAT_BODY_MAX, type ChatMessage, type ChatPermissions, type MentionTargets } from "../../interfaces/Chat";
 import {
@@ -32,7 +35,7 @@ interface ComposerProps {
   permissions: ChatPermissions;
   replyTo: ChatMessage | null;
   onCancelReply: () => void;
-  onSend: (input: { body: string; replyToId?: number; mentions: MentionTargets }) => void;
+  onSend: (input: { body: string; replyToId?: number; mentions: MentionTargets; attachmentIds?: number[] }) => void;
   onOpenAnnouncement?: () => void;
 }
 
@@ -45,12 +48,15 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
   const [activeIndex, setActiveIndex] = useState(0);
   const [mentionsWanted, setMentionsWanted] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+  const [pickErrors, setPickErrors] = useState<string[]>([]);
   const lastTyping = useRef(0);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const counterId = useId();
   const listId = useId();
   const emojiId = useId();
 
+  const { quota } = useUploadRules(roomId);
+  const uploads = useAttachmentUploads(roomId, quota);
   const participants = useParticipants(roomId, undefined, mentionsWanted);
   const query = activeMentionQuery(text, caret);
   const queryOpen = query !== null && query.start !== dismissedAt;
@@ -81,7 +87,8 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
 
   const showSuggestions = queryOpen && mentionsWanted;
   const tooLong = text.length > CHAT_BODY_MAX;
-  const canSend = text.trim().length > 0 && !tooLong;
+  const hasContent = text.trim().length > 0 || uploads.attachmentIds.length > 0;
+  const canSend = hasContent && !tooLong && uploads.ready;
 
   const onChange = (value: string, position: number) => {
     setText(value);
@@ -127,7 +134,14 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
 
   const submit = () => {
     if (!canSend) return;
-    onSend({ body: text.trim(), replyToId: replyTo?.id, mentions: toMentionTargets(text, selected) });
+    onSend({
+      body: text.trim(),
+      replyToId: replyTo?.id,
+      mentions: toMentionTargets(text, selected),
+      attachmentIds: uploads.attachmentIds.length > 0 ? uploads.attachmentIds : undefined,
+    });
+    uploads.clear();
+    setPickErrors([]);
     setText("");
     setSelected([]);
     setCaret(0);
@@ -180,6 +194,8 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
           </button>
         </div>
       )}
+
+      <AttachmentTray uploads={uploads} quota={quota} errors={pickErrors} onDismissErrors={() => setPickErrors([])} />
 
       <div className="relative">
         {showSuggestions && (
@@ -276,6 +292,7 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
         >
           <AtSign className="h-5 w-5" aria-hidden="true" />
         </button>
+        <AttachmentButton uploads={uploads} quota={quota} onErrors={setPickErrors} />
         {permissions.announce && onOpenAnnouncement && (
           <Button variant="secondary" size="sm" icon={<Megaphone className="h-3.5 w-3.5" />} onClick={onOpenAnnouncement}>
             Annonce
@@ -289,7 +306,18 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
           Envoyer
         </Button>
       </div>
-      <p className="mt-1 text-xs text-ink-subtle">Entrée pour envoyer, Maj + Entrée pour un retour à la ligne.</p>
+      <p className="mt-1 text-xs text-ink-subtle">
+        Entrée pour envoyer, Maj + Entrée pour un retour à la ligne.
+        {quota?.canUpload &&
+          ` Fichiers : ${quota.filesPerMessage} par message, ${formatSize(quota.fileMax)} maximum chacun (${formatSize(quota.usedDay)} utilisés sur ${formatSize(quota.perDay)} aujourd'hui, ${formatSize(quota.usedEvent)} sur ${formatSize(quota.perEvent)} pour cet événement).`}
+      </p>
+      {uploads.hasFiles && !uploads.ready && (
+        <p className="mt-1 text-xs text-amber-800" role="status">
+          {uploads.busy
+            ? "Envoi possible dès que tous les fichiers sont téléversés."
+            : "Retirez les fichiers refusés ou en échec pour envoyer le message."}
+        </p>
+      )}
     </div>
   );
 };

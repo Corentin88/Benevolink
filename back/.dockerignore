@@ -7,3 +7,5 @@ prisma/generated
 .env.*
 !.env.example
 *.log
+# Lot 7g : fichiers privés locaux, jamais dans l'image
+storage

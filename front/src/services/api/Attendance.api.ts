@@ -6,6 +6,7 @@ import type {
     MyAttendance,
     RecordAttendanceInput,
 } from "../../interfaces/Attendance";
+import { unwrapBlobError } from "../utils/api-error";
 import { api } from "../utils/axios-client";
 
 /** Suivi des participations (lot 4c). */
@@ -47,7 +48,7 @@ export class AttendanceApi {
         const { data } = await api.get<Blob>(`attendance-claims/${claimId}/attachment`, {
             responseType: "blob",
             skipNotFoundRedirect: true,
-        });
+        }).catch(unwrapBlobError);
         const url = URL.createObjectURL(data);
         const link = document.createElement("a");
         link.href = url;

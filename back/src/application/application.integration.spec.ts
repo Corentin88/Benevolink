@@ -638,6 +638,14 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
         users.v2,
       );
+      // Lot 7g : quarantaine jusqu'au verdict antivirus, puis analyse saine
+      await expect(apps.getAttachment(w.id, users.v2)).rejects.toThrow(
+        'Analyse antivirus',
+      );
+      await prisma.withdrawal_attachment.updateMany({
+        where: { withdrawal_id: w.id },
+        data: { scan_status: 'clean' },
+      });
       expect((await apps.getAttachment(w.id, users.v2)).data.equals(PDF)).toBe(
         true,
       );
@@ -1171,6 +1179,14 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
         users.v2,
       );
+      // Lot 7g : quarantaine jusqu'au verdict antivirus, puis analyse saine
+      await expect(apps.getAttachment(w.id, users.v2)).rejects.toThrow(
+        'Analyse antivirus',
+      );
+      await prisma.withdrawal_attachment.updateMany({
+        where: { withdrawal_id: w.id },
+        data: { scan_status: 'clean' },
+      });
       const list = await apps.eventWithdrawals(eventId, users.manager);
       expect(list).toHaveLength(2);
       const lateRow = list.find((r) => r.id === w.id)!;

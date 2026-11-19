@@ -10,8 +10,21 @@ import {
   Put,
   Query,
   Req,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import {
+  ChatAttachmentService,
+  type UploadedChatFile,
+} from './chat-attachment.service';
+import { chatQuotas } from './chat-attachment-rules';
+import {
+  AttachmentListQueryDto,
+  DownloadQueryDto,
   AnnouncementDto,
   ChatPreferencesDto,
   CursorQueryDto,
@@ -41,6 +54,12 @@ import { PrincipalTransferService } from './principal-transfer.service';
  * Chat événementiel — socle (lot 7a). Chaque route recalcule les droits réels du compte
  * (`ChatAccessService`) ; un salon sans rôle renvoie 404, l'admin n'a aucun accès libre.
  */
+/** Borne multipart absolue : plus grand fichier admis (équipe), configurable côté serveur */
+const UPLOAD_HARD_LIMIT = Math.max(
+  chatQuotas().team.fileMax,
+  chatQuotas().volunteer.fileMax,
+);
+
 @Controller()
 @Roles(user_role.admin, user_role.volunteer)
 export class ChatController {
@@ -48,6 +67,7 @@ export class ChatController {
     private readonly chat: ChatService,
     private readonly transfers: PrincipalTransferService,
     private readonly messagesService: ChatMessageService,
+    private readonly attachments: ChatAttachmentService,
   ) {}
 
   @Get('chat/rooms')
@@ -110,6 +130,84 @@ export class ChatController {
     @Param('userId', ParseIntPipe) userId: number,
   ) {
     return this.chat.participant(roomId, userId, req.user);
+  }
+
+  // ── Pièces jointes (7g) ──
+
+  /** Téléversement (multipart, champ `file`), un fichier par requête ; quarantaine jusqu'à l'analyse. */
+  @Post('chat/rooms/:roomId/attachments')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      // Borne haute absolue (équipe) ; bornes par rôle contrôlées par le service
+      limits: { fileSize: UPLOAD_HARD_LIMIT, files: 1, fields: 2, parts: 3 },
+    }),
+  )
+  upload(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @UploadedFile() file: UploadedChatFile | undefined,
+  ) {
+    return this.attachments.upload(roomId, req.user, file);
+  }
+
+  @Get('chat/rooms/:roomId/attachments')
+  listAttachments(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Query() query: AttachmentListQueryDto,
+  ) {
+    return this.attachments.list(roomId, req.user, query);
+  }
+
+  @Get('chat/rooms/:roomId/attachments/quota')
+  attachmentQuota(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+  ) {
+    return this.attachments.quota(roomId, req.user);
+  }
+
+  @Get('chat/attachments/:id')
+  attachment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.attachments.get(id, req.user);
+  }
+
+  /**
+   * Octets privés (jeton exigé, droits revérifiés) : jamais d'URL publique, jamais mis en cache ;
+   * affichage dans le navigateur réservé aux images et PDF, sous bac à sable sans script.
+   */
+  @Get('chat/attachments/:id/content')
+  async content(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: DownloadQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.attachments.open(id, req.user);
+    const inline = !!query.inline && file.inlineAllowed;
+    res.set({
+      'Content-Type': file.mime,
+      'Content-Length': String(file.size),
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy':
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      'Cache-Control': 'private, no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Cross-Origin-Resource-Policy': 'same-site',
+    });
+    return new StreamableFile(file.stream);
+  }
+
+  @Delete('chat/attachments/:id')
+  deleteAttachment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.attachments.remove(id, req.user);
   }
 
   // ── Messages (7b), lecture (7d), annonces et épinglage (7e) ──

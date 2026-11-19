@@ -21,6 +21,8 @@ type Listener = (payload: never) => void;
 export type ChatSocketEvent =
   | "message:new"
   | "message:updated"
+  /** Lot 7g : le fichier en attente du déposant passe disponible ou refusé */
+  | "attachment:updated"
   | "typing"
   | "presence"
   | "room:revoked"
@@ -97,6 +99,7 @@ class ChatSocketManager {
     for (const event of [
       "message:new",
       "message:updated",
+      "attachment:updated",
       "typing",
       "presence",
       "room:revoked",

@@ -20,7 +20,9 @@ import type {
 } from "../../interfaces/Application";
 import { ApplicationApi } from "../../services/api/Application.api";
 import { useOrganizerApplicationActions } from "../../services/hooks/use-application.service";
-import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
+import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
+import ScanStatusBadge from "../attachments/ScanStatusBadge";
+import { SCANNING_MESSAGE, scanStatusMeta } from "../../utils/chat-files";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
 import { experienceLabel, isMissionBadge, orderHighlights, reviewsLabel } from "../../utils/engagement";
 import VolunteerProfileModal from "../engagement/VolunteerProfileModal";
@@ -647,8 +649,14 @@ export const WithdrawalsPanel = ({
     try {
       await run(
         () => ApplicationApi.downloadAttachment(w.id, w.attachment!.file_name).catch((e) => {
-          throw getApiErrorStatus(e) === 410
-            ? new Error("Ce justificatif a été supprimé (durée de conservation écoulée).")
+          throw getApiErrorStatus(e) === 409
+            ? new Error(SCANNING_MESSAGE)
+            : getApiErrorStatus(e) === 410
+              ? new Error(
+                  getApiErrorCode(e) === "ATTACHMENT_INFECTED" || getApiErrorCode(e) === "ATTACHMENT_SCAN_FAILED"
+                    ? getApiErrorMessage(e, "Ce justificatif a été refusé par l'analyse antivirus.")
+                    : "Ce justificatif a été supprimé (durée de conservation écoulée).",
+                )
             : getApiErrorStatus(e) === 403
               ? new Error("Vous n'avez pas accès à ce justificatif.")
               : e;
@@ -722,11 +730,13 @@ export const WithdrawalsPanel = ({
                         <span className="text-xs text-ink-muted">
                           supprimé automatiquement le {formatEventDate(w.attachment.purge_after, tz)}
                         </span>
+                        <ScanStatusBadge status={w.attachment.scan_status} />
                         <Button
                           size="sm"
                           variant="secondary"
                           icon={<Download className="w-4 h-4" />}
                           loading={downloading === w.id}
+                          disabled={!!scanStatusMeta(w.attachment.scan_status)?.blocked}
                           onClick={() => download(w)}
                         >
                           Télécharger

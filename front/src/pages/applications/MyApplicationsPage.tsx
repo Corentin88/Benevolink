@@ -4,6 +4,7 @@ import { Check, ClipboardList, LogOut, Paperclip, Undo2, X } from "lucide-react"
 import PageHeader from "../../components/Header";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
+import ScanStatusBadge from "../../components/attachments/ScanStatusBadge";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
@@ -264,6 +265,7 @@ const MyApplicationsPage = () => {
                                 <span className="inline-flex items-center gap-1">
                                   <Paperclip className="w-3 h-3" aria-hidden="true" />
                                   {m.withdrawal.attachment.purged_at ? "Justificatif supprimé (conservation écoulée)" : m.withdrawal.attachment.file_name}
+                                  <ScanStatusBadge status={m.withdrawal.attachment.scan_status} />
                                 </span>
                               )}
                               {m.withdrawal.review_note && <span>· « {m.withdrawal.review_note} »</span>}

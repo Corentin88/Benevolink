@@ -1,4 +1,5 @@
 import type { EventApplications, ManagedWithdrawal, MyApplications, Withdrawal } from "../../interfaces/Application";
+import { unwrapBlobError } from "../utils/api-error";
 import { api } from "../utils/axios-client";
 
 /** Candidatures, liste d'attente et désistements du bénévole connecté (lot 4a). */
@@ -86,7 +87,7 @@ export class ApplicationApi {
         const { data } = await api.get<Blob>(`withdrawals/${withdrawalId}/attachment`, {
             responseType: "blob",
             skipNotFoundRedirect: true,
-        });
+        }).catch(unwrapBlobError);
         const url = URL.createObjectURL(data);
         const link = document.createElement("a");
         link.href = url;

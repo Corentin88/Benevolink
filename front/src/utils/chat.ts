@@ -239,6 +239,8 @@ export interface PendingMessage {
   body: string;
   replyToId?: number;
   mentions: MentionTargets;
+  /** Fichiers déjà téléversés (lot 7g) */
+  attachmentIds?: number[];
   status: "sending" | "failed";
   error?: string;
   createdAt: string;

@@ -9,6 +9,7 @@ import { ChatPresenceService } from './chat-presence.service';
 import { ChatRealtimeService } from './chat-realtime.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatLifecycleService } from './chat-lifecycle.service';
+import { ChatAttachmentService } from './chat-attachment.service';
 import { SessionService } from 'src/auth/session.service';
 
 @Module({
@@ -23,6 +24,7 @@ import { SessionService } from 'src/auth/session.service';
     ChatRealtimeService,
     ChatGateway,
     ChatLifecycleService,
+    ChatAttachmentService,
     SessionService,
   ],
   exports: [ChatAccessService],

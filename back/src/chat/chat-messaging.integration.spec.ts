@@ -31,6 +31,7 @@ import { ChatLifecycleService } from './chat-lifecycle.service';
 import { chatEmailSkip } from './chat-outbox-check';
 import { anonymizeChatRoles } from './chat-anonymize';
 import { CHAT_LIMITS } from './chat-message-rules';
+import { FileStorageService } from 'src/antivirus/file-storage.service';
 
 jest.setTimeout(60_000);
 
@@ -241,6 +242,7 @@ describe('Chat événementiel — messages et notifications (intégration)', () 
         ChatRealtimeService,
         ChatMessageService,
         ChatLifecycleService,
+        FileStorageService,
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);

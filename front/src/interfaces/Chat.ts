@@ -98,8 +98,55 @@ export interface ChatMessage {
   /** Équipe habilitée seulement */
   ackCount?: number;
   attachmentCount: number;
+  /** Pièces jointes (lot 7g) ; absent des anciennes diffusions : lire `?? []` */
+  attachments?: ChatAttachment[];
   mine?: boolean;
 }
+
+// ── Pièces jointes (lot 7g) ──
+
+export type ChatAttachmentKind = "image" | "pdf" | "document" | "spreadsheet" | "presentation" | "text";
+export type ChatAttachmentStatus = "scanning" | "available" | "rejected" | "deleted";
+
+export interface ChatAttachment {
+  id: number;
+  roomId: number;
+  messageId: number | null;
+  uploaderId: number | null;
+  name: string;
+  extension: string;
+  mime: string;
+  kind: ChatAttachmentKind;
+  size: number;
+  width: number | null;
+  height: number | null;
+  status: ChatAttachmentStatus;
+  rejectReason: string | null;
+  previewable: boolean;
+  createdAt: string;
+}
+
+/** Quotas en octets ; `formats` = extensions autorisées pour ce rôle (jpeg, png, webp, pdf, docx…). */
+export interface ChatAttachmentQuota {
+  role: "team" | "volunteer";
+  canUpload: boolean;
+  fileMax: number;
+  filesPerMessage: number;
+  perDay: number;
+  perEvent: number;
+  usedDay: number;
+  usedEvent: number;
+  eventTotal: number;
+  eventUsed: number;
+  formats: string[];
+}
+
+export interface AttachmentPage {
+  items: ChatAttachment[];
+  nextCursor: number | null;
+}
+
+export type AttachmentKindFilter = ChatAttachmentKind | "all";
 
 export interface MessagePage {
   items: ChatMessage[];

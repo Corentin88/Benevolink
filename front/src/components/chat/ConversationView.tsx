@@ -8,6 +8,7 @@ import {
   BellRing,
   CheckCheck,
   Megaphone,
+  Paperclip,
   Pin,
   RefreshCw,
   Search,
@@ -21,6 +22,7 @@ import LoadingState from "../ui/LoadingState";
 import Composer from "./Composer";
 import MessageItem from "./MessageItem";
 import { RoleBadge } from "./ChatIdentity";
+import { FilesPanel } from "./ChatFilesPanel";
 import { AcksModal, AnnouncementForm, AnnouncementsPanel, ParticipantsPanel, PinsPanel, SearchPanel } from "./ConversationPanels";
 import { useConversation, type ScrollIntent } from "../../services/chat/use-conversation";
 import { chatSocket, type ConnectionStatus } from "../../services/chat/chat-socket";
@@ -37,7 +39,7 @@ import {
   typingLabel,
 } from "../../utils/chat";
 
-type Panel = "participants" | "pins" | "announcements" | "search" | "announce" | null;
+type Panel = "participants" | "pins" | "announcements" | "search" | "files" | "announce" | null;
 
 function useSocketStatus(): ConnectionStatus {
   const [status, setStatus] = useState<ConnectionStatus>(chatSocket.status);
@@ -258,6 +260,9 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
           <Button size="sm" variant="secondary" icon={<Megaphone className="h-3.5 w-3.5" />} onClick={() => setPanel("announcements")}>
             Annonces
           </Button>
+          <Button size="sm" variant="secondary" icon={<Paperclip className="h-3.5 w-3.5" />} onClick={() => setPanel("files")}>
+            Fichiers
+          </Button>
           <Button size="sm" variant="secondary" icon={<Search className="h-3.5 w-3.5" />} onClick={() => setPanel("search")}>
             Rechercher
           </Button>
@@ -387,7 +392,14 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
               <ul className="mt-2 flex flex-col gap-2" aria-label="Messages en attente d'envoi">
                 {pending.map((item) => (
                   <li key={item.clientId} className="rounded-2xl border border-dashed border-line-strong bg-surface p-3">
-                    <p className="whitespace-pre-wrap break-words text-sm text-ink [overflow-wrap:anywhere]">{item.body}</p>
+                    {item.body && (
+                      <p className="whitespace-pre-wrap break-words text-sm text-ink [overflow-wrap:anywhere]">{item.body}</p>
+                    )}
+                    {(item.attachmentIds?.length ?? 0) > 0 && (
+                      <p className="text-xs text-ink-subtle">
+                        {item.attachmentIds?.length} pièce{(item.attachmentIds?.length ?? 0) > 1 ? "s jointes" : " jointe"}
+                      </p>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                       {item.status === "sending" ? (
                         <span className="text-ink-subtle" role="status">
@@ -461,6 +473,15 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
       {panel === "participants" && <ParticipantsPanel roomId={room.id} onClose={() => setPanel(null)} />}
       {panel === "pins" && <PinsPanel {...panelProps} />}
       {panel === "announcements" && <AnnouncementsPanel {...panelProps} />}
+      {panel === "files" && (
+        <FilesPanel
+          roomId={room.id}
+          userId={userId}
+          canDelete={permissions.write && !readOnly}
+          onClose={() => setPanel(null)}
+          onJumpTo={convo.jumpTo}
+        />
+      )}
       {panel === "search" && <SearchPanel roomId={room.id} onClose={() => setPanel(null)} onJumpTo={convo.jumpTo} />}
       {panel === "announce" && (
         <AnnouncementForm roomId={room.id} onClose={() => setPanel(null)} onSent={(message) => convo.apply([message])} />

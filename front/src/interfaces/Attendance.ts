@@ -1,3 +1,4 @@
+import type { ScanStatus } from "../utils/chat-files";
 /** Suivi des participations (lot 4c). */
 
 export type AttendanceOutcome = "present" | "partial" | "absent";
@@ -36,6 +37,7 @@ export interface AttendanceClaim {
         size: number;
         purge_after: string;
         purged_at: string | null;
+        scan_status?: ScanStatus;
     } | null;
 }
 

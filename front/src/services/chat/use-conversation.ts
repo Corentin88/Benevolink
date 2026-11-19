@@ -268,6 +268,7 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
           body: item.body,
           replyToId: item.replyToId,
           mentions: hasMentions(item.mentions) ? item.mentions : undefined,
+          attachmentIds: item.attachmentIds?.length ? item.attachmentIds : undefined,
         });
         if (stateRef.current.hasMoreAfter) {
           setPending((p) => p.filter((x) => x.clientId !== item.clientId));
@@ -286,12 +287,13 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
   );
 
   const send = useCallback(
-    (input: { body: string; replyToId?: number; mentions: MentionTargets }) => {
+    (input: { body: string; replyToId?: number; mentions: MentionTargets; attachmentIds?: number[] }) => {
       const item: PendingMessage = {
         clientId: newClientId(),
         body: input.body,
         replyToId: input.replyToId,
         mentions: input.mentions,
+        attachmentIds: input.attachmentIds,
         status: "sending",
         createdAt: new Date().toISOString(),
       };

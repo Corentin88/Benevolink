@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assertScanned } from 'src/antivirus/scan-access';
 import {
   BadRequestException,
   GoneException,
@@ -452,6 +453,11 @@ export class ApplicationService {
       created_at: now,
       purge_after: attachmentPurgeDate(now, ATTACHMENT_RETENTION_DAYS),
       purged_at: null,
+      // Lot 7g : quarantaine jusqu'au verdict antivirus
+      scan_status: 'pending' as const,
+      scan_attempts: 0,
+      next_scan_at: null,
+      scanned_at: null,
     };
     await this.prisma.withdrawal_attachment.upsert({
       where: { withdrawal_id: withdrawalId },
@@ -470,6 +476,7 @@ export class ApplicationService {
         slot: { select: { task: { select: { event_id: true } } } },
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             data: true,
@@ -490,6 +497,7 @@ export class ApplicationService {
       throw new GoneException(
         'Ce justificatif a été supprimé (durée de conservation écoulée).',
       );
+    assertScanned(w.attachment.scan_status);
     return {
       fileName: w.attachment.file_name,
       mimeType: w.attachment.mime_type,
@@ -1420,6 +1428,7 @@ export class ApplicationService {
         },
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             size: true,
@@ -1888,6 +1897,7 @@ export class ApplicationService {
         penalty_applicable: true,
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             size: true,

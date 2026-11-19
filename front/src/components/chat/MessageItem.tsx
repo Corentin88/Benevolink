@@ -5,6 +5,7 @@ import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { Avatar, RoleBadge } from "./ChatIdentity";
+import { MessageAttachments } from "./AttachmentView";
 import { ChatApi } from "../../services/api/Chat.api";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
 import {
@@ -159,6 +160,7 @@ const MessageItem = ({
   const toggleReaction = (emoji: string) => run(() => ChatApi.react(message.id, emoji, !reacted(emoji)), "La réaction a échoué.");
 
   const reply = message.replyTo;
+  const attachments = message.attachments ?? [];
   const mine = !!message.mine;
 
   const wrapper = isAnnouncement
@@ -269,10 +271,19 @@ const MessageItem = ({
             <div className="mt-1 flex flex-col gap-1">
               {isAnnouncement && message.title && <h3 className="text-base font-semibold text-ink">{message.title}</h3>}
               {message.body && <MessageText text={message.body} mentions={message.mentions} />}
-              {message.attachmentCount > 0 && (
-                <p className="text-xs text-ink-subtle">
-                  {message.attachmentCount} pièce{message.attachmentCount > 1 ? "s jointes" : " jointe"}
-                </p>
+              {attachments.length > 0 && (
+                <MessageAttachments
+                  attachments={attachments}
+                  userId={userId}
+                  canDelete={!compact && permissions.write && !readOnly}
+                  onDeleted={(removed) =>
+                    onChange({
+                      ...message,
+                      attachments: attachments.filter((a) => a.id !== removed.id),
+                      attachmentCount: Math.max(0, message.attachmentCount - 1),
+                    })
+                  }
+                />
               )}
             </div>
           )}

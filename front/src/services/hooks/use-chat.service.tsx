@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChatApi } from "../api/Chat.api";
 import { useAuthStore } from "../../store/auth.store";
-import type { ChatPreferences, RoomFilter } from "../../interfaces/Chat";
+import type { AttachmentKindFilter, ChatPreferences, RoomFilter } from "../../interfaces/Chat";
 
 /** Compteur de la messagerie : une requête légère par minute, onglet visible, compte connecté. */
 export const CHAT_POLL_MS = 60_000;
@@ -247,4 +247,36 @@ export function useTransferAnswer() {
     accept: useMutation({ mutationFn: (id: number) => ChatApi.acceptTransfer(id), onSuccess: refresh }),
     decline: useMutation({ mutationFn: (id: number) => ChatApi.declineTransfer(id), onSuccess: refresh }),
   };
+}
+
+// ── Pièces jointes (7g) ──
+
+export function useAttachmentQuota(roomId: number, enabled = true) {
+  const userId = useChatSessionUserId();
+  return useQuery({
+    queryKey: ["chat", "attachment-quota", userId, roomId],
+    queryFn: () => ChatApi.attachmentQuota(roomId),
+    enabled: enabled && userId !== null,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+export function useRoomAttachments(roomId: number, filters: { q: string; kind: AttachmentKindFilter; mine: boolean }) {
+  const userId = useChatSessionUserId();
+  return useInfiniteQuery({
+    queryKey: ["chat", "attachments", userId, roomId, filters.q, filters.kind, filters.mine],
+    queryFn: ({ pageParam }) =>
+      ChatApi.attachments(roomId, { q: filters.q || undefined, kind: filters.kind, mine: filters.mine, cursor: pageParam, limit: 20 }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: userId !== null,
+    retry: false,
+  });
+}
+
+/** Quotas et formats du salon pour le compte connecté. */
+export function useUploadRules(roomId: number) {
+  const query = useAttachmentQuota(roomId);
+  return { quota: query.data, loading: query.isLoading, failed: !!query.error };
 }

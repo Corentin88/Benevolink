@@ -57,4 +57,14 @@ export async function anonymizeChatRoles(
   await tx.chat_mention.deleteMany({ where: { user_id: userId } });
   await tx.chat_member_state.deleteMany({ where: { user_id: userId } });
   await tx.chat_preference.deleteMany({ where: { user_id: userId } });
+  // Lot 7g : fichiers joints conservés sans déposant ; téléversements non joints abandonnés
+  // (supprimés du disque par le balayage des orphelins)
+  await tx.chat_attachment.updateMany({
+    where: { uploader_id: userId, message_id: null },
+    data: { status: 'expired', deleted_at: new Date() },
+  });
+  await tx.chat_attachment.updateMany({
+    where: { uploader_id: userId },
+    data: { uploader_id: null },
+  });
 }

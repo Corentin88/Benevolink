@@ -522,8 +522,22 @@ model assignment_withdrawal {
 /// Justificatif d'un désistement tardif : stocké en base (jamais servi publiquement), lisible
 /// par le bénévole et l'équipe de l'événement uniquement ; contenu effacé (`data` NULL) après
 /// `purge_after`, métadonnées conservées pour l'historique.
+/// Lot 7g : état antivirus d'un justificatif. legacy = déposé avant le 7g (jamais analysé
+/// rétroactivement, règles d'accès antérieures) ; pending = en quarantaine, inaccessible.
+enum attachment_scan_status {
+  legacy
+  pending
+  clean
+  infected
+  failed
+}
+
 model withdrawal_attachment {
   id            Int                    @id @default(autoincrement())
+  scan_status   attachment_scan_status @default(pending)
+  scan_attempts Int                    @default(0) @db.TinyInt
+  next_scan_at  DateTime?              @db.DateTime(0)
+  scanned_at    DateTime?              @db.DateTime(0)
   /// Rattachement : un désistement (4a) OU une demande sur un pointage (4c), jamais les deux
   withdrawal_id Int?                   @unique
   claim_id      Int?                   @unique
@@ -539,6 +553,7 @@ model withdrawal_attachment {
   withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([purge_after, purged_at])
+  @@index([scan_status, next_scan_at])
 }
 
 /// Faits métier du karma (lot 4a) : traçables, sans points. Le moteur (lot 6a, `src/karma/`)
@@ -1223,6 +1238,8 @@ enum notification_kind {
   chat_warning
   chat_exclusion
   chat_report_decision
+  /// Lot 7g : fichier refusé par l'antivirus ou non analysable (information du déposant)
+  attachment_rejected
 }
 
 /// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
@@ -1642,17 +1659,18 @@ model admin_action_log {
 /// d'expiration CALCULÉS à partir de l'événement et de ses créneaux (`chat-rules.ts`) : aucune
 /// date stockée à désynchroniser lors d'un report, d'une clôture ou d'une réouverture.
 model chat_room {
-  id                Int            @id @default(autoincrement())
-  event_id          Int            @unique
-  created_at        DateTime       @default(now()) @db.DateTime(0)
+  id                Int               @id @default(autoincrement())
+  event_id          Int               @unique
+  created_at        DateTime          @default(now()) @db.DateTime(0)
   /// Lot 7b : dernière activité (tri de « Mes conversations »), mise à jour sous verrou du salon
   last_message_id   Int?
-  last_message_at   DateTime?      @db.DateTime(3)
+  last_message_at   DateTime?         @db.DateTime(3)
   /// Lot 7f : échéance d'expiration pour laquelle l'avertissement a été envoyé (recalcul si report)
-  expiry_notice_for DateTime?      @db.DateTime(0)
-  event             event          @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  expiry_notice_for DateTime?         @db.DateTime(0)
+  event             event             @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   messages          chat_message[]
   pins              chat_pin[]
+  attachments       chat_attachment[]
 
   @@index([last_message_at])
 }
@@ -1725,6 +1743,7 @@ model chat_message {
   mention_rows     chat_mention[]
   pin              chat_pin?
   acks             chat_announcement_ack[]
+  attachments      chat_attachment[]
 
   @@unique([room_id, author_id, client_id])
   @@index([room_id, id])
@@ -1804,6 +1823,95 @@ model chat_member_state {
 
   @@id([room_id, user_id])
   @@index([user_id])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7g — pièces jointes et antivirus. Octets sur un volume privé (jamais en base) ; MariaDB ne
+// contient que les métadonnées et les états. Comptes sans clé étrangère.
+// -------------------------------------------------------------------------------------------------
+
+/// Cycle d'un fichier : reserved (quota réservé, octets en cours d'écriture) → quarantined (sur
+/// disque, en attente d'analyse) → available (analysé sain) ; ou rejected (analyse impossible
+/// 24 h, contenu refusé, erreur de stockage), infected (détecté et supprimé), deleted (auteur,
+/// message supprimé, purge), expired (téléversement abandonné).
+enum chat_attachment_status {
+  reserved
+  quarantined
+  available
+  rejected
+  infected
+  deleted
+  expired
+}
+
+enum chat_attachment_kind {
+  image
+  pdf
+  document
+  spreadsheet
+  presentation
+  text
+}
+
+model chat_attachment {
+  id                Int                    @id @default(autoincrement())
+  room_id           Int
+  /// Message porteur ; NULL tant que le fichier n'est pas joint (abandon après 24 h)
+  message_id        Int?
+  uploader_id       Int?
+  /// Quota de l'équipe organisatrice (rôle au téléversement)
+  uploader_team     Boolean
+  /// Identifiant de stockage généré par le serveur (32 hex), seul lien avec le disque
+  storage_key       String                 @unique @db.Char(32)
+  original_name     String                 @db.VarChar(180)
+  extension         String                 @db.VarChar(8)
+  mime              String                 @db.VarChar(100)
+  kind              chat_attachment_kind
+  size_bytes        Int
+  sha256            String?                @db.Char(64)
+  width             Int?                   @db.SmallInt
+  height            Int?                   @db.SmallInt
+  status            chat_attachment_status @default(reserved)
+  /// Code technique du refus (jamais de détail du moteur ni de chemin)
+  reject_reason     String?                @db.VarChar(40)
+  scan_attempts     Int                    @default(0) @db.TinyInt
+  next_scan_at      DateTime?              @db.DateTime(0)
+  scan_claim        String?                @db.VarChar(36)
+  scan_locked_until DateTime?              @db.DateTime(0)
+  scanned_at        DateTime?              @db.DateTime(0)
+  created_at        DateTime               @default(now()) @db.DateTime(3)
+  available_at      DateTime?              @db.DateTime(0)
+  deleted_at        DateTime?              @db.DateTime(0)
+  /// Fichier conservé comme preuve d'un signalement (lot 7h) : exclu de la purge du salon
+  evidence_hold     Boolean                @default(false)
+  room              chat_room              @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  message           chat_message?          @relation(fields: [message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([room_id, status, id])
+  @@index([message_id])
+  @@index([uploader_id, created_at])
+  @@index([status, next_scan_at])
+}
+
+/// Copie isolée d'un contenu conservé comme preuve (lot 7h-7i) : hors salon, hors purge J+7,
+/// conservée jusqu'à `release_after`. Préparée au 7g, aucune écriture avant le lot 7h.
+model chat_evidence {
+  id            Int       @id @default(autoincrement())
+  event_id      Int?
+  message_id    Int?
+  attachment_id Int?
+  storage_key   String?   @unique @db.Char(32)
+  sha256        String?   @db.Char(64)
+  mime          String?   @db.VarChar(100)
+  size_bytes    Int?
+  /// Texte du message au moment de la conservation
+  body          String?   @db.Text
+  reason        String    @db.VarChar(60)
+  created_at    DateTime  @default(now()) @db.DateTime(0)
+  release_after DateTime? @db.DateTime(0)
+  released_at   DateTime? @db.DateTime(0)
+
+  @@index([release_after, released_at])
 }
 
 /// Préférences de chat d'un compte. Ligne absente = valeurs par défaut.

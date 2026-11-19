@@ -1,5 +1,9 @@
 import type {
   AcksResponse,
+  AttachmentKindFilter,
+  AttachmentPage,
+  ChatAttachment,
+  ChatAttachmentQuota,
   ChatMessage,
   ChatPreferences,
   ChatRoomDetail,
@@ -13,6 +17,7 @@ import type {
   RoomPage,
   TransferHistory,
 } from "../../interfaces/Chat";
+import { unwrapBlobError } from "../utils/api-error";
 import { api } from "../utils/axios-client";
 
 const quiet = { skipNotFoundRedirect: true } as const;
@@ -63,14 +68,21 @@ export class ChatApi {
   /** `clientId` (UUID) : un renvoi après coupure ne crée jamais de doublon */
   static async send(
     roomId: number,
-    body: { clientId: string; body: string; replyToId?: number; mentions?: MentionTargets },
+    body: { clientId: string; body: string; replyToId?: number; mentions?: MentionTargets; attachmentIds?: number[] },
   ): Promise<ChatMessage> {
     const { data } = await api.post(`chat/rooms/${roomId}/messages`, body, quiet);
     return data;
   }
   static async announce(
     roomId: number,
-    body: { clientId: string; title: string; body: string; requiresAck?: boolean; mentions?: MentionTargets },
+    body: {
+      clientId: string;
+      title: string;
+      body: string;
+      requiresAck?: boolean;
+      mentions?: MentionTargets;
+      attachmentIds?: number[];
+    },
   ): Promise<ChatMessage> {
     const { data } = await api.post(`chat/rooms/${roomId}/announcements`, body, quiet);
     return data;
@@ -113,6 +125,70 @@ export class ChatApi {
   static async acks(messageId: number): Promise<AcksResponse> {
     const { data } = await api.get(`chat/messages/${messageId}/acks`, quiet);
     return data;
+  }
+
+  // ── Pièces jointes (7g) : contenu toujours récupéré avec le jeton, jamais d'URL publique ──
+  static async upload(
+    roomId: number,
+    file: File,
+    onProgress?: (percent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<ChatAttachment> {
+    const form = new FormData();
+    form.append("file", file);
+    const { data } = await api.post(`chat/rooms/${roomId}/attachments`, form, {
+      ...quiet,
+      signal,
+      timeout: 0,
+      onUploadProgress: (event) => {
+        if (event.total) onProgress?.(Math.min(100, (event.loaded / event.total) * 100));
+      },
+    });
+    return data;
+  }
+  static async attachments(
+    roomId: number,
+    params: { q?: string; kind?: AttachmentKindFilter; mine?: boolean; cursor?: number; limit?: number },
+  ): Promise<AttachmentPage> {
+    const { kind, mine, ...rest } = params;
+    const { data } = await api.get(`chat/rooms/${roomId}/attachments`, {
+      params: { ...rest, kind: kind && kind !== "all" ? kind : undefined, mine: mine ? true : undefined },
+      ...quiet,
+    });
+    return data;
+  }
+  static async attachmentQuota(roomId: number): Promise<ChatAttachmentQuota> {
+    const { data } = await api.get(`chat/rooms/${roomId}/attachments/quota`, quiet);
+    return data;
+  }
+  static async attachment(id: number): Promise<ChatAttachment> {
+    const { data } = await api.get(`chat/attachments/${id}`, quiet);
+    return data;
+  }
+  static async attachmentContent(id: number, inline: boolean): Promise<Blob> {
+    const { data } = await api
+      .get<Blob>(`chat/attachments/${id}/content`, {
+        params: inline ? { inline: 1 } : undefined,
+        responseType: "blob",
+        ...quiet,
+      })
+      .catch(unwrapBlobError);
+    return data;
+  }
+  /** Téléchargement : contenu récupéré avec la session puis enregistré localement. */
+  static async download(attachment: Pick<ChatAttachment, "id" | "name">) {
+    const blob = await ChatApi.attachmentContent(attachment.id, false);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = attachment.name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  static async deleteAttachment(id: number): Promise<void> {
+    await api.delete(`chat/attachments/${id}`, quiet);
   }
 
   // ── Lecture, silencieux ──

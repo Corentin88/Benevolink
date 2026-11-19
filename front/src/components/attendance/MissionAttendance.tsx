@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MessageSquareWarning, Paperclip } from "lucide-react";
 import Alert from "../ui/Alert";
 import Badge from "../ui/Badge";
+import ScanStatusBadge from "../attachments/ScanStatusBadge";
 import Button from "../ui/Button";
 import { ClaimModal } from "./AttendanceModals";
 import { attendanceMeta, formatMinutes } from "../../config/applicationDisplay";
@@ -44,6 +45,7 @@ const MissionAttendance = ({ mission, result }: { mission: MyAssignment; result:
             <span className="inline-flex items-center gap-1">
               · <Paperclip className="w-3 h-3" aria-hidden="true" />
               {c.attachment.purged_at ? "justificatif supprimé" : c.attachment.file_name}
+              <ScanStatusBadge status={c.attachment.scan_status} />
             </span>
           )}
           {c.resolutionNote && <span>· « {c.resolutionNote} »</span>}

@@ -42,7 +42,9 @@ export type NotificationKind =
     | "chat_content_removed"
     | "chat_warning"
     | "chat_exclusion"
-    | "chat_report_decision";
+    | "chat_report_decision"
+    // Lot 7g : pièce jointe refusée par l'analyse antivirus
+    | "attachment_rejected";
 
 export interface InAppNotification {
     id: number;

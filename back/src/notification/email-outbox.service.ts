@@ -113,6 +113,8 @@ const MAIL_ACTIONS: Record<
   chat_warning: { label: 'Voir l’avertissement', needsAction: false },
   chat_exclusion: { label: 'Voir la décision', needsAction: false },
   chat_report_decision: { label: 'Voir la décision', needsAction: false },
+  // Lot 7g : interne seule (IN_APP_ONLY_KINDS)
+  attachment_rejected: { label: 'Voir', needsAction: false },
 };
 
 export const OUTBOX = {
