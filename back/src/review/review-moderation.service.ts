@@ -467,7 +467,9 @@ export class ReviewModerationService {
     const take = Math.min(query.limit ?? 20, PAGE_MAX);
     const rows = await this.prisma.review_report.findMany({
       where: {
-        status: query.status ?? 'open',
+        ...(query.status === 'all' ? {} : { status: query.status ?? 'open' }),
+        ...(query.target === 'review' ? { response_id: null } : {}),
+        ...(query.target === 'response' ? { response_id: { not: null } } : {}),
         ...(query.cursor ? { id: { lt: query.cursor } } : {}),
       },
       orderBy: { id: 'desc' },
@@ -519,6 +521,19 @@ export class ReviewModerationService {
       items,
       nextCursor: rows.length > take ? items[items.length - 1].id : null,
     };
+  }
+
+  /** Compteur global des dossiers en attente (administration, sans e-mail). */
+  async openReportCounts() {
+    const [reviews, responses] = await Promise.all([
+      this.prisma.review_report.count({
+        where: { status: 'open', response_id: null },
+      }),
+      this.prisma.review_report.count({
+        where: { status: 'open', response_id: { not: null } },
+      }),
+    ]);
+    return { open: reviews + responses, reviews, responses };
   }
 
   /** Dossier complet (admin) : auteurs, versions, réponse, signalements, journal de modération. */

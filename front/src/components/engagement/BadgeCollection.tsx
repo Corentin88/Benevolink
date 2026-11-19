@@ -99,7 +99,7 @@ export default function BadgeCollection<G extends string>({
                     <h3 className="font-semibold text-ink break-words">{b.name}</h3>
                     {b.tier && <TierBadge tier={b.tier} />}
                   </div>
-                  {b.refKey && <p className="text-xs text-ink-subtle break-words">{b.refKey}</p>}
+                  {b.refKey && <p className="text-xs text-ink-subtle break-words">{b.refLabel ?? b.refKey}</p>}
                   <p className="text-sm text-ink-muted mt-1">{b.description}</p>
                   <p className="flex items-center gap-1 text-xs text-ink-subtle mt-1">
                     <Archive className="w-3.5 h-3.5" aria-hidden="true" />

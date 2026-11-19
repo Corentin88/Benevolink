@@ -29,6 +29,12 @@ export class CreateTaskPresetDto {
   @Max(10000)
   number_of_volunteer: number;
 
+  /** Description proposée (lot 6d.4) : copiée dans la mission, jamais rétroactive */
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  description?: string;
+
   /** Catégorie de mission suggérée (lot 6b) : catégorie non archivée du catalogue */
   @IsOptional()
   @IsString()

@@ -137,7 +137,7 @@ function ProfileContent({ profile, eventId }: { profile: VolunteerProfileInEvent
                             {b.name}
                             {b.tier && <TierBadge tier={b.tier} />}
                           </span>
-                          {b.refKey && <span className="block text-xs text-ink-subtle break-words">{b.refKey}</span>}
+                          {b.refKey && <span className="block text-xs text-ink-subtle break-words">{b.refLabel ?? b.refKey}</span>}
                         </span>
                       </li>
                     ))}

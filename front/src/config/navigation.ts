@@ -30,6 +30,8 @@ import {
   Tags,
   UserRound,
   Users,
+  Flag,
+  Shapes,
 } from "lucide-react";
 import type { User } from "../interfaces/User";
 
@@ -153,4 +155,9 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Associations", to: "/admin/associations", icon: Building2 },
   { label: "Domaines", to: "/admin/domains", icon: Tags },
   { label: "Compétences", to: "/admin/skills", icon: Sparkles },
+  // Lot 6d.4 : réputation et récompenses
+  { label: "Modération", to: "/admin/moderation", icon: Flag },
+  { label: "Badges", to: "/admin/badges", icon: Award },
+  { label: "Catégories de missions", to: "/admin/categories", icon: Shapes },
+  { label: "Modèles de tâches", to: "/admin/modeles", icon: ClipboardList },
 ];

@@ -3,7 +3,11 @@
  * anciennes catégories en archive. Base benevolink_test.
  */
 import { Test } from '@nestjs/testing';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { task_status, task_type } from 'prisma/generated/prisma/enums';
 import { TaskPresetService } from './task_preset.service';
@@ -12,6 +16,8 @@ const SUFFIX = `${Date.now()}`;
 const OK_SKILL = `Logistique 3d ${SUFFIX}`;
 const PENDING_SKILL = `Jonglage 3d ${SUFFIX}`;
 const NAME = `Modèle 3d ${SUFFIX}`;
+const ARCHIVED_CAT = `Catégorie 6d4 ${SUFFIX}`;
+const admin = { userId: 1, role: 'admin' } as never;
 
 describe('Modèles de tâches (intégration)', () => {
   let prisma: PrismaService;
@@ -28,6 +34,10 @@ describe('Modèles de tâches (intégration)', () => {
       where: { taskpreset_id: { in: ids } },
     });
     await prisma.task_preset.deleteMany({ where: { id: { in: ids } } });
+    await prisma.admin_action_log.deleteMany({
+      where: { entity: 'task_preset', entity_key: { in: ids.map(String) } },
+    });
+    await prisma.skill_category.deleteMany({ where: { name: ARCHIVED_CAT } });
     await prisma.skill.deleteMany({
       where: { name: { in: [OK_SKILL, PENDING_SKILL] } },
     });
@@ -126,5 +136,53 @@ describe('Modèles de tâches (intégration)', () => {
       deleted: true,
     });
     await expect(presets.findOne(legacy.id)).rejects.toThrow(NotFoundException);
+  });
+
+  it('modification (6d.4) : verrou de version, journal, archivage, catégorie archivée jamais proposée', async () => {
+    await prisma.skill_category.create({ data: { name: ARCHIVED_CAT } });
+    const created = await presets.create(
+      { ...dto([OK_SKILL]), category: ARCHIVED_CAT, description: 'Accueil' },
+      admin,
+    );
+    expect(created).toMatchObject({ description: 'Accueil', version: 1 });
+    const updated = await presets.update(
+      created.id,
+      { name: `${NAME} bis`, description: 'Accueil du public', version: 1 },
+      admin,
+    );
+    expect(updated).toMatchObject({
+      name: `${NAME} bis`,
+      description: 'Accueil du public',
+      version: 2,
+      skills: [OK_SKILL],
+    });
+    // Modification concurrente : refusée
+    await expect(
+      presets.update(created.id, { name: 'x', version: 1 }, admin),
+    ).rejects.toThrow(ConflictException);
+    // Catégorie archivée : plus proposée aux organisateurs, ni choisissable à nouveau
+    await prisma.skill_category.update({
+      where: { name: ARCHIVED_CAT },
+      data: { archived_at: new Date() },
+    });
+    const listed = (await presets.findAll()).find((p) => p.id === created.id)!;
+    expect(listed.category).toBeNull();
+    const other = await presets.create(dto(), admin);
+    await expect(
+      presets.update(other.id, { category: ARCHIVED_CAT, version: 1 }, admin),
+    ).rejects.toThrow(BadRequestException);
+    // Archivage du modèle : retiré de la liste des organisateurs, conservé pour l'admin
+    await presets.update(created.id, { archived: true, version: 2 }, admin);
+    expect((await presets.findAll()).some((p) => p.id === created.id)).toBe(
+      false,
+    );
+    expect((await presets.adminList()).some((p) => p.id === created.id)).toBe(
+      true,
+    );
+    expect((await presets.history(created.id)).map((h) => h.action)).toEqual([
+      'archive',
+      'update',
+      'create',
+    ]);
   });
 });

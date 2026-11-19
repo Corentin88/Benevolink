@@ -1060,6 +1060,63 @@ describe('Évaluations réciproques (intégration)', () => {
     if (mine) expect(mine).toMatchObject({ isSelf: true, canSubmit: false });
   });
 
+  it('administration (6d.4) : compteur des dossiers, filtres par type et état, moyennes après masquage', async () => {
+    const s = await participated([users.v4]);
+    await reviews.submitVolunteerReview(
+      s.eventId,
+      users.v4.userId,
+      VOL,
+      users.owner,
+    );
+    const received = await reviews.submitOrganizationReview(
+      s.eventId,
+      { ...ORG, comment: 'Mon téléphone : 0600000000' },
+      users.v4,
+    );
+    const before = await moderation.openReportCounts();
+    const report = await moderation.report(
+      { reviewId: received.id },
+      { reason: 'personal_data' },
+      users.owner,
+    );
+    const counts = await moderation.openReportCounts();
+    expect(counts.open).toBe(before.open + 1);
+    expect(counts.reviews).toBe(before.reviews + 1);
+    // Une contestation ne masque rien
+    const summary = async () =>
+      (await reviews.organizationReviews(orgId, undefined, {})).summary.count;
+    const published = await summary();
+    expect(
+      (await reviews.organizationReviews(orgId, undefined, {})).items.some(
+        (i) => i.id === received.id,
+      ),
+    ).toBe(true);
+    // Filtres : type « réponse » exclut la contestation ; « tous les états » l'inclut
+    const ids = async (q: object) =>
+      (await moderation.listReports(q as never)).items.map((i) => i.id);
+    expect(await ids({ target: 'response' })).not.toContain(report.id);
+    expect(await ids({ target: 'review' })).toContain(report.id);
+    // Décision motivée : retenu → avis masqué, sorti des moyennes ; note jamais réécrite
+    await moderation.decideReport(
+      report.id,
+      { decision: 'uphold', note: 'Numéro de téléphone publié' },
+      users.admin,
+    );
+    expect(await summary()).toBe(published - 1);
+    expect(await ids({})).not.toContain(report.id);
+    expect(await ids({ status: 'all' })).toContain(report.id);
+    expect((await moderation.openReportCounts()).open).toBe(before.open);
+    const file = await moderation.adminReview(received.id);
+    expect(file).toMatchObject({ status: 'hidden', criteria: ORG });
+    // Rétablissement motivé : de retour dans les moyennes
+    await moderation.moderate(
+      { reviewId: received.id },
+      { action: 'restore', reason: 'Contenu corrigé hors plateforme' },
+      users.admin,
+    );
+    expect(await summary()).toBe(published);
+  });
+
   it('gestion associative (6d.2) : suivi de modération cloisonné par association, sans identité', async () => {
     const s = await participated([users.v3]);
     await reviews.submitVolunteerReview(

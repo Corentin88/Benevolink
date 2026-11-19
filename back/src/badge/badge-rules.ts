@@ -462,3 +462,79 @@ export function planAwards(
   }
   return changes;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Administration du catalogue (lot 6d.4) : ensembles FERMÉS, aucune expression configurable
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Combinaisons autorisées famille → bénéficiaire, critères, référence. `ref` : catégorie de
+ * mission (`skill_category.name`), domaine (`domain.name`) ou aucune ('').
+ */
+export const FAMILY_RULES: Record<
+  badge_family,
+  {
+    beneficiary: badge_beneficiary;
+    criteria: badge_criterion[];
+    ref: 'category' | 'domain' | null;
+  }
+> = {
+  volunteer_general: {
+    beneficiary: 'volunteer',
+    criteria: [
+      'events',
+      'late_replacements',
+      'distinct_categories',
+      'distinct_domains',
+      'distinct_organizations',
+    ],
+    ref: null,
+  },
+  volunteer_category: {
+    beneficiary: 'volunteer',
+    criteria: ['category_events'],
+    ref: 'category',
+  },
+  volunteer_domain: {
+    beneficiary: 'volunteer',
+    criteria: ['domain_events'],
+    ref: 'domain',
+  },
+  organization_general: {
+    beneficiary: 'organization',
+    criteria: ['realized_events', 'distinct_volunteers'],
+    ref: null,
+  },
+  organization_domain: {
+    beneficiary: 'organization',
+    criteria: ['domain_realized_events'],
+    ref: 'domain',
+  },
+  organization_mobilization: {
+    beneficiary: 'organization',
+    criteria: ['distinct_volunteers'],
+    ref: null,
+  },
+};
+
+/** Icônes autorisées : celles du catalogue livré (noms lucide), paliers compris. */
+export const BADGE_ICONS: string[] = [
+  ...new Set([
+    'award',
+    ...catalogSeeds([], []).map((s) => s.icon),
+    ...TIERS.flatMap(({ tier }) => [
+      `category-${tier}`,
+      `domain-${tier}`,
+      `mobilization-${tier}`,
+    ]),
+  ]),
+].sort();
+
+/** Code stable d'une définition créée par l'administration (unique comme ses conditions). */
+export const adminBadgeCode = (d: {
+  family: string;
+  criterion: string;
+  ref_key: string;
+  threshold: number;
+}) =>
+  `custom.${d.family}.${d.criterion}${d.ref_key ? `:${d.ref_key}` : ''}.${d.threshold}`;

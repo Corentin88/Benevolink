@@ -369,7 +369,7 @@ describe('Catégorie de mission (intégration)', () => {
     expect(renamed.categories).toHaveLength(2);
   });
 
-  it('droits : seule l’équipe de l’association classe ses missions ; lecture du catalogue ouverte aux comptes connectés', async () => {
+  it('droits : seule l’équipe de l’association classe ses missions ; lecture du catalogue publique (6d.4)', async () => {
     const event = await draft();
     await expect(
       tasks.createTask(event.id, taskDto({ category: CAT }), users.outsider),
@@ -379,10 +379,8 @@ describe('Catégorie de mission (intégration)', () => {
       Reflect.getMetadata('roles', target) as string[] | undefined;
     const handler = (name: 'findAll' | 'create') =>
       Object.getOwnPropertyDescriptor(proto, name)!.value as object;
-    expect(roles(handler('findAll'))).toEqual([
-      user_role.admin,
-      user_role.volunteer,
-    ]);
+    // Lot 6d.4 : lecture du référentiel publique (libellés sur les fiches d'événement)
+    expect(Reflect.getMetadata('isPublic', handler('findAll'))).toBe(true);
     expect(roles(SkillCategoryController)).toEqual([user_role.admin]);
     expect(roles(handler('create'))).toBeUndefined(); // hérite : admin seul
   });
@@ -395,8 +393,13 @@ describe('Catégorie de mission (intégration)', () => {
           .mockResolvedValue([{ name: 'Securité' }, { name: 'LOGISTIQUE' }]),
         createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
+      skill_category_key: {
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
     };
     const created = await ensureMissionCategories(tx as never);
+    // Intitulés réservés des catégories ajoutées (6d.4)
+    expect(tx.skill_category_key.createMany).toHaveBeenCalled();
     expect(created).not.toContain('Logistique');
     expect(created).toHaveLength(MISSION_CATEGORIES.length - 1);
     // Base réelle : second passage sans effet

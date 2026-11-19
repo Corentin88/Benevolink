@@ -184,6 +184,11 @@ export class ReviewController {
 export class ReviewAdminController {
   constructor(private readonly moderation: ReviewModerationService) {}
 
+  @Get('review-reports/summary')
+  summary() {
+    return this.moderation.openReportCounts();
+  }
+
   @Get('review-reports')
   reports(@Query() query: ReportListQueryDto) {
     return this.moderation.listReports(query);

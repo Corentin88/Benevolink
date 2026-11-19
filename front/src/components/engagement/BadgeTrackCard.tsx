@@ -16,7 +16,7 @@ interface BadgeTrackCardProps {
 const BadgeTrackCard = ({ track, compact = false }: BadgeTrackCardProps) => {
   const shown = track.best ?? track.next!;
   const ratio = progressRatio(track);
-  const ref = track.refKey;
+  const ref = track.refKey ? (track.refLabel ?? track.refKey) : null;
   return (
     <Card as="li" className="flex flex-col gap-3">
       <div className="flex items-start gap-3">

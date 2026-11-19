@@ -135,7 +135,13 @@ export class ReviewListQueryDto {
 }
 
 export class ReportListQueryDto extends ReviewListQueryDto {
+  /** `all` : tous les états (6d.4) ; défaut : dossiers en attente */
   @IsOptional()
-  @IsIn(['open', 'rejected', 'upheld'])
-  status?: 'open' | 'rejected' | 'upheld';
+  @IsIn(['open', 'rejected', 'upheld', 'all'])
+  status?: 'open' | 'rejected' | 'upheld' | 'all';
+
+  /** review : contestation d'une évaluation ; response : signalement d'une réponse (6d.4) */
+  @IsOptional()
+  @IsIn(['review', 'response'])
+  target?: 'review' | 'response';
 }

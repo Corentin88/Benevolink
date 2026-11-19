@@ -65,9 +65,47 @@ type Definition = Prisma.badge_definitionGetPayload<{
   select: typeof DEFINITION_SELECT;
 }>;
 
-const presentDefinition = (d: Definition) => ({
+/** Libellés d'affichage des catégories de mission (6d.4) : identifiant → libellé corrigé. */
+export type CategoryLabels = Map<string, string>;
+
+export async function categoryLabels(
+  db: Pick<Prisma.TransactionClient, 'skill_category'>,
+): Promise<CategoryLabels> {
+  const rows = await db.skill_category.findMany({
+    where: { label: { not: null } },
+    select: { name: true, label: true },
+  });
+  return new Map(rows.map((r) => [r.name, r.label!]));
+}
+
+const isCategoryFamily = (family: string) => family.endsWith('_category');
+
+/**
+ * Libellé de la référence (catégorie : libellé d'affichage, sinon identifiant ; domaine : nom)
+ * et nom affiché : un nom généré « <identifiant> — <palier> » suit le libellé corrigé ; un nom
+ * modifié par un administrateur est conservé tel quel. Aucune donnée réécrite.
+ */
+export function displayRef(
+  d: { family: string; ref_key: string; name: string },
+  labels?: CategoryLabels,
+) {
+  const label =
+    d.ref_key && isCategoryFamily(d.family)
+      ? labels?.get(d.ref_key)
+      : undefined;
+  const generated = `${d.ref_key} — `;
+  return {
+    refLabel: d.ref_key ? (label ?? d.ref_key) : null,
+    name:
+      label && d.name.startsWith(generated)
+        ? `${label} — ${d.name.slice(generated.length)}`
+        : d.name,
+  };
+}
+
+const presentDefinition = (d: Definition, labels?: CategoryLabels) => ({
   code: d.code,
-  name: d.name,
+  ...displayRef(d, labels),
   description: d.description,
   icon: d.icon,
   family: d.family,
@@ -119,24 +157,70 @@ export class BadgeService {
     const [categories, domains, existing] = await Promise.all([
       this.prisma.skill_category.findMany({ select: { name: true } }),
       this.prisma.domain.findMany({ select: { name: true } }),
-      this.prisma.badge_definition.findMany({ select: { code: true } }),
+      this.prisma.badge_definition.findMany({
+        select: {
+          code: true,
+          family: true,
+          criterion: true,
+          ref_key: true,
+          threshold: true,
+        },
+      }),
     ]);
+    // Une définition existante (même archivée ou modifiée par un admin) n'est jamais recréée,
+    // ni réactivée : comparaison par code ET par conditions (unicité du catalogue)
     const known = new Set(existing.map((d) => d.code));
+    const tuple = (d: {
+      family: string;
+      criterion: string;
+      ref_key: string;
+      threshold: number;
+    }) => `${d.family}|${d.criterion}|${d.ref_key}|${d.threshold}`;
+    const taken = new Set(existing.map(tuple));
     const missing = catalogSeeds(
       categories.map((c) => c.name),
       domains.map((d) => d.name),
-    ).filter((s) => !known.has(s.code));
-    if (missing.length === 0) return 0;
-    const { count } = await this.prisma.badge_definition.createMany({
-      data: missing,
-      skipDuplicates: true,
+    ).filter((s) => !known.has(s.code) && !taken.has(tuple(s)));
+    let count = 0;
+    if (missing.length > 0)
+      count = (
+        await this.prisma.badge_definition.createMany({
+          // Catalogue vierge (initialisation) : l'init évalue tout, rien à rattraper
+          data: missing.map((m) => ({
+            ...m,
+            reconciled_at: existing.length === 0 ? now : null,
+          })),
+          skipDuplicates: true,
+        })
+      ).count;
+    await this.reconcilePendingDefinitions(now);
+    return count;
+  }
+
+  /**
+   * File persistante des définitions à rattraper (6d.4) : nouvelles (catalogue automatique ou
+   * administration) ou réactivées, `reconciled_at` nul. Rattrapage SILENCIEUX (aucune
+   * notification de masse), puis marquage ; un échec laisse la définition en file (reprise au
+   * passage suivant du cycle de vie).
+   */
+  async reconcilePendingDefinitions(now = new Date()) {
+    const pending = await this.prisma.badge_definition.findMany({
+      where: { reconciled_at: null },
+      select: { id: true, code: true, status: true },
+      take: 50,
     });
-    if (known.size > 0)
+    if (pending.length === 0) return 0;
+    const active = pending.filter((d) => d.status === 'active');
+    if (active.length)
       await this.catchUp(
-        missing.map((s) => s.code),
+        active.map((d) => d.code),
         now,
       );
-    return count;
+    await this.prisma.badge_definition.updateMany({
+      where: { id: { in: pending.map((d) => d.id) }, reconciled_at: null },
+      data: { reconciled_at: now },
+    });
+    return active.length;
   }
 
   /** Rattrapage silencieux après l'ajout de définitions (nouvelle catégorie, nouveau domaine). */
@@ -397,11 +481,12 @@ export class BadgeService {
     owner: Owner,
     granted: { awardId: number; definition: Definition }[],
   ): Promise<NotificationInput[]> {
+    const labels = await categoryLabels(tx);
     if (owner.type === 'volunteer')
       return granted.map(({ awardId, definition: d }) => ({
         userId: owner.id,
         kind: 'badge_awarded',
-        title: `Nouveau badge : ${d.name}`,
+        title: `Nouveau badge : ${displayRef(d, labels).name}`,
         body: d.description,
         link: '/mon-engagement/badges',
         resourceType: 'badge',
@@ -431,7 +516,7 @@ export class BadgeService {
       granted.map(({ awardId, definition: d }) => ({
         userId,
         kind: 'badge_awarded' as const,
-        title: `Nouveau badge pour ${org.name} : ${d.name}`,
+        title: `Nouveau badge pour ${org.name} : ${displayRef(d, labels).name}`,
         body: d.description,
         link: `/club/${owner.id}/gestion/reputation/badges`,
         resourceType: 'organization_badge',
@@ -655,14 +740,16 @@ export class BadgeService {
       ],
       select: { ...DEFINITION_SELECT, beneficiary: true },
     });
+    const labels = await categoryLabels(this.prisma);
     return rows.map((d) => ({
-      ...presentDefinition(d),
+      ...presentDefinition(d, labels),
       beneficiary: d.beneficiary,
     }));
   }
 
   /** Badges obtenus (en vigueur), badges archivés compris : acquis. */
   private async earned(owner: Owner) {
+    const labels = await categoryLabels(this.prisma);
     const rows = await this.prisma.badge_award.findMany({
       where: { owner_type: owner.type, owner_id: owner.id, active: true },
       orderBy: { awarded_at: 'desc' },
@@ -673,7 +760,7 @@ export class BadgeService {
       },
     });
     return rows.map((r) => ({
-      ...presentDefinition(r.definition),
+      ...presentDefinition(r.definition, labels),
       archived: r.definition.status === 'archived',
       firstAwardedAt: r.first_awarded_at,
       awardedAt: r.awarded_at,
@@ -685,7 +772,7 @@ export class BadgeService {
    * seuil ; meilleur palier obtenu et prochain palier avec ce qui reste à faire.
    */
   private async progress(owner: Owner) {
-    const [definitions, awards, counts] = await Promise.all([
+    const [definitions, awards, counts, labels] = await Promise.all([
       this.prisma.badge_definition.findMany({
         where: { beneficiary: owner.type, status: 'active' },
         orderBy: [{ family: 'asc' }, { ref_key: 'asc' }, { threshold: 'asc' }],
@@ -696,11 +783,13 @@ export class BadgeService {
         select: { definition_id: true },
       }),
       this.counts(this.prisma as unknown as Tx, owner),
+      categoryLabels(this.prisma),
     ]);
     return tracks(
       definitions,
       new Set(awards.map((a) => a.definition_id)),
       counts,
+      labels,
     );
   }
 
@@ -917,6 +1006,7 @@ export class BadgeService {
 export interface BadgeHighlight {
   code: string;
   name: string;
+  refLabel: string | null;
   icon: string;
   family: string;
   refKey: string | null;
@@ -938,6 +1028,7 @@ export async function volunteerHighlights(
 ) {
   const ids = [...new Set(volunteerIds)];
   const refs = [...new Set(categories)];
+  const labels = await categoryLabels(db);
   const [facts, awards] = ids.length
     ? await Promise.all([
         db.achievement_fact.groupBy({
@@ -992,7 +1083,7 @@ export async function volunteerHighlights(
         badges: [...(best.get(id)?.values() ?? [])].map(
           (d): BadgeHighlight => ({
             code: d.code,
-            name: d.name,
+            ...displayRef(d, labels),
             icon: d.icon,
             family: d.family,
             refKey: d.ref_key || null,
@@ -1028,6 +1119,7 @@ export function tracks(
   definitions: Definition[],
   earnedIds: Set<number>,
   counts: FactCounts,
+  labels?: CategoryLabels,
 ) {
   const groups = new Map<string, Definition[]>();
   for (const d of definitions) {
@@ -1047,11 +1139,12 @@ export function tracks(
       family: head.family,
       criterion: head.criterion,
       refKey: head.ref_key || null,
+      refLabel: displayRef(head, labels).refLabel,
       current,
-      best: best ? presentDefinition(best) : null,
+      best: best ? presentDefinition(best, labels) : null,
       next: next
         ? {
-            ...presentDefinition(next),
+            ...presentDefinition(next, labels),
             remaining: Math.max(next.threshold - current, 0),
           }
         : null,

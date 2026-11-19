@@ -119,7 +119,7 @@ function ReputationContent({
                     {b.name}
                     {b.tier && <TierBadge tier={b.tier} />}
                   </p>
-                  {b.refKey && <p className="text-xs text-ink-subtle break-words">{b.refKey}</p>}
+                  {b.refKey && <p className="text-xs text-ink-subtle break-words">{b.refLabel ?? b.refKey}</p>}
                   <p className="text-xs text-ink-muted">
                     {b.description}
                     {b.archived && " Badge retiré du catalogue, acquis conservé."}

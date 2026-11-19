@@ -29,6 +29,9 @@ import {
   volunteerHighlights,
 } from './badge.service';
 import { ReviewService } from 'src/review/review.service';
+import { BadgeAdminService } from './badge-admin.service';
+import { SkillCategoryService } from 'src/skill_category/skill_category.service';
+import { HttpException } from '@nestjs/common';
 
 jest.setTimeout(180_000);
 
@@ -61,6 +64,8 @@ describe('Moteur de badges (intégration)', () => {
   let attendance: AttendanceService;
   let karma: KarmaService;
   let badges: BadgeService;
+  let badgeAdmin: BadgeAdminService;
+  let categoriesAdmin: SkillCategoryService;
   let orgId: number;
   let addressId: number;
   const users: Record<Who, AuthUser> = {} as never;
@@ -362,12 +367,16 @@ describe('Moteur de badges (intégration)', () => {
         AttendanceService,
         KarmaService,
         BadgeService,
+        BadgeAdminService,
+        SkillCategoryService,
         ReviewService,
         ResourceAccessService,
         PrismaService,
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    badgeAdmin = moduleRef.get(BadgeAdminService);
+    categoriesAdmin = moduleRef.get(SkillCategoryService);
     attendance = moduleRef.get(AttendanceService);
     karma = moduleRef.get(KarmaService);
     badges = moduleRef.get(BadgeService);
@@ -1207,7 +1216,16 @@ describe('Moteur de badges (intégration)', () => {
       ].sort(),
     );
     expect(Object.keys(v1.badges[0]).sort()).toEqual(
-      ['code', 'family', 'icon', 'name', 'refKey', 'threshold', 'tier'].sort(),
+      [
+        'code',
+        'family',
+        'icon',
+        'name',
+        'refKey',
+        'refLabel',
+        'threshold',
+        'tier',
+      ].sort(),
     );
     // Mission d'une autre catégorie : badge de catégorie écarté ; nouveau bénévole : légitime
     expect(
@@ -1285,6 +1303,269 @@ describe('Moteur de badges (intégration)', () => {
         )
       ).volunteer.id,
     ).toBe(users.v1.userId);
+  });
+
+  it('administration du catalogue (6d.4) : création validée, rattrapage silencieux, textes, archivage, réactivation, nouvelle version', async () => {
+    const code = async (p: Promise<unknown>) => {
+      try {
+        await p;
+      } catch (e) {
+        if (e instanceof HttpException)
+          return (e.getResponse() as { code?: string }).code ?? e.getStatus();
+        throw e;
+      }
+      return 'OK';
+    };
+    const admin = users.admin;
+    // Deux participations validées AVANT la création du badge
+    for (let i = 0; i < 2; i++) await participate(users.v1);
+    const base = {
+      family: 'volunteer_general' as const,
+      criterion: 'events' as const,
+      threshold: 2,
+      name: 'Deux fois présent',
+      description: 'Deux participations validées.',
+      icon: 'sprout',
+    };
+    // Ensemble fermé : critère hors famille, référence interdite / manquante, icône inconnue
+    expect(
+      await code(
+        badgeAdmin.create({ ...base, criterion: 'realized_events' }, admin),
+      ),
+    ).toBe('BADGE_CRITERION_INVALID');
+    expect(
+      await code(badgeAdmin.create({ ...base, refKey: CAT.service }, admin)),
+    ).toBe('BADGE_REF_INVALID');
+    expect(
+      await code(
+        badgeAdmin.create(
+          {
+            ...base,
+            family: 'volunteer_category',
+            criterion: 'category_events',
+          },
+          admin,
+        ),
+      ),
+    ).toBe('BADGE_REF_REQUIRED');
+    expect(
+      await code(badgeAdmin.create({ ...base, icon: 'skull' }, admin)),
+    ).toBe('BADGE_ICON_INVALID');
+    // Mêmes conditions qu'un badge livré : refusé
+    expect(
+      await code(badgeAdmin.create({ ...base, threshold: 5 }, admin)),
+    ).toBe('BADGE_CONDITIONS_EXIST');
+
+    const created = await badgeAdmin.create(base, admin);
+    expect(created.code).toBe('custom.volunteer_general.events.2');
+    await badges.reconcilePendingDefinitions();
+    expect(await has(users.v1, created.code)).toBe(true);
+    // Rattrapage silencieux : aucune notification pour ce badge
+    expect(
+      (
+        await prisma.notification.findMany({
+          where: { user_id: users.v1.userId, kind: 'badge_awarded' },
+        })
+      ).filter((n) => n.title.includes('Deux fois présent')),
+    ).toHaveLength(0);
+    const fresh = await badgeAdmin.findOne(created.id);
+    expect(fresh).toMatchObject({ awards: 1, pendingReconciliation: false });
+    expect(fresh.history[0]).toMatchObject({ action: 'create' });
+
+    // Textes : verrou optimiste, acquis conservés
+    expect(
+      await code(
+        badgeAdmin.update(
+          created.id,
+          { ...base, name: 'Renommé', version: 99 },
+          admin,
+        ),
+      ),
+    ).toBe('STALE_BADGE');
+    const renamed = await badgeAdmin.update(
+      created.id,
+      { name: 'Fidèle', description: 'Deux fois.', icon: 'flag', version: 1 },
+      admin,
+    );
+    expect(renamed).toMatchObject({ name: 'Fidèle', version: 2, awards: 1 });
+
+    // Archivage : acquis conservé, plus de nouvelle attribution
+    const archived = await badgeAdmin.archive(created.id, 2, admin);
+    expect(archived).toMatchObject({ status: 'archived', awards: 1 });
+    await participate(users.v2);
+    await participate(users.v2);
+    await badges.reconcilePendingDefinitions();
+    expect(await has(users.v2, created.code)).toBe(false);
+    expect(await has(users.v1, created.code)).toBe(true);
+    // Le cycle de vie ne recrée ni ne réactive une définition archivée
+    await badges.ensureCatalog();
+    expect(
+      (await prisma.badge_definition.findUnique({ where: { id: created.id } }))!
+        .status,
+    ).toBe('archived');
+
+    // Réactivation : rattrapage silencieux des bénévoles déjà éligibles
+    await badgeAdmin.reactivate(created.id, 3, admin);
+    await badges.reconcilePendingDefinitions();
+    expect(await has(users.v2, created.code)).toBe(true);
+
+    // Changer les conditions = nouvelle définition, l'ancienne archivée (sens historique conservé)
+    const next = await badgeAdmin.create(
+      {
+        ...base,
+        threshold: 3,
+        name: 'Trois fois',
+        replacesId: created.id,
+        replacesVersion: 4,
+      },
+      admin,
+    );
+    const old = await badgeAdmin.findOne(created.id);
+    expect(old).toMatchObject({ status: 'archived', awards: 2, threshold: 2 });
+    expect(next).toMatchObject({ status: 'active', threshold: 3 });
+
+    // Nettoyage des définitions de test (jamais de suppression côté produit)
+    await prisma.badge_award_log.deleteMany({
+      where: { award: { definition_id: { in: [created.id, next.id] } } },
+    });
+    await prisma.badge_award.deleteMany({
+      where: { definition_id: { in: [created.id, next.id] } },
+    });
+    await prisma.badge_definition.deleteMany({
+      where: { id: { in: [created.id, next.id] } },
+    });
+  });
+
+  it('catégories (6d.4) : libellé corrigé sans perte de référence, badges affichés avec le libellé, doublons refusés', async () => {
+    const admin = users.admin;
+    for (let i = 0; i < 3; i++) await participate(users.v1, [CAT.accueil]);
+    const before = await categoriesAdmin.findOne(CAT.accueil);
+    const updated = await categoriesAdmin.update(
+      CAT.accueil,
+      { label: `Accueil corrigé ${SUFFIX}`, version: before.version },
+      admin,
+    );
+    expect(updated).toMatchObject({
+      name: CAT.accueil,
+      displayName: `Accueil corrigé ${SUFFIX}`,
+    });
+    // Références intactes : badge acquis, faits, définitions inchangées
+    const mine = await badges.mine(users.v1);
+    const bronze = mine.earned.find(
+      (b) => b.family === 'volunteer_category' && b.refKey === CAT.accueil,
+    )!;
+    expect(bronze).toMatchObject({
+      refLabel: `Accueil corrigé ${SUFFIX}`,
+      name: `Accueil corrigé ${SUFFIX} — Bronze`,
+    });
+    expect(
+      (await prisma.badge_definition.findFirst({
+        where: {
+          family: 'volunteer_category',
+          ref_key: CAT.accueil,
+          tier: 'bronze',
+        },
+      }))!.name,
+    ).toBe(`${CAT.accueil} — Bronze`);
+    // Doublon sémantique d'un autre intitulé : refusé ; concurrence : refusée
+    await expect(
+      categoriesAdmin.update(
+        CAT.service,
+        { label: CAT.accueil.toUpperCase(), version: 1 },
+        admin,
+      ),
+    ).rejects.toBeInstanceOf(HttpException);
+    await expect(
+      categoriesAdmin.update(
+        CAT.accueil,
+        { label: 'x', version: before.version },
+        admin,
+      ),
+    ).rejects.toBeInstanceOf(HttpException);
+    // Archivage puis réactivation : badges générés ni recréés ni réactivés
+    await prisma.badge_definition.updateMany({
+      where: {
+        family: 'volunteer_category',
+        ref_key: CAT.accueil,
+        tier: 'gold',
+      },
+      data: { status: 'archived', archived_at: new Date() },
+    });
+    let c = await categoriesAdmin.update(
+      CAT.accueil,
+      { archived: true, version: updated.version },
+      admin,
+    );
+    c = await categoriesAdmin.update(
+      CAT.accueil,
+      { archived: false, version: c.version },
+      admin,
+    );
+    await badges.ensureCatalog();
+    expect(
+      (await prisma.badge_definition.findFirst({
+        where: {
+          family: 'volunteer_category',
+          ref_key: CAT.accueil,
+          tier: 'gold',
+        },
+      }))!.status,
+    ).toBe('archived');
+    const history = await categoriesAdmin.history(CAT.accueil);
+    expect(history.map((h) => h.action)).toEqual([
+      'reactivate',
+      'archive',
+      'update_label',
+    ]);
+    await categoriesAdmin.update(
+      CAT.accueil,
+      { label: null, version: c.version },
+      admin,
+    );
+  });
+
+  it('catégories (6d.4) : créations et libellés concurrents équivalents, un seul accepté (contrainte SQL)', async () => {
+    const admin = users.admin;
+    const results = await Promise.allSettled([
+      categoriesAdmin.create({ name: `Sécurité 6b ${SUFFIX}` }, admin),
+      categoriesAdmin.create({ name: `securite 6b ${SUFFIX}` }, admin),
+      categoriesAdmin.create({ name: `SÉCURITÉ-6b-${SUFFIX}` }, admin),
+    ]);
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    expect(ok).toHaveLength(1);
+    for (const r of results)
+      if (r.status === 'rejected')
+        expect((r.reason as HttpException).getResponse()).toMatchObject({
+          code: 'CATEGORY_EXISTS',
+        });
+    const winner = (ok[0] as PromiseFulfilledResult<{ name: string }>).value;
+    expect(
+      await prisma.skill_category_key.findMany({
+        where: { category_name: winner.name },
+        select: { key: true, kind: true },
+      }),
+    ).toEqual([{ key: `securite 6b ${SUFFIX}`, kind: 'name' }]);
+    // Libellé d'une catégorie contre identifiant d'une nouvelle, en concurrence
+    const other = await categoriesAdmin.create(
+      { name: `Gardiennage 6b ${SUFFIX}` },
+      admin,
+    );
+    const race = await Promise.allSettled([
+      categoriesAdmin.update(
+        other.name,
+        { label: `Surveillance 6b ${SUFFIX}`, version: other.version },
+        admin,
+      ),
+      categoriesAdmin.create({ name: `surveillance 6b ${SUFFIX}` }, admin),
+    ]);
+    expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    // Libellé libéré puis réutilisable ; identifiant toujours réservé
+    const all = await prisma.skill_category_key.findMany({
+      where: { category_name: { in: [winner.name, other.name] } },
+    });
+    expect(
+      all.some((k) => k.kind === 'name' && k.category_name === other.name),
+    ).toBe(true);
   });
 
   it('anonymisation : faits et badges personnels supprimés, plus aucune progression ; bénévole toujours compté par l’association', async () => {

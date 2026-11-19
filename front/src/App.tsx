@@ -53,6 +53,10 @@ import EngagementOverviewPage from "./pages/engagement/EngagementOverviewPage";
 import MyBadgesPage from "./pages/engagement/MyBadgesPage";
 import KarmaHistoryPage from "./pages/engagement/KarmaHistoryPage";
 import MyReviewsPage from "./pages/engagement/MyReviewsPage";
+import ReviewModerationPage from "./pages/admin/reputation/ReviewModerationPage";
+import BadgesAdminPage from "./pages/admin/reputation/BadgesAdminPage";
+import MissionCategoriesAdminPage from "./pages/admin/reputation/MissionCategoriesAdminPage";
+import TaskPresetsAdminPage from "./pages/admin/reputation/TaskPresetsAdminPage";
 import ClubReputationLayout from "./pages/club-reputation/ClubReputationLayout";
 import ClubReputationOverviewPage from "./pages/club-reputation/ClubReputationOverviewPage";
 import ClubBadgesPage from "./pages/club-reputation/ClubBadgesPage";
@@ -74,6 +78,10 @@ const App = () => {
                 <Route path="associations" element={<AdminClubsPage />} />
                 <Route path="domains" element={<DomainsPage />} />
                 <Route path="skills" element={<SkillsAdminPage />} />
+                <Route path="moderation" element={<ReviewModerationPage />} />
+                <Route path="badges" element={<BadgesAdminPage />} />
+                <Route path="categories" element={<MissionCategoriesAdminPage />} />
+                <Route path="modeles" element={<TaskPresetsAdminPage />} />
               </Route>
             </Route>
 

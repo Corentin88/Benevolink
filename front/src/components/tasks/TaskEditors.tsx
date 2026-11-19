@@ -163,6 +163,8 @@ export const TaskEditorModal = ({
     setName(preset.name);
     setType(preset.type);
     setSkills(preset.skills);
+    // Description du modèle copiée (6d.4) : la mission n'en dépend plus ensuite
+    if (preset.description && !description.trim()) setDescription(preset.description);
     if (preset.category && catalog.some((c) => c.name === preset.category && !c.archived_at))
       setCategory(preset.category);
     setSlots((list) => list.map((s, i) => (i === 0 ? { ...s, capacity: String(preset.number_of_volunteer || 1) } : s)));
@@ -242,7 +244,7 @@ export const TaskEditorModal = ({
             <option value="">Choisir une catégorie</option>
             {choices.map((c) => (
               <option key={c.name} value={c.name}>
-                {c.name}
+                {c.displayName ?? c.name}
                 {c.archived_at ? " (archivée)" : ""}
               </option>
             ))}
@@ -252,7 +254,8 @@ export const TaskEditorModal = ({
           </span>
           {!task?.category && (task?.categories.length ?? 0) > 1 && (
             <span className="block text-xs font-normal text-ink-subtle mt-1">
-              Ancienne classification conservée : {task!.categories.join(", ")}.
+              Ancienne classification conservée :{" "}
+              {task!.categories.map((n) => catalog.find((c) => c.name === n)?.displayName ?? n).join(", ")}.
             </span>
           )}
         </label>

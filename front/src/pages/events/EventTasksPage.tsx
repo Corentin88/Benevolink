@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { useCategoryLabel } from "../../services/hooks/use-mission-category.service";
 import { Ban, CalendarClock, ClipboardList, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
@@ -56,6 +57,7 @@ type Pending =
  * phase, créneaux personnalisables, besoins et places restantes issus des affectations réelles.
  */
 const EventTasksPage = () => {
+  const categoryLabel = useCategoryLabel();
   const params = useParams();
   const eventId = Number(params.id);
   const { data: event, isLoading, isError } = useOneEvent(Number.isInteger(eventId) ? eventId : 0);
@@ -196,7 +198,7 @@ const EventTasksPage = () => {
                             {task.categories.length > 0 ? (
                               task.categories.map((c) => (
                                 <Badge key={c} tone="brand">
-                                  {c}
+                                  {categoryLabel(c)}
                                 </Badge>
                               ))
                             ) : (

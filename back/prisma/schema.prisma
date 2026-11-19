@@ -258,12 +258,31 @@ model skill {
 /// sélectionnable pour une nouvelle mission, conservée pour l'historique et les badges.
 model skill_category {
   name                      String                      @id @unique(map: "name") @db.VarChar(100)
+  /// Libellé d'affichage (6d.4) : corrige un intitulé sans toucher l'identifiant `name` ; null = `name`
+  label                     String?                     @db.VarChar(100)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version                   Int                         @default(1)
   archived_at               DateTime?                   @db.DateTime(0)
+  keys                      skill_category_key[]
   skill_has_category        skill_has_category[]
   task_skill_category       task_skill_category[]
   taskpreset_skill_category taskpreset_skill_category[]
 
   @@index([name], map: "SKILL_CATEGORY_index_0")
+}
+
+/// Intitulés réservés des catégories (6d.4) : `key` = intitulé normalisé (accents, casse,
+/// ponctuation ignorés, `normalizeCategory`), clé primaire = unicité garantie par MariaDB entre
+/// TOUS les identifiants et libellés, y compris en cas de créations concurrentes. Une ligne
+/// `name` par catégorie, une ligne `label` si le libellé normalisé diffère de l'identifiant.
+model skill_category_key {
+  key           String         @id @db.VarChar(100)
+  category_name String         @db.VarChar(100)
+  /// name | label
+  kind          String         @db.VarChar(10)
+  category      skill_category @relation(fields: [category_name], references: [name], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([category_name, kind])
 }
 
 model skill_has_category {
@@ -724,6 +743,12 @@ model task_preset {
   status                    task_preset_status
   type                      task_preset_type
   number_of_volunteer       Int
+  /// Description proposée à la mission créée depuis le modèle (6d.4, copiée : jamais rétroactive)
+  description               String?                     @db.Text
+  /// Archivé (6d.4) : plus proposé aux organisateurs, conservé
+  archived_at               DateTime?                   @db.DateTime(0)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version                   Int                         @default(1)
   /// Catégorie de mission suggérée par le modèle (6b)
   taskpreset_skill_category taskpreset_skill_category[]
   /// Compétences suggérées : compétences publiées du catalogue (comme task_skill)
@@ -1247,23 +1272,28 @@ enum badge_definition_status {
 /// n'est plus attribué ni retiré : les attributions existantes restent acquises. Nom et
 /// description figés à la création (un renommage du référentiel ne les modifie pas).
 model badge_definition {
-  id          Int                     @id @default(autoincrement())
-  code        String                  @unique @db.VarChar(160)
-  beneficiary badge_beneficiary
-  family      badge_family
-  criterion   badge_criterion
+  id            Int                     @id @default(autoincrement())
+  code          String                  @unique @db.VarChar(160)
+  beneficiary   badge_beneficiary
+  family        badge_family
+  criterion     badge_criterion
   /// Catégorie (`skill_category.name`) ou domaine (`domain.name`) ; '' pour un badge général
-  ref_key     String                  @default("") @db.VarChar(100)
-  threshold   Int
-  tier        badge_tier?
-  name        String                  @db.VarChar(120)
-  description String                  @db.VarChar(255)
-  icon        String                  @db.VarChar(40)
-  status      badge_definition_status @default(active)
-  created_at  DateTime                @default(now()) @db.DateTime(0)
-  updated_at  DateTime                @updatedAt @db.DateTime(0)
-  archived_at DateTime?               @db.DateTime(0)
-  awards      badge_award[]
+  ref_key       String                  @default("") @db.VarChar(100)
+  threshold     Int
+  tier          badge_tier?
+  name          String                  @db.VarChar(120)
+  description   String                  @db.VarChar(255)
+  icon          String                  @db.VarChar(40)
+  status        badge_definition_status @default(active)
+  created_at    DateTime                @default(now()) @db.DateTime(0)
+  updated_at    DateTime                @updatedAt @db.DateTime(0)
+  archived_at   DateTime?               @db.DateTime(0)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version       Int                     @default(1)
+  /// Rattrapage silencieux effectué (6d.4) : null = définition nouvelle ou réactivée, à
+  /// réconcilier par le cycle de vie (file persistante, reprise après interruption)
+  reconciled_at DateTime?               @db.DateTime(0)
+  awards        badge_award[]
 
   @@unique([family, criterion, ref_key, threshold])
   @@index([beneficiary, status])
@@ -1559,4 +1589,20 @@ model review_moderation {
   @@index([review_id])
   @@index([response_id])
   @@index([report_id])
+}
+
+/// Journal en ajout seul des actions d'administration du catalogue (6d.4) : badges, catégories,
+/// modèles de tâches. `actor_id` sans clé étrangère (compte admin protégé de la suppression).
+model admin_action_log {
+  id         Int      @id @default(autoincrement())
+  actor_id   Int?
+  /// badge_definition | skill_category | task_preset
+  entity     String   @db.VarChar(40)
+  entity_key String   @db.VarChar(160)
+  action     String   @db.VarChar(40)
+  details    Json?
+  created_at DateTime @db.DateTime(0)
+
+  @@index([entity, entity_key])
+  @@index([created_at])
 }

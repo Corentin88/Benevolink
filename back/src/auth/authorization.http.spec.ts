@@ -37,6 +37,12 @@ import { BadgeController } from 'src/badge/badge.controller';
 import { BadgeService } from 'src/badge/badge.service';
 import { KarmaController } from 'src/karma/karma.controller';
 import { KarmaService } from 'src/karma/karma.service';
+import { BadgeAdminController } from 'src/badge/badge-admin.controller';
+import { BadgeAdminService } from 'src/badge/badge-admin.service';
+import { SkillCategoryController } from 'src/skill_category/skill_category.controller';
+import { SkillCategoryService } from 'src/skill_category/skill_category.service';
+import { TaskPresetController } from 'src/task_preset/task_preset.controller';
+import { TaskPresetService } from 'src/task_preset/task_preset.service';
 import { ClubService } from 'src/club/club.service';
 
 const SECRET = 'test-secret-p0-3';
@@ -72,10 +78,27 @@ describe('Autorisations HTTP (P0-3)', () => {
     moderate: jest.fn().mockResolvedValue({}),
     listReports: jest.fn().mockResolvedValue({}),
     organizationModeration: jest.fn().mockResolvedValue({}),
+    openReportCounts: jest.fn().mockResolvedValue({ open: 0 }),
   };
   const badgeService = {
     organizationReputation: jest.fn().mockResolvedValue({}),
     organizationBadges: jest.fn().mockResolvedValue({}),
+  };
+  const badgeAdminService = {
+    settings: jest.fn().mockReturnValue({}),
+    list: jest.fn().mockResolvedValue({}),
+    create: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+    archive: jest.fn().mockResolvedValue({}),
+  };
+  const categoryService = {
+    findAll: jest.fn().mockResolvedValue([]),
+    adminList: jest.fn().mockResolvedValue([]),
+    update: jest.fn().mockResolvedValue({}),
+  };
+  const presetService = {
+    adminList: jest.fn().mockResolvedValue([]),
+    update: jest.fn().mockResolvedValue({}),
   };
   const karmaService = {
     organizationKarma: jest.fn().mockResolvedValue({}),
@@ -109,6 +132,9 @@ describe('Autorisations HTTP (P0-3)', () => {
         ClubController,
         BadgeController,
         KarmaController,
+        BadgeAdminController,
+        SkillCategoryController,
+        TaskPresetController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
@@ -130,6 +156,9 @@ describe('Autorisations HTTP (P0-3)', () => {
         { provide: ClubService, useValue: clubService },
         { provide: BadgeService, useValue: badgeService },
         { provide: KarmaService, useValue: karmaService },
+        { provide: BadgeAdminService, useValue: badgeAdminService },
+        { provide: SkillCategoryService, useValue: categoryService },
+        { provide: TaskPresetService, useValue: presetService },
       ],
     }).compile();
 
@@ -509,6 +538,99 @@ describe('Autorisations HTTP (P0-3)', () => {
         .set(auth(1, user_role.volunteer))
         .send([])
         .expect(404);
+    });
+  });
+
+  describe('Administration de la réputation (lot 6d.4)', () => {
+    const routes: [string, string, object][] = [
+      ['get', '/admin/review-reports/summary', {}],
+      ['get', '/admin/review-reports', {}],
+      ['get', '/admin/reputation/settings', {}],
+      ['get', '/admin/badges', {}],
+      ['post', '/admin/badges/3/archive', { version: 1 }],
+      ['get', '/admin/skill_categories', {}],
+      [
+        'patch',
+        '/admin/update-skill_category/Service',
+        { version: 1, label: 'Service' },
+      ],
+      ['get', '/task-preset/admin/task-presets', {}],
+      [
+        'patch',
+        '/task-preset/admin/update-TaskPreset/2',
+        { version: 1, name: 'Modèle' },
+      ],
+    ];
+    const call = (method: string, url: string) =>
+      (
+        request(app.getHttpServer()) as unknown as Record<
+          string,
+          (u: string) => request.Test
+        >
+      )[method](url);
+
+    it.each(routes)(
+      '%s %s : 401 sans compte, 403 bénévole/organisateur, admin autorisé',
+      async (method, url, body) => {
+        await call(method, url).send(body).expect(401);
+        await call(method, url)
+          .set(auth(1, user_role.volunteer))
+          .send(body)
+          .expect(403);
+        const res = await call(method, url)
+          .set(auth(2, user_role.admin))
+          .send(body);
+        expect([200, 201]).toContain(res.status);
+      },
+    );
+
+    it('DTO invalides refusés (400) avant le service', async () => {
+      const admin = auth(2, user_role.admin);
+      const valid = {
+        family: 'volunteer_general',
+        criterion: 'events',
+        threshold: 2,
+        name: 'N',
+        description: 'D',
+        icon: 'sprout',
+      };
+      for (const body of [
+        { ...valid, family: 'xp' },
+        { ...valid, criterion: 'duration' },
+        { ...valid, threshold: 0 },
+        { ...valid, name: '<b>N</b>' },
+        { ...valid, expression: '1+1' },
+      ])
+        await request(app.getHttpServer())
+          .post('/admin/badges')
+          .set(admin)
+          .send(body)
+          .expect(400);
+      expect(badgeAdminService.create).not.toHaveBeenCalled();
+      // Version obligatoire (verrou optimiste)
+      await request(app.getHttpServer())
+        .patch('/admin/update-skill_category/Service')
+        .set(admin)
+        .send({ label: 'X' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/admin/badges/3/archive')
+        .set(admin)
+        .send({})
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/admin/review-reports/4/decision')
+        .set(admin)
+        .send({ decision: 'uphold', note: '  ' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .get('/admin/review-reports?target=xp')
+        .set(admin)
+        .expect(400);
+    });
+
+    it('catalogue des catégories lisible sans compte (libellés affichés)', async () => {
+      await request(app.getHttpServer()).get('/skill_category').expect(200);
     });
   });
 

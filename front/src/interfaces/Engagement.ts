@@ -76,6 +76,8 @@ export interface BadgeDefinition {
   criterion: BadgeCriterion;
   /** Catégorie de mission ou domaine ; null pour un badge général */
   refKey: string | null;
+  /** Libellé affiché de la référence (libellé corrigé de la catégorie, 6d.4) */
+  refLabel?: string | null;
   threshold: number;
   tier: BadgeTier | null;
 }
@@ -91,6 +93,7 @@ export interface BadgeTrack {
   family: BadgeFamily;
   criterion: BadgeCriterion;
   refKey: string | null;
+  refLabel?: string | null;
   /** Valeur actuelle du critère (faits validés) */
   current: number;
   best: BadgeDefinition | null;
@@ -248,6 +251,7 @@ export interface OrganizationModeration {
 export interface BadgeHighlight {
   code: string;
   name: string;
+  refLabel?: string | null;
   icon: string;
   family: BadgeFamily;
   refKey: string | null;
