@@ -14,6 +14,8 @@ import { TaskModule } from './task/task.module';
 import { ScheduleModule } from './schedule/schedule.module';
 import { ApplicationModule } from './application/application.module';
 import { AttendanceModule } from './attendance/attendance.module';
+import { KarmaModule } from './karma/karma.module';
+import { BadgeModule } from './badge/badge.module';
 import { NotificationModule } from './notification/notification.module';
 import { SkillModule } from './skill/skill.module';
 import { SkillCategoryModule } from './skill_category/skill_category.module';
@@ -25,7 +27,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
 import { LogsModule } from './logsMs/logs.module';
 import { LoggingInterceptor } from './utils/interceptors/logging.interceptor';
 import { NatsModule } from './nats/nats.module';
-import { FeedbackOrganizationModule } from './feedback_organization/feedback_organization.module';
+import { ReviewModule } from './review/review.module';
 
 @Module({
   imports: [
@@ -44,13 +46,15 @@ import { FeedbackOrganizationModule } from './feedback_organization/feedback_org
     ScheduleModule,
     ApplicationModule,
     AttendanceModule,
+    KarmaModule,
+    BadgeModule,
     NotificationModule,
     SkillModule,
     SkillCategoryModule,
     TaskPresetModule,
     LogsModule,
     NatsModule,
-    FeedbackOrganizationModule,
+    ReviewModule,
     ThrottlerModule.forRoot({
       throttlers: [
         {

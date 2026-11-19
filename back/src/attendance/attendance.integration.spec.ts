@@ -3,6 +3,9 @@
  * départs anticipés, corrections tracées, concurrence, karma sans doublon, conservation.
  * Base benevolink_test, vrais services et Prisma. Créneaux posés directement en base (passés).
  */
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import {
   ForbiddenException,
@@ -75,6 +78,9 @@ describe('Suivi des participations (intégration)', () => {
     });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: evts.map((e) => e.id) } } },
+    });
     await prisma.task.deleteMany({
       where: { event_id: { in: evts.map((e) => e.id) } },
     });
@@ -161,7 +167,14 @@ describe('Suivi des participations (intégration)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      providers: [AttendanceService, ResourceAccessService, PrismaService],
+      providers: [
+        AttendanceService,
+        ResourceAccessService,
+        KarmaService,
+        BadgeService,
+        ReviewService,
+        PrismaService,
+      ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
     attendance = moduleRef.get(AttendanceService);

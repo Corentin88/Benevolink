@@ -8,6 +8,9 @@ import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 import { ScheduleModule } from 'src/schedule/schedule.module';
 import { ApplicationModule } from 'src/application/application.module';
+import { KarmaModule } from 'src/karma/karma.module';
+import { BadgeModule } from 'src/badge/badge.module';
+import { ReviewModule } from 'src/review/review.module';
 
 @Module({
   imports: [
@@ -16,6 +19,9 @@ import { ApplicationModule } from 'src/application/application.module';
     ResourceAccessModule,
     ScheduleModule,
     ApplicationModule,
+    KarmaModule,
+    BadgeModule,
+    ReviewModule,
   ],
   controllers: [EventController],
   providers: [EventService, EventLifecycleService, GeocodingService],

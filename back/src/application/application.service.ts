@@ -32,6 +32,9 @@ import {
 } from 'src/task/task-view';
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
+import { KarmaService } from 'src/karma/karma.service';
+import { KARMA_SCALE } from 'src/karma/karma-rules';
+import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
   eventTeam,
@@ -50,6 +53,10 @@ import {
   safeFileName,
   sniffAttachmentType,
 } from './application-rules';
+import {
+  relevantExperience,
+  volunteerHighlights,
+} from 'src/badge/badge.service';
 import {
   ApplyDto,
   DecideApplicationDto,
@@ -128,6 +135,7 @@ export class ApplicationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resourceAccess: ResourceAccessService,
+    private readonly karma: KarmaService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -506,6 +514,7 @@ export class ApplicationService {
     const now = new Date();
     const penalty = dto.justified ? false : dto.penaltyApplicable === true;
     await readCommitted(this.prisma, async (tx) => {
+      await this.karma.lockVolunteer(tx, w.user_id);
       const { count } = await tx.assignment_withdrawal.updateMany({
         where: { id, status: withdrawal_status.pending_review },
         data: {
@@ -537,6 +546,8 @@ export class ApplicationService {
           decided_at: now,
         },
       });
+      // Lot 6a : pénalité retenue (−5) ou aucune, dans la même transaction
+      await this.karma.reconcileVolunteer(tx, w.user_id, w.slot.task.event_id);
       // Conservation minimale : justificatif effacé au plus tard 30 jours après l'examen
       const purge = attachmentPurgeDate(
         now,
@@ -1044,7 +1055,15 @@ export class ApplicationService {
           end: true,
           capacity: true,
           status: true,
-          task: { select: { id: true, name: true } },
+          task: {
+            select: {
+              id: true,
+              name: true,
+              task_skill_category: {
+                select: { skill_CATEGORY_NAME: true },
+              },
+            },
+          },
           _count: {
             select: {
               task_assign: { where: SEAT_HOLDING },
@@ -1117,7 +1136,14 @@ export class ApplicationService {
         end: s.end,
         capacity: s.capacity,
         status: s.status,
-        task: s.task,
+        task: {
+          id: s.task.id,
+          name: s.task.name,
+          /** Catégorie(s) de mission : identifiants stables du catalogue */
+          categories: s.task.task_skill_category.map(
+            (c) => c.skill_CATEGORY_NAME,
+          ),
+        },
         held,
         offered,
         free: freeSeats(s.capacity, held, offered),
@@ -1276,7 +1302,49 @@ export class ApplicationService {
       };
     });
 
-    return { event, slots: slotViews, applications };
+    // Lot 6a : score de karma (nombre seul) des candidats, vue déjà réservée à l'équipe
+    const scores = await this.karma.scoresOf(rows.map((r) => r.user));
+    // Lot 6c : réputation (avis publiés seulement), une requête groupée pour toute la liste
+    const reputations = await ReviewService.summaries(
+      this.prisma,
+      'volunteer_review',
+      rows.map((r) => r.user.id),
+    );
+    // Lot 6d.3 : participations validées et badges utiles (participation, catégorie de la
+    // mission), deux requêtes groupées ; information seule : aucun tri ni refus automatique
+    const categoriesOf = new Map(
+      slots.map((s) => [
+        s.id,
+        s.task.task_skill_category.map((c) => c.skill_CATEGORY_NAME),
+      ]),
+    );
+    const highlights = await volunteerHighlights(
+      this.prisma,
+      rows.map((r) => r.user.id),
+      [...categoriesOf.values()].flat(),
+    );
+    return {
+      event,
+      slots: slotViews,
+      /** Bornes du karma (lot 6e) : affichage « n / max » sans constante côté front */
+      karmaScale: {
+        initial: KARMA_SCALE.initial,
+        min: KARMA_SCALE.min,
+        max: KARMA_SCALE.max,
+      },
+      applications: applications.map((a) => ({
+        ...a,
+        volunteer: {
+          ...a.volunteer,
+          karma: scores.get(a.volunteer.id) ?? null,
+          reviews: reputations.get(a.volunteer.id) ?? null,
+          experience: relevantExperience(
+            highlights.get(a.volunteer.id),
+            categoriesOf.get(a.slotId) ?? [],
+          ),
+        },
+      })),
+    };
   }
 
   /** Désistements des créneaux d'un événement (équipe) : motifs, justificatif (métadonnées), décision. */

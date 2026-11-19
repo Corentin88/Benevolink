@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { useCategoryLabel } from "../../services/hooks/use-mission-category.service";
 import { Ban, CalendarClock, ClipboardList, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
@@ -56,6 +57,7 @@ type Pending =
  * phase, créneaux personnalisables, besoins et places restantes issus des affectations réelles.
  */
 const EventTasksPage = () => {
+  const categoryLabel = useCategoryLabel();
   const params = useParams();
   const eventId = Number(params.id);
   const { data: event, isLoading, isError } = useOneEvent(Number.isInteger(eventId) ? eventId : 0);
@@ -192,19 +194,20 @@ const EventTasksPage = () => {
                         <div className="min-w-0">
                           <h3 className="text-base font-semibold text-ink">{task.name}</h3>
                           <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>
-                          {task.skills.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {task.skills.map((c) => (
-                                <Badge key={c}>{c}</Badge>
-                              ))}
-                            </div>
-                          )}
-                          {task.skills.length === 0 && task.legacy_skill_categories.length > 0 && !readOnly && (
-                            <p className="text-xs text-ink-subtle mt-2">
-                              Anciennes catégories en archive ({task.legacy_skill_categories.join(", ")}) : choisissez les
-                              compétences du catalogue via « Modifier la tâche ».
-                            </p>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {task.categories.length > 0 ? (
+                              task.categories.map((c) => (
+                                <Badge key={c} tone="brand">
+                                  {categoryLabel(c)}
+                                </Badge>
+                              ))
+                            ) : (
+                              !readOnly && <Badge tone="warning">Catégorie à choisir</Badge>
+                            )}
+                            {task.skills.map((c) => (
+                              <Badge key={c}>{c}</Badge>
+                            ))}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2 text-sm text-ink-muted">
                           <Users className="w-4 h-4" aria-hidden="true" />
@@ -345,6 +348,7 @@ const EventTasksPage = () => {
           timezone={tz}
           defaultDate={defaultDate}
           presets={presets}
+          categoryRequired={!isDraft}
           onClose={() => setEditor(null)}
           onSave={async (input, slots) => {
             if (editor.task) {

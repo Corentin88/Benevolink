@@ -177,6 +177,9 @@ describe('Suppression de compte et catalogue de compétences (intégration)', ()
       await prisma.task_slot.deleteMany({
         where: { task_id: { in: taskIds } },
       });
+      await prisma.task_skill_category.deleteMany({
+        where: { task: { id: { in: taskIds } } },
+      });
       await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
       await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
       await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });

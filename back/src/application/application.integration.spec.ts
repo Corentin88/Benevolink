@@ -3,6 +3,9 @@
  * chevauchements, concurrence, compatibilité avec les reconfirmations, conservation.
  * Base benevolink_test, vrais services et Prisma (notifications simulées).
  */
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import {
   ForbiddenException,
@@ -94,6 +97,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: eventIds } } },
+    });
     await prisma.task.deleteMany({ where: { event_id: { in: eventIds } } });
     await prisma.event_domain.deleteMany({
       where: { event_id: { in: eventIds } },
@@ -148,6 +154,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         name: 'Bar',
         description: 'Tenue du bar',
         type: task_type.during,
+        category: 'Autre',
         slots: [
           { start: at(10, 10), end: at(10, 14), capacity: 2 },
           { start: at(10, 15), end: at(10, 18), capacity: 1 },
@@ -161,6 +168,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         name: 'Accueil',
         description: 'Accueil du public',
         type: task_type.during,
+        category: 'Autre',
         slots: [{ start: at(10, 12), end: at(10, 16), capacity: 3 }],
       },
       users.owner,
@@ -195,6 +203,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ScheduleService,
         ApplicationService,
         ResourceAccessService,
+        KarmaService,
+        BadgeService,
+        ReviewService,
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -209,6 +220,12 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    // Lot 6b : catégorie de mission du catalogue utilisée par les tâches de test
+    await prisma.skill_category.upsert({
+      where: { name: 'Autre' },
+      update: { archived_at: null },
+      create: { name: 'Autre' },
+    });
     tasks = moduleRef.get(TaskService);
     events = moduleRef.get(EventService);
     schedule = moduleRef.get(ScheduleService);

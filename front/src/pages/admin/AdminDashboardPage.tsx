@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { ArrowRight, Building2, Tags, Users } from "lucide-react";
+import { ArrowRight, Building2, Flag, Tags, Users } from "lucide-react";
+import { useOpenReportCount } from "../../services/hooks/use-admin-reputation.service";
 import SectionHeader from "../../components/ui/SectionHeader";
 import StatCard from "../../components/ui/StatCard";
 import Card from "../../components/ui/Card";
@@ -22,6 +23,8 @@ const AdminDashboardPage = () => {
   const users = useGetUsers();
   const clubs = useAdminClubs();
   const domains = useGetDomain();
+  // Lot 6d.4 : dossiers de modération en attente (aucun e-mail aux admins)
+  const reports = useOpenReportCount();
 
   const userList = users.data ?? [];
   const clubList = clubs.data ?? [];
@@ -70,6 +73,14 @@ const AdminDashboardPage = () => {
           icon={Tags}
           value={domains.data ? domains.data.length : undefined}
         />
+        <Link to="/admin/moderation" className="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <StatCard
+            label="Signalements en attente"
+            icon={Flag}
+            value={reports.data?.open}
+            detail={reports.data && `${reports.data.reviews} contestation(s) · ${reports.data.responses} réponse(s) signalée(s)`}
+          />
+        </Link>
       </section>
 
       {(users.isError || clubs.isError || domains.isError) && (

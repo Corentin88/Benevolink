@@ -3,6 +3,9 @@
  * engagements, chevauchements, capacité, concurrence, expiration sans réponse.
  * Base benevolink_test, vrais services et Prisma (notifications simulées).
  */
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
 import {
   BadRequestException,
@@ -90,6 +93,9 @@ describe('Reports et reconfirmations (intégration)', () => {
     await prisma.user_apply_task.deleteMany({ where: taskWhere });
     await prisma.task_assign.deleteMany({ where: taskWhere });
     await prisma.task_slot.deleteMany({ where: taskWhere });
+    await prisma.task_skill_category.deleteMany({
+      where: { task: { event_id: { in: eventIds } } },
+    });
     await prisma.task.deleteMany({ where: { event_id: { in: eventIds } } });
     await prisma.event_domain.deleteMany({
       where: { event_id: { in: eventIds } },
@@ -121,6 +127,8 @@ describe('Reports et reconfirmations (intégration)', () => {
     name: 'Bar',
     description: 'Tenue du bar',
     type: task_type.during,
+    // Lot 6b : catégorie de mission (obligatoire hors brouillon et à la publication)
+    category: 'Autre',
     slots: [
       { start: at(10, 10), end: at(10, 14), capacity: 3 },
       { start: at(11, 10), end: at(11, 14), capacity: 2 },
@@ -222,6 +230,9 @@ describe('Reports et reconfirmations (intégration)', () => {
         ScheduleService,
         ReconfirmationService,
         ResourceAccessService,
+        KarmaService,
+        BadgeService,
+        ReviewService,
         PrismaService,
         DomainService,
         SkillCategoryService,
@@ -236,6 +247,12 @@ describe('Reports et reconfirmations (intégration)', () => {
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
+    // Lot 6b : catégorie de mission du catalogue utilisée par les tâches de test
+    await prisma.skill_category.upsert({
+      where: { name: 'Autre' },
+      update: { archived_at: null },
+      create: { name: 'Autre' },
+    });
     tasks = moduleRef.get(TaskService);
     events = moduleRef.get(EventService);
     schedule = moduleRef.get(ScheduleService);

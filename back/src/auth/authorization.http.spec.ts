@@ -26,9 +26,23 @@ import { EventController } from 'src/event/event.controller';
 import { EventService } from 'src/event/event.service';
 import { AddressController } from 'src/address/address.controller';
 import { AddressService } from 'src/address/address.service';
-import { FeedbackOrganizationController } from 'src/feedback_organization/feedback_organization.controller';
-import { FeedbackOrganizationService } from 'src/feedback_organization/feedback_organization.service';
+import {
+  ReviewAdminController,
+  ReviewController,
+} from 'src/review/review.controller';
+import { ReviewService } from 'src/review/review.service';
+import { ReviewModerationService } from 'src/review/review-moderation.service';
 import { ClubController } from 'src/club/club.controller';
+import { BadgeController } from 'src/badge/badge.controller';
+import { BadgeService } from 'src/badge/badge.service';
+import { KarmaController } from 'src/karma/karma.controller';
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeAdminController } from 'src/badge/badge-admin.controller';
+import { BadgeAdminService } from 'src/badge/badge-admin.service';
+import { SkillCategoryController } from 'src/skill_category/skill_category.controller';
+import { SkillCategoryService } from 'src/skill_category/skill_category.service';
+import { TaskPresetController } from 'src/task_preset/task_preset.controller';
+import { TaskPresetService } from 'src/task_preset/task_preset.service';
 import { ClubService } from 'src/club/club.service';
 
 const SECRET = 'test-secret-p0-3';
@@ -55,9 +69,40 @@ describe('Autorisations HTTP (P0-3)', () => {
     remove: jest.fn(),
     create: jest.fn(),
   };
-  const feedbackService = {
-    createMany: jest.fn().mockResolvedValue([]),
-    getFeedbackPageData: jest.fn().mockResolvedValue({}),
+  const reviewService = {
+    submitVolunteerReview: jest.fn().mockResolvedValue({}),
+    organizationReviews: jest.fn().mockResolvedValue({}),
+  };
+  const moderationService = {
+    report: jest.fn().mockResolvedValue({}),
+    moderate: jest.fn().mockResolvedValue({}),
+    listReports: jest.fn().mockResolvedValue({}),
+    organizationModeration: jest.fn().mockResolvedValue({}),
+    openReportCounts: jest.fn().mockResolvedValue({ open: 0 }),
+  };
+  const badgeService = {
+    organizationReputation: jest.fn().mockResolvedValue({}),
+    organizationBadges: jest.fn().mockResolvedValue({}),
+  };
+  const badgeAdminService = {
+    settings: jest.fn().mockReturnValue({}),
+    list: jest.fn().mockResolvedValue({}),
+    create: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+    archive: jest.fn().mockResolvedValue({}),
+  };
+  const categoryService = {
+    findAll: jest.fn().mockResolvedValue([]),
+    adminList: jest.fn().mockResolvedValue([]),
+    update: jest.fn().mockResolvedValue({}),
+  };
+  const presetService = {
+    adminList: jest.fn().mockResolvedValue([]),
+    update: jest.fn().mockResolvedValue({}),
+  };
+  const karmaService = {
+    organizationKarma: jest.fn().mockResolvedValue({}),
+    organizationHistory: jest.fn().mockResolvedValue({}),
   };
 
   const tokenFor = (userId: number, role: user_role) =>
@@ -82,8 +127,14 @@ describe('Autorisations HTTP (P0-3)', () => {
         UserController,
         EventController,
         AddressController,
-        FeedbackOrganizationController,
+        ReviewController,
+        ReviewAdminController,
         ClubController,
+        BadgeController,
+        KarmaController,
+        BadgeAdminController,
+        SkillCategoryController,
+        TaskPresetController,
       ],
       providers: [
         { provide: APP_GUARD, useClass: AuthGuard },
@@ -100,8 +151,14 @@ describe('Autorisations HTTP (P0-3)', () => {
         { provide: AccountSecurityService, useValue: {} },
         { provide: EventService, useValue: eventService },
         { provide: AddressService, useValue: addressService },
-        { provide: FeedbackOrganizationService, useValue: feedbackService },
+        { provide: ReviewService, useValue: reviewService },
+        { provide: ReviewModerationService, useValue: moderationService },
         { provide: ClubService, useValue: clubService },
+        { provide: BadgeService, useValue: badgeService },
+        { provide: KarmaService, useValue: karmaService },
+        { provide: BadgeAdminService, useValue: badgeAdminService },
+        { provide: SkillCategoryService, useValue: categoryService },
+        { provide: TaskPresetService, useValue: presetService },
       ],
     }).compile();
 
@@ -363,75 +420,232 @@ describe('Autorisations HTTP (P0-3)', () => {
     });
   });
 
-  describe('S6 — POST /feedback/:eventId', () => {
-    const valid = [{ recommendation: true, user_id: 30, task_id: 100 }];
+  describe('S6 — évaluations (lot 6c)', () => {
+    const valid = { punctuality: 5, communication: 4, commitment: 3 };
+    const url = '/event/5/reviews/volunteers/30';
 
     it('refusé sans authentification', async () => {
-      await request(app.getHttpServer())
-        .post('/feedback/5')
-        .send(valid)
-        .expect(401);
-      expect(feedbackService.createMany).not.toHaveBeenCalled();
-    });
-
-    it("compte non gestionnaire de l'événement : refusé par le service (403)", async () => {
-      feedbackService.createMany.mockRejectedValueOnce(
-        new ForbiddenException(),
-      );
-      await request(app.getHttpServer())
-        .post('/feedback/5')
-        .set(auth(3, user_role.volunteer))
-        .send(valid)
-        .expect(403);
-      expect(feedbackService.createMany).toHaveBeenCalledWith(
-        5,
-        expect.anything(),
-        expect.objectContaining({ userId: 3 }),
-      );
+      await request(app.getHttpServer()).post(url).send(valid).expect(401);
+      expect(reviewService.submitVolunteerReview).not.toHaveBeenCalled();
     });
 
     it.each([
-      ['user_id manquant', [{ recommendation: true, task_id: 100 }]],
-      [
-        'recommendation non booléen',
-        [{ recommendation: 'oui', user_id: 30, task_id: 100 }],
-      ],
-      [
-        'champ inconnu',
-        [{ recommendation: true, user_id: 30, task_id: 100, id: 1 }],
-      ],
-      [
-        'corps non tableau',
-        { recommendation: true, user_id: 30, task_id: 100 },
-      ],
+      ['note 0', { ...valid, punctuality: 0 }],
+      ['note 6', { ...valid, communication: 6 }],
+      ['note décimale', { ...valid, commitment: 3.5 }],
+      ['note texte', { ...valid, commitment: '4' }],
+      ['critère manquant', { punctuality: 5, communication: 4 }],
+      ['commentaire trop long', { ...valid, comment: 'x'.repeat(1001) }],
+      ['champ inconnu', { ...valid, recommendation: true }],
     ])('rejette un DTO invalide (%s)', async (_label, body) => {
       await request(app.getHttpServer())
-        .post('/feedback/5')
+        .post(url)
         .set(auth(1, user_role.volunteer))
         .send(body)
         .expect(400);
-      expect(feedbackService.createMany).not.toHaveBeenCalled();
+      expect(reviewService.submitVolunteerReview).not.toHaveBeenCalled();
     });
 
-    it('rejette un eventId non numérique', async () => {
+    it('commentaire de 1 000 caractères accepté, paramètres transmis', async () => {
+      const body = { ...valid, comment: 'x'.repeat(1000) };
       await request(app.getHttpServer())
-        .post('/feedback/abc')
+        .post(url)
         .set(auth(1, user_role.volunteer))
-        .send(valid)
+        .send(body)
+        .expect(201);
+      expect(reviewService.submitVolunteerReview).toHaveBeenCalledWith(
+        5,
+        30,
+        body,
+        expect.objectContaining({ userId: 1 }),
+      );
+    });
+
+    it('signalement sans motif valide refusé', async () => {
+      await request(app.getHttpServer())
+        .post('/reviews/9/reports')
+        .set(auth(1, user_role.volunteer))
+        .send({ reason: 'pas-un-motif' })
         .expect(400);
     });
 
-    it('transmet eventId, DTO validés et utilisateur au service', async () => {
+    it('modération réservée aux admins', async () => {
+      await request(app.getHttpServer())
+        .post('/admin/reviews/9/moderation')
+        .set(auth(1, user_role.volunteer))
+        .send({ action: 'hide', reason: 'Abus' })
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/admin/review-reports')
+        .set(auth(1, user_role.volunteer))
+        .expect(403);
+      expect(moderationService.moderate).not.toHaveBeenCalled();
+      await request(app.getHttpServer())
+        .post('/admin/reviews/9/moderation')
+        .set(auth(2, user_role.admin))
+        .send({ action: 'hide', reason: 'Abus' })
+        .expect(201);
+    });
+
+    it('modération sans motif refusée', async () => {
+      await request(app.getHttpServer())
+        .post('/admin/reviews/9/moderation')
+        .set(auth(2, user_role.admin))
+        .send({ action: 'hide', reason: '   ' })
+        .expect(400);
+    });
+
+    it('avis publics d’une association consultables sans compte', async () => {
+      await request(app.getHttpServer()).get('/club/7/reviews').expect(200);
+      expect(reviewService.organizationReviews).toHaveBeenCalledWith(
+        7,
+        undefined,
+        {},
+      );
+    });
+
+    it('réputation d’une association (lot 6d.2) : seule la synthèse est publique', async () => {
+      await request(app.getHttpServer()).get('/club/7/reputation').expect(200);
+      expect(badgeService.organizationReputation).toHaveBeenCalledWith(
+        7,
+        undefined,
+      );
+      // Données de gestion : jamais sans compte (l'équipe est vérifiée par le service)
+      for (const url of [
+        '/club/7/reviews/moderation',
+        '/club/7/karma/history',
+        '/club/7/badges',
+        '/club/7/karma',
+        // Lot 6d.3 : profil d'un bénévole, contexte d'événement seulement
+        '/event/5/volunteers/30/profile',
+      ])
+        await request(app.getHttpServer()).get(url).expect(401);
+      expect(moderationService.organizationModeration).not.toHaveBeenCalled();
+      expect(karmaService.organizationHistory).not.toHaveBeenCalled();
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation')
+        .set(auth(1, user_role.volunteer))
+        .expect(200);
+      expect(moderationService.organizationModeration).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ userId: 1 }),
+        {},
+      );
+      // Pagination (lot 6e) : paramètres validés
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation?kind=reports&cursor=12&limit=5')
+        .set(auth(1, user_role.volunteer))
+        .expect(200);
+      expect(moderationService.organizationModeration).toHaveBeenLastCalledWith(
+        7,
+        expect.objectContaining({ userId: 1 }),
+        { kind: 'reports', cursor: 12, limit: 5 },
+      );
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation?kind=all')
+        .set(auth(1, user_role.volunteer))
+        .expect(400);
+    });
+
+    it('ancienne route POST /feedback/:eventId retirée', async () => {
       await request(app.getHttpServer())
         .post('/feedback/5')
         .set(auth(1, user_role.volunteer))
-        .send(valid)
-        .expect(201);
-      expect(feedbackService.createMany).toHaveBeenCalledWith(
-        5,
-        valid,
-        expect.objectContaining({ userId: 1 }),
-      );
+        .send([])
+        .expect(404);
+    });
+  });
+
+  describe('Administration de la réputation (lot 6d.4)', () => {
+    const routes: [string, string, object][] = [
+      ['get', '/admin/review-reports/summary', {}],
+      ['get', '/admin/review-reports', {}],
+      ['get', '/admin/reputation/settings', {}],
+      ['get', '/admin/badges', {}],
+      ['post', '/admin/badges/3/archive', { version: 1 }],
+      ['get', '/admin/skill_categories', {}],
+      [
+        'patch',
+        '/admin/update-skill_category/Service',
+        { version: 1, label: 'Service' },
+      ],
+      ['get', '/task-preset/admin/task-presets', {}],
+      [
+        'patch',
+        '/task-preset/admin/update-TaskPreset/2',
+        { version: 1, name: 'Modèle' },
+      ],
+    ];
+    const call = (method: string, url: string) =>
+      (
+        request(app.getHttpServer()) as unknown as Record<
+          string,
+          (u: string) => request.Test
+        >
+      )[method](url);
+
+    it.each(routes)(
+      '%s %s : 401 sans compte, 403 bénévole/organisateur, admin autorisé',
+      async (method, url, body) => {
+        await call(method, url).send(body).expect(401);
+        await call(method, url)
+          .set(auth(1, user_role.volunteer))
+          .send(body)
+          .expect(403);
+        const res = await call(method, url)
+          .set(auth(2, user_role.admin))
+          .send(body);
+        expect([200, 201]).toContain(res.status);
+      },
+    );
+
+    it('DTO invalides refusés (400) avant le service', async () => {
+      const admin = auth(2, user_role.admin);
+      const valid = {
+        family: 'volunteer_general',
+        criterion: 'events',
+        threshold: 2,
+        name: 'N',
+        description: 'D',
+        icon: 'sprout',
+      };
+      for (const body of [
+        { ...valid, family: 'xp' },
+        { ...valid, criterion: 'duration' },
+        { ...valid, threshold: 0 },
+        { ...valid, name: '<b>N</b>' },
+        { ...valid, expression: '1+1' },
+      ])
+        await request(app.getHttpServer())
+          .post('/admin/badges')
+          .set(admin)
+          .send(body)
+          .expect(400);
+      expect(badgeAdminService.create).not.toHaveBeenCalled();
+      // Version obligatoire (verrou optimiste)
+      await request(app.getHttpServer())
+        .patch('/admin/update-skill_category/Service')
+        .set(admin)
+        .send({ label: 'X' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/admin/badges/3/archive')
+        .set(admin)
+        .send({})
+        .expect(400);
+      await request(app.getHttpServer())
+        .post('/admin/review-reports/4/decision')
+        .set(admin)
+        .send({ decision: 'uphold', note: '  ' })
+        .expect(400);
+      await request(app.getHttpServer())
+        .get('/admin/review-reports?target=xp')
+        .set(admin)
+        .expect(400);
+    });
+
+    it('catalogue des catégories lisible sans compte (libellés affichés)', async () => {
+      await request(app.getHttpServer()).get('/skill_category').expect(200);
     });
   });
 

@@ -35,8 +35,10 @@ export interface Task {
     _count: { task_assign: number };
     /** Compétences recherchées : compétences publiées du catalogue (indicatives) */
     skills: string[];
-    /** Anciennes catégories (archive, lecture seule) à remplacer par des compétences */
-    legacy_skill_categories: string[];
+    /** Catégorie de mission (lot 6b) ; nulle si non classée ou ancienne tâche multi-catégories */
+    category: string | null;
+    /** Toutes les catégories de la mission (historique : parfois plusieurs) */
+    categories: string[];
     slots: TaskSlot[];
 }
 
@@ -62,4 +64,6 @@ export interface TaskInput {
     description: string;
     type: TaskPhase;
     skills: string[];
+    /** Catégorie de mission ; omise : inchangée */
+    category?: string;
 }

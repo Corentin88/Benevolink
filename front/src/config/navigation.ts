@@ -11,6 +11,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 import {
+  Award,
   Bell,
   ClipboardCheck,
   Building2,
@@ -29,6 +30,8 @@ import {
   Tags,
   UserRound,
   Users,
+  Flag,
+  Shapes,
 } from "lucide-react";
 import type { User } from "../interfaces/User";
 
@@ -87,6 +90,7 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
+        { label: "Mon engagement", to: "/mon-engagement", icon: Award },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
       ];
     case "organizer":
@@ -151,4 +155,9 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Associations", to: "/admin/associations", icon: Building2 },
   { label: "Domaines", to: "/admin/domains", icon: Tags },
   { label: "Compétences", to: "/admin/skills", icon: Sparkles },
+  // Lot 6d.4 : réputation et récompenses
+  { label: "Modération", to: "/admin/moderation", icon: Flag },
+  { label: "Badges", to: "/admin/badges", icon: Award },
+  { label: "Catégories de missions", to: "/admin/categories", icon: Shapes },
+  { label: "Modèles de tâches", to: "/admin/modeles", icon: ClipboardList },
 ];

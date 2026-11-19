@@ -1,3 +1,4 @@
+import { presentCategories } from './task-category';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import {
   assignment_status,
@@ -126,8 +127,8 @@ type RawTask = {
 
 /**
  * Ajoute places restantes et disponibilité à chaque créneau, aplatit les compétences.
- * `legacy_skill_categories` : anciennes catégories (archive du modèle précédent), à remplacer
- * par des compétences du catalogue.
+ * `category` : catégorie de mission principale (6b) ; `categories` : toutes, pour une ancienne
+ * tâche classée dans plusieurs catégories (historique conservé, `category` nul).
  */
 export function presentTask<T extends RawTask>(task: T, now = new Date()) {
   type Slot = T['slots'][number];
@@ -135,8 +136,8 @@ export function presentTask<T extends RawTask>(task: T, now = new Date()) {
   return {
     ...rest,
     skills: task_skill.map((s) => s.skill_name),
-    legacy_skill_categories: task_skill_category.map(
-      (c) => c.skill_CATEGORY_NAME,
+    ...presentCategories(
+      task_skill_category.map((c) => ({ name: c.skill_CATEGORY_NAME })),
     ),
     slots: (slots as Slot[]).map((slot) => {
       const { _count, ...data } = slot;

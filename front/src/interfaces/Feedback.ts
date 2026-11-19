@@ -1,58 +1,94 @@
-import type { Task } from './Task';
-import type { Profil } from './Profil';
-import type { User } from './User';
+// Évaluations réciproques (lot 6c) — contrats de l'API `reviews`.
+// L'ancien système (recommandation oui/non par tâche) est archivé côté serveur.
 
-// Le feedback envoyé par le bénévole
-export interface Feedback {
-  description?: string;
-  recommendation: boolean;
-  user_id: number;
-  task_id: number;
+export type ReviewStatus = "pending" | "published" | "hidden" | "invalidated";
+
+/** Critères de l'évaluation d'un bénévole par l'association (notes entières 1 à 5). */
+export interface VolunteerCriteria {
+  punctuality: number;
+  communication: number;
+  commitment: number;
 }
 
-// Ce que le backend retourne après création
-export interface FeedbackOrganization {
+export interface VolunteerReviewPayload extends VolunteerCriteria {
+  comment?: string;
+}
+
+export interface ReviewResponse {
   id: number;
-  description?: string;
-  recommendation: boolean;
-  user_id: number;
-  task_id: number;
+  body: string;
+  version: number;
+  hidden: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
-// Un bénévole dans la page feedback (on prend juste ce dont on a besoin)
-export interface FeedbackVolunteer
-  extends Pick<User, 'id'>,
-          Pick<Profil, 'first_name' | 'last_name' | 'profil_picture'> {
-  hasFeedback: boolean;
+/** Évaluation vue par son auteur (l'équipe de l'association). */
+export interface OwnReview {
+  id: number;
+  direction: "volunteer_review" | "organization_review";
+  status: ReviewStatus;
+  version: number;
+  criteria: VolunteerCriteria;
+  overall: number;
+  comment: string | null;
+  submittedAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  deadlineAt: string;
+  response: ReviewResponse | { hidden: true } | null;
 }
 
-// Une tâche avec ses bénévoles (on prend juste id et name de Task)
-export interface FeedbackTask extends Pick<Task, 'id' | 'name'> {
-  volunteers: FeedbackVolunteer[];
+// Un bénévole dans la page d'évaluation (une ligne par bénévole et événement)
+export interface FeedbackVolunteer {
+  id: number;
+  first_name: string;
+  last_name: string;
+  profil_picture: string | null;
+  tasks: string[];
+  window: {
+    id: number;
+    openedAt: string;
+    deadlineAt: string;
+    eligible: boolean;
+    revealedAt: string | null;
+  };
+  review: OwnReview | null;
+  /** Le compte connecté est ce bénévole : aucune auto-évaluation (lot 6d.3) */
+  isSelf: boolean;
+  canSubmit: boolean;
+  /** État explicite du dépôt par l'équipe (lot 6e) */
+  state: import("./Engagement").SubmitState;
+  canEdit: boolean;
 }
 
-// Ce que le backend retourne pour la page feedback complète
+// Ce que le backend retourne pour la page d'évaluation d'un événement
 export interface FeedbackApiResponse {
   event: {
     id: number;
     name: string;
-    end: string;
+    end: string | null;
   };
-  tasks: FeedbackTask[];
+  volunteers: FeedbackVolunteer[];
 }
-// ce que retourne le backend pour la page notification
+
+// « Évaluations à faire » (page /notifications de l'organisateur)
 export interface FeedbackNotification {
   eventId: number;
   eventName: string;
-  eventImage: string;
-  organizationName: string;
+  eventImage: string | null;
+  organizationName: string | null;
   eventEnd: string;
+  deadlineAt: string;
+  /** Bénévoles éligibles (participation validée) */
   totalAssigned: number;
   feedbackDone: number;
+  /** Évaluations encore possibles avant l'échéance */
   feedbackMissing: number;
+  /** Évaluations non déposées dans le délai (lot 6d.3) */
+  feedbackExpired: number;
+  /** Évaluations déposées, pas encore révélées (publication différée) */
+  awaitingReveal: number;
+  organizationId: number | null;
+  state: "to_do" | "done" | "expired";
 }
-// La cible d'un message (un bénévole, une tâche, ou tous)
-export type MessageTarget =
-  | { kind: "single"; volunteer: FeedbackVolunteer }
-  | { kind: "task";   task: FeedbackTask }
-  | { kind: "all" };

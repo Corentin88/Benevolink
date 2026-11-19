@@ -3,6 +3,9 @@
  * Vrais AuthGuard/RolesGuard/ValidationPipe, EventController/EventService et ResourceAccessService ;
  * Prisma et services annexes simulés. Aucune écriture en base réelle.
  */
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { SEAT_HOLDING } from 'src/task/task-view';
 import { APP_GUARD } from '@nestjs/core';
@@ -168,6 +171,21 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         },
         EventService,
         ResourceAccessService,
+        {
+          provide: KarmaService,
+          useValue: {
+            requestOrganizationSync: jest.fn(),
+            processOrganizationSyncSafely: jest.fn(),
+          },
+        },
+        {
+          provide: BadgeService,
+          useValue: { processEventSyncSafely: jest.fn() },
+        },
+        {
+          provide: ReviewService,
+          useValue: { openForEventSafely: jest.fn() },
+        },
         { provide: PrismaService, useValue: prisma },
         {
           provide: TaskService,

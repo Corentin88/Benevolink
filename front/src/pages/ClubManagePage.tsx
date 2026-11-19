@@ -20,6 +20,7 @@ import Alert from "../components/ui/Alert";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import LoadingState from "../components/ui/LoadingState";
 import { ClubRoleBadge, ClubStatusBadge, ClubVerifiedBadge } from "../components/ClubBadges";
+import ClubManageNav from "../components/club/ClubManageNav";
 import { CLUB_ROLE_LABELS } from "../config/clubLabels";
 import type { ArchiveBlockingEvent, Club, ClubManager } from "../interfaces/Club";
 import {
@@ -118,6 +119,7 @@ const ClubManagePage = () => {
           </Alert>
         ) : (
           <>
+            <ClubManageNav clubId={club.id} />
             {suspended && (
               <Alert tone="error" title="Association suspendue par l'administration">
                 {suspensionReason && (

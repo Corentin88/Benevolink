@@ -1,3 +1,4 @@
+import type { BadgeHighlight, ReputationSummary } from "./Engagement";
 /** Lot 4a : candidatures, liste d'attente, désistements (contrat de l'API). */
 
 export type ApplicationState = "in_progress" | "waitlisted" | "accept" | "denied" | "withdrawn" | "cancelled";
@@ -81,7 +82,8 @@ export interface ManagedSlot {
     end: string;
     capacity: number;
     status: "open" | "closed" | "cancelled";
-    task: { id: number; name: string };
+    /** `categories` : catégorie(s) de mission, identifiants stables du catalogue (lot 6d.3) */
+    task: { id: number; name: string; categories: string[] };
     /** Places occupées par des affectations */
     held: number;
     /** Places réservées par des propositions en attente de réponse */
@@ -114,7 +116,18 @@ export interface ManagedApplication {
     decidedBy: string | null;
     decisionNote: string | null;
     withdrawnAt: string | null;
-    volunteer: { id: number; name: string; emailVerified: boolean; skills: string[] };
+    volunteer: {
+        id: number;
+        name: string;
+        emailVerified: boolean;
+        skills: string[];
+        /** Karma (nombre seul) ; null : compte supprimé */
+        karma: number | null;
+        /** Agrégat des avis publiés reçus */
+        reviews: ReputationSummary | null;
+        /** Repères de la mission : participations validées, badges utiles (lot 6d.3) */
+        experience: { realizedEvents: number; badges: BadgeHighlight[] };
+    };
     offers: ManagedOffer[];
     /** Raisons indicatives empêchant l'acceptation (l'API recontrôle toujours) */
     blockers: ApplicationBlocker[];
@@ -122,6 +135,8 @@ export interface ManagedApplication {
 
 export interface EventApplications {
     event: { id: number; name: string | null; status: string; timezone: string };
+    /** Bornes du karma fournies par l'API (lot 6e) */
+    karmaScale: { initial: number; min: number; max: number };
     slots: ManagedSlot[];
     applications: ManagedApplication[];
 }

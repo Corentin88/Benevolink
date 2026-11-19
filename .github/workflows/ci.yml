@@ -173,7 +173,7 @@ jobs:
   # Frontend React : qualité, build, Cypress sur API simulées (sans backend)
   # ---------------------------------------------------------------------------
   front:
-    name: Front — qualité, build, Cypress
+    name: Front — qualité, tests unitaires, build, Cypress
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -199,6 +199,8 @@ jobs:
         run: npm run typecheck
       - name: ESLint
         run: npm run lint
+      - name: Tests unitaires (règles d'affichage, node:test)
+        run: npm run test:unit
       - name: Build
         # API à la même origine que l'application : les appels sont tous simulés
         # par cy.intercept, ce qui évite toute requête CORS vers un backend absent.
@@ -208,11 +210,12 @@ jobs:
 
       - name: Cypress (scénarios à API simulées)
         # Seuls les specs entièrement simulés tournent ici ; Logout.cy.ts et req.cy.ts
-        # exigent un backend réel et un compte existant.
+        # exigent un backend réel et un compte existant. Reputation.cy.ts (lot 6) : tests de
+        # rendu à API simulées, pas de bout en bout (règles et droits : intégration du back).
         run: |
           npx vite preview --port 5173 --strictPort > "$RUNNER_TEMP/vite-preview.log" 2>&1 &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://localhost:5173/ > /dev/null
-          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts
+          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts
 
       - name: Captures Cypress en cas d'échec
         if: failure()

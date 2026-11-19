@@ -1,38 +1,172 @@
 import { useState } from "react";
+import { useParams } from "react-router";
 import type {
-  Feedback,
-  FeedbackTask,
   FeedbackVolunteer,
-  MessageTarget,
+  VolunteerCriteria,
 } from "../../interfaces/Feedback";
-import TaskCard from "./components/TaskCard";
-import MessageModal from "./components/MessageModal";
-import ConfirmModal from "./components/ConfirmModal";
 import {
   useFeedbackOrganizator,
-  useCreateFeedbacks,
+  useSaveVolunteerReview,
 } from "../../services/hooks/use-feedback_organizator.service";
-import { useNavigate, useParams } from "react-router";
+import { getApiErrorMessage } from "../../services/utils/api-error";
 import ErrorPage from "../../components/error/erreur403";
 import PageHeader from "../../components/Header";
+import Badge, { type BadgeTone } from "../../components/ui/Badge";
+import Button from "../../components/ui/Button";
+import RatingInput from "../../components/engagement/RatingInput";
+
+const CRITERIA: { key: keyof VolunteerCriteria; label: string }[] = [
+  { key: "punctuality", label: "Ponctualité" },
+  { key: "communication", label: "Communication" },
+  { key: "commitment", label: "Engagement" },
+];
+const COMMENT_MAX = 1000;
+
+const dateFr = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+
+/** Badge d'état d'après l'état explicite de l'API (lot 6e), puis le statut de l'avis. */
+function statusOf(v: FeedbackVolunteer): { label: string; tone: BadgeTone } {
+  if (v.state === "self") return { label: "Vous-même : pas d'auto-évaluation", tone: "neutral" };
+  if (v.state === "not_eligible") return { label: "Participation non retenue", tone: "neutral" };
+  const s = v.review?.status;
+  if (s === "published") return { label: "Publiée", tone: "brand" };
+  if (s === "hidden") return { label: "Masquée par la modération", tone: "danger" };
+  if (s === "pending")
+    return { label: v.canEdit ? "En attente de révélation" : "Révélation en cours", tone: "info" };
+  if (v.state === "expired") return { label: "Délai dépassé", tone: "neutral" };
+  return { label: "À évaluer", tone: "warning" };
+}
+
+function VolunteerReviewCard({
+  eventId,
+  volunteer,
+  onSaved,
+}: {
+  eventId: number;
+  volunteer: FeedbackVolunteer;
+  onSaved: (message: string) => void;
+}) {
+  const review = volunteer.review;
+  const [scores, setScores] = useState<Partial<VolunteerCriteria>>(review?.criteria ?? {});
+  const [comment, setComment] = useState(review?.comment ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const save = useSaveVolunteerReview(eventId);
+  const editable = volunteer.canSubmit || volunteer.canEdit;
+  const complete = CRITERIA.every((c) => scores[c.key] !== undefined);
+  const status = statusOf(volunteer);
+
+  const submit = () => {
+    if (!complete) return;
+    setError(null);
+    save.mutate(
+      {
+        userId: volunteer.id,
+        payload: { ...(scores as VolunteerCriteria), comment: comment.trim() || undefined },
+        existing: review ? { id: review.id, version: review.version } : undefined,
+      },
+      {
+        onSuccess: (saved) =>
+          onSaved(
+            saved.status === "published"
+              ? "Évaluation enregistrée et publiée ✓"
+              : "Évaluation enregistrée ✓",
+          ),
+        onError: (e) => setError(getApiErrorMessage(e)),
+      },
+    );
+  };
+
+  return (
+    <article className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5 mb-4">
+      <header className="flex items-start gap-3 mb-4">
+        {volunteer.profil_picture ? (
+          <img
+            src={volunteer.profil_picture}
+            alt=""
+            className="w-10 h-10 rounded-full object-cover shrink-0"
+          />
+        ) : (
+          <div className="w-10 h-10 rounded-full bg-brand-50 text-brand-700 flex items-center justify-center text-sm font-semibold shrink-0">
+            {volunteer.first_name.charAt(0)}
+            {volunteer.last_name.charAt(0)}
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-gray-900 truncate">
+            {volunteer.first_name} {volunteer.last_name}
+          </p>
+          {volunteer.tasks.length > 0 && (
+            <p className="text-xs text-gray-500 truncate">{volunteer.tasks.join(" · ")}</p>
+          )}
+        </div>
+        <Badge tone={status.tone} dot>
+          {status.label}
+        </Badge>
+      </header>
+
+      <div className="space-y-2">
+        {CRITERIA.map((c) => (
+          <RatingInput
+            key={c.key}
+            label={c.label}
+            value={scores[c.key]}
+            disabled={!editable || save.isPending}
+            onChange={(n) => setScores((prev) => ({ ...prev, [c.key]: n }))}
+          />
+        ))}
+      </div>
+
+      <label className="block mt-4">
+        <span className="sr-only">Commentaire (facultatif)</span>
+        <textarea
+          rows={3}
+          maxLength={COMMENT_MAX}
+          disabled={!editable || save.isPending}
+          placeholder="Commentaire facultatif…"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          className="w-full px-3 py-2.5 text-sm text-gray-800 border border-gray-200 rounded-xl resize-none focus:outline-none focus:border-gray-400 placeholder:text-gray-300 disabled:bg-gray-50"
+        />
+      </label>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+        <p className="text-xs text-gray-400">
+          {volunteer.isSelf
+            ? "Un membre de l’équipe ne peut pas évaluer sa propre participation."
+            : editable
+              ? `Modifiable jusqu’à la révélation, au plus tard le ${dateFr(volunteer.window.deadlineAt)}`
+              : review?.publishedAt
+                ? `Publiée le ${dateFr(review.publishedAt)}`
+                : review
+                  ? `Publication au plus tard le ${dateFr(volunteer.window.deadlineAt)}`
+                  : `Délai dépassé le ${dateFr(volunteer.window.deadlineAt)} : plus aucune évaluation possible`}
+        </p>
+        <span className="text-xs text-gray-400">
+          {comment.length} / {COMMENT_MAX}
+        </span>
+      </div>
+
+      {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
+
+      {editable && (
+        <Button
+          className="mt-3"
+          fullWidth
+          disabled={!complete}
+          loading={save.isPending}
+          onClick={submit}
+        >
+          {review ? "Enregistrer les modifications" : "Enregistrer l’évaluation"}
+        </Button>
+      )}
+    </article>
+  );
+}
 
 export default function FeedbackPage() {
-  // Récupère l'ID de l'événement depuis les paramètres de l'URL
   const { eventId } = useParams<{ eventId: string }>();
-  const navigate = useNavigate();
-
-  // Récupère les données de feedback pour l'événement
-  const { data, isLoading, isError } = useFeedbackOrganizator(Number(eventId));
-  const { mutate: createFeedbacks } = useCreateFeedbacks();
-
-  // États pour gérer les recommandations et les messages
-  const [recos, setRecos] = useState<Record<string, boolean>>({});
-  const [messages, setMessages] = useState<Record<string, string>>({});
-  // Qui recevra le message (bénévole ou tâche ou tout le monde)
-  const [messageTarget, setMessageTarget] = useState<MessageTarget | null>(
-    null,
-  );
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const id = Number(eventId);
+  const { data, isLoading, isError } = useFeedbackOrganizator(id);
   const [toast, setToast] = useState<string | null>(null);
 
   if (isLoading)
@@ -49,313 +183,55 @@ export default function FeedbackPage() {
       />
     );
   }
-  // Fonction pour créer une clé unique entre un bénévole et une tâche
-  const makeKey = (userId: number, taskId: number) => `${userId}-${taskId}`;
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3000);
   };
-  // Fonction pour récupérer toutes les clés uniques
-  const getAllKeys = (taskList: FeedbackTask[]) =>
-    taskList.flatMap((task) =>
-      task.volunteers.map((volunteer) => ({
-        key: makeKey(volunteer.id!, task.id!),
-        userId: volunteer.id!,
-        taskId: task.id!,
-      })),
-    );
-  // ajoute ou retire un bénévole d'une tâche
-  const toggleReco = (volunteer: FeedbackVolunteer, taskId: number) => {
-    const key = makeKey(volunteer.id!, taskId); // on crée la clé
-    setRecos((prev) => {
-      const copy = { ...prev }; // prev est un objet qui contient les clés, on le copie
-      if (copy[key]) {
-        // si la clé existe
-        delete copy[key]; // on la supprime
-        showToast(`${volunteer.first_name} retiré·e de la tâche`);
-      } else {
-        copy[key] = true; // on l'ajoute
-        showToast(`★ ${volunteer.first_name} recommandé·e pour cette tâche`);
-      }
-      return copy;
-    });
-  };
-  // ajoute ou retire plusieurs bénévoles d'une tâche (tous)
-  const setRecoKeys = (keys: string[], recommander: boolean) => {
-    setRecos((prev) => {
-      const copy = { ...prev };
-      keys.forEach((key) => {
-        if (recommander) copy[key] = true;
-        else delete copy[key];
-      });
-      return copy;
-    });
-  };
-
-  const handleMessageConfirm = (texte: string, withReco: boolean) => {
-    if (!messageTarget) return;
-    // on récupère toutes les entrées correspondant à la cible du message
-    let entries: { key: string; userId: number; taskId: number }[] = [];
-
-    if (messageTarget.kind === "single") {
-      // on filtre les entrées pour ne garder que celles qui correspondent au bénévole
-      entries = getAllKeys(data.tasks).filter(
-        (uniqueUser) => uniqueUser.userId === messageTarget.volunteer.id,
-      );
-    } else if (messageTarget.kind === "task") {
-      // on récupère toutes les entrées de la tâche
-      entries = getAllKeys([messageTarget.task]);
-    } else {
-      entries = getAllKeys(data.tasks);
-    }
-    // on met à jour les messages
-    setMessages((prev) => {
-      const copy = { ...prev };
-      entries.forEach(({ key }) => {
-        copy[key] = texte;
-      });
-      return copy;
-    });
-    // on met à jour les recommandations
-    if (withReco) {
-      setRecoKeys(
-        entries.map((entry) => entry.key),
-        true,
-      );
-    }
-
-    setMessageTarget(null);
-    showToast(
-      withReco
-        ? "★ Recommandés + message enregistré ✓"
-        : "✉ Message enregistré ✓",
-    );
-  };
-  // construit le payload et envoie les feedbacks
-  const handleConfirmAll = () => {
-    const payload: Feedback[] = data.tasks.flatMap((task) =>
-      task.volunteers.map((volunteer) => {
-        const key = makeKey(volunteer.id!, task.id!);
-        return {
-          recommendation: recos[key] ?? false,
-          description: messages[key] ?? undefined,
-          user_id: volunteer.id!,
-          task_id: task.id!,
-        };
-      }),
-    );
-
-    createFeedbacks(
-      { eventId: Number(eventId), payload },
-      {
-        onSuccess: () => {
-          setConfirmOpen(false);
-          showToast("Feedbacks envoyés ✓");
-          setTimeout(() => navigate("/notifications"), 1500);
-        },
-        onError: () => {
-          showToast("Erreur lors de l'envoi des feedbacks ✗");
-        },
-      },
-    );
-  };
-
-  const allKeys = getAllKeys(data.tasks); // toutes les entrées uniques (volontaire + tâche)
-  const totalFeedbacks = allKeys.length; // nombre total de feedbacks
-  const totalRecos = Object.keys(recos).length; // nombre de recommandations
-  const allRecommanded = totalFeedbacks > 0 && totalRecos === totalFeedbacks; // tous recommandés
-  const allHaveMessage =
-    totalFeedbacks > 0 && allKeys.every(({ key }) => !!messages[key]); // tous ont un message
-
-  const uniqueVolunteerIds = new Set(
-    allKeys.map((uniqueKey) => uniqueKey.userId), // Set prend uniquement les valeurs uniques
-  );
-  const totalUniqueVolunteers = uniqueVolunteerIds.size;
-  // acc : accumulateur, task : tâche actuelle, reduce : méthode qui parcourt chaque élément du tableau
-  const totalTasks = data.tasks.reduce(
-    //
-    (acc, task) => acc + task.volunteers.length,
-    0,
-  );
+  const done = data.volunteers.filter((v) => v.review).length;
+  const toDo = data.volunteers.filter((v) => v.canSubmit).length;
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* <header className="bg-white border-b px-4 py-5 sticky top-0 z-10">
-        <div className="max-w-2xl mx-auto">
-          <BackButton
-            fallbackTo="/notifications"
-            label="Retour aux évaluations"
-          />
-
-          <div className="flex flex-wrap items-end justify-between gap-2 mb-3">
-            <h1 className="text-lg font-semibold text-gray-900">
-              {data.event.name}
-            </h1>
-
-            <div className="text-right">
-              <p className="text-xs text-gray-400">
-                {totalRecos} / {totalFeedbacks} recommandé
-                {totalFeedbacks > 1 ? "s" : ""}
-              </p>
-              {totalTasks > totalUniqueVolunteers && (
-                <p className="text-xs text-amber-500 mt-0.5">
-                  ⚠ {totalUniqueVolunteers} bénévoles uniques sur{" "}
-                  {totalFeedbacks} entrées
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setRecoKeys(
-                  allKeys.map((e) => e.key),
-                  !allRecommanded,
-                );
-                showToast(
-                  allRecommanded ? "Tous retirés" : "★ Tous recommandés",
-                );
-              }}
-              className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition
-                ${
-                  allRecommanded
-                    ? "bg-green-600 text-white border-green-600"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-green-400"
-                }`}
-            >
-              {allRecommanded ? "★ Tous recommandés" : "☆ Recommander tous"}
-            </button>
-
-            <button
-              onClick={
-                allHaveMessage
-                  ? undefined
-                  : () => setMessageTarget({ kind: "all" })
-              }
-              disabled={allHaveMessage}
-              className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition
-                ${
-                  allHaveMessage
-                    ? "border-blue-200 bg-blue-50 text-blue-400 cursor-not-allowed"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-gray-400"
-                }`}
-            >
-              ✉ Message à tous
-            </button>
-          </div>
-        </div>
-      </header> */}
       <PageHeader
         title={data.event.name}
-        subtitle={`${totalRecos} / ${totalFeedbacks} recommandé${totalFeedbacks > 1 ? "s" : ""}`}
+        subtitle={`${done} / ${data.volunteers.length} bénévole${data.volunteers.length > 1 ? "s" : ""} évalué${done > 1 ? "s" : ""}`}
         maxWidth="max-w-7xl"
         backButton={{
           fallbackTo: "/notifications",
           label: "Retour aux évaluations",
         }}
-      >
-        {/* Avertissement bénévoles multiples */}
-        {totalTasks > totalUniqueVolunteers && (
-          <p className="text-xs text-amber-500">
-            ⚠ {totalUniqueVolunteers} bénévoles uniques sur {totalFeedbacks}{" "}
-            entrées
+      />
+      <main className="max-w-2xl mx-auto px-4 py-4">
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 mb-4 text-xs text-sky-800">
+          Une évaluation par bénévole pour l’événement, quel que soit le nombre de missions.
+          Elle reste confidentielle jusqu’à ce que le bénévole ait déposé la sienne, ou jusqu’à
+          la fin du délai de 30 jours. Elle n’a aucun effet sur le karma ni sur les badges.
+          L’avis du bénévole sur l’association n’apparaît jamais ici avant sa publication.
+        </div>
+        {data.volunteers.length > 0 && (
+          <p className="text-xs text-gray-500 mb-3">
+            {toDo > 0
+              ? `${toDo} évaluation${toDo > 1 ? "s" : ""} restant à effectuer`
+              : "Aucune évaluation restant à effectuer"}
           </p>
         )}
 
-        {/* Boutons d'action globaux */}
-        <div className="flex gap-2 mt-2">
-          <button
-            onClick={() => {
-              setRecoKeys(
-                allKeys.map((e) => e.key),
-                !allRecommanded,
-              );
-              showToast(allRecommanded ? "Tous retirés" : "★ Tous recommandés");
-            }}
-            className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition
-              ${
-                allRecommanded
-                  ? "bg-green-600 text-white border-green-600"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-green-400"
-              }`}
-          >
-            {allRecommanded ? "★ Tous recommandés" : "☆ Recommander tous"}
-          </button>
-
-          <button
-            onClick={
-              allHaveMessage
-                ? undefined
-                : () => setMessageTarget({ kind: "all" })
-            }
-            disabled={allHaveMessage}
-            className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition
-              ${
-                allHaveMessage
-                  ? "border-blue-200 bg-blue-50 text-blue-400 cursor-not-allowed"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-gray-400"
-              }`}
-          >
-            ✉ Message à tous
-          </button>
-        </div>
-      </PageHeader>
-      <main className="max-w-2xl mx-auto px-4 py-4">
-        {totalTasks > totalUniqueVolunteers && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-4 text-xs text-amber-700">
-            💡 Certains bénévoles apparaissent dans plusieurs tâches. Chaque
-            ligne représente une tâche différente — vous pouvez donner des
-            appréciations différentes pour chaque tâche du même bénévole.
-          </div>
+        {data.volunteers.length === 0 ? (
+          <p className="text-sm text-gray-500 text-center py-8">
+            Aucune participation validée à évaluer pour cet événement.
+          </p>
+        ) : (
+          data.volunteers.map((volunteer) => (
+            <VolunteerReviewCard
+              key={`${volunteer.id}-${volunteer.review?.version ?? 0}`}
+              eventId={id}
+              volunteer={volunteer}
+              onSaved={showToast}
+            />
+          ))
         )}
-
-        {data.tasks.map((task) => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            recos={recos}
-            messages={messages}
-            makeKey={makeKey}
-            onToggleReco={(volunteer) => toggleReco(volunteer, task.id!)}
-            onToggleRecoTask={(recommander) => {
-              const keys = task.volunteers.map((volunteer) =>
-                makeKey(volunteer.id!, task.id!),
-              );
-              setRecoKeys(keys, recommander);
-              showToast(
-                `${keys.length} bénévole${keys.length > 1 ? "s" : ""} ${recommander ? "recommandés" : "retirés"}`,
-              );
-            }}
-            onOpenMessage={setMessageTarget}
-          />
-        ))}
-
-        <button
-          onClick={() => setConfirmOpen(true)}
-          className="w-full mt-4 py-3 rounded-xl font-medium bg-green-600 text-white hover:bg-green-700"
-        >
-          Valider les feedbacks ({totalRecos} / {totalFeedbacks})
-        </button>
       </main>
-
-      {messageTarget && (
-        <MessageModal
-          target={messageTarget}
-          onClose={() => setMessageTarget(null)}
-          onConfirm={handleMessageConfirm}
-        />
-      )}
-
-      {confirmOpen && (
-        <ConfirmModal
-          totalVolunteers={totalFeedbacks}
-          totalRecos={totalRecos}
-          onClose={() => setConfirmOpen(false)}
-          onConfirm={handleConfirmAll}
-        />
-      )}
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg">

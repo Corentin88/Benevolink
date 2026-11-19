@@ -7,6 +7,7 @@ import LoadingState from "../components/ui/LoadingState";
 import SectionHeader from "../components/ui/SectionHeader";
 import { buttonClasses } from "../components/ui/button.styles";
 import { ClubRoleBadge, ClubStatusBadge, ClubVerifiedBadge } from "../components/ClubBadges";
+import ClubReputationSection from "../components/club/ClubReputationSection";
 import { getDomainStyle } from "../config/DomainStyle";
 import { useClubId } from "../services/hooks/use-club.service";
 import { useAuthStore } from "../store/auth.store";
@@ -115,6 +116,8 @@ const ProfileClub = () => {
             <p className="text-sm text-ink-subtle">Aucune description.</p>
           )}
         </Card>
+
+        <ClubReputationSection clubId={club.id} clubName={club.name} />
       </div>
     </div>
   );

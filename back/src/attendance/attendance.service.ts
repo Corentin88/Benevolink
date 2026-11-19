@@ -31,6 +31,9 @@ import {
 import type { UploadedJustification } from 'src/application/application.service';
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
   eventTeam,
@@ -152,6 +155,9 @@ export class AttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly resourceAccess: ResourceAccessService,
+    private readonly karma: KarmaService,
+    private readonly badges: BadgeService,
+    private readonly reviews: ReviewService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -225,7 +231,24 @@ export class AttendanceService {
         .length,
       openClaims: all.filter((x) => x.a.openClaim).length,
     };
-    return { event, slots: view, totals };
+    // Lot 6a : score de karma (nombre seul) des bénévoles suivis, vue réservée à l'équipe
+    const scores = await this.karma.scoresOf(
+      slots.flatMap((s) => s.task_assign.map((a) => a.user)),
+    );
+    return {
+      event,
+      slots: view.map((s) => ({
+        ...s,
+        assignments: s.assignments.map((a) => ({
+          ...a,
+          volunteer: {
+            ...a.volunteer,
+            karma: scores.get(a.volunteer.id) ?? null,
+          },
+        })),
+      })),
+      totals,
+    };
   }
 
   /**
@@ -244,6 +267,8 @@ export class AttendanceService {
     const now = new Date();
     const recordId = await readCommitted(this.prisma, async (tx) => {
       await this.lockAssignment(tx, head.task_id, head.slot_id, assignmentId);
+      // Lot 6a : verrou du compte avant les écritures qui le référencent (karma_event)
+      await this.karma.lockVolunteer(tx, head.user_id);
       const a = await tx.task_assign.findUniqueOrThrow({
         where: { id: assignmentId },
         select: {
@@ -350,8 +375,24 @@ export class AttendanceService {
         deciderId: user.userId,
         now,
       });
+      // Lot 6a : karma du bénévole aligné dans la même transaction (verrou compte en dernier)
+      await this.karma.reconcileVolunteer(tx, head.user_id, head.task.event_id);
+      // Lot 6b : badges du bénévole réévalués dans la même transaction (correction comprise)
+      await this.badges.reconcileVolunteerEvent(
+        tx,
+        head.user_id,
+        head.task.event_id,
+        { now },
+      );
+      // Lot 6c : fenêtre d'évaluation (ouverture tardive, invalidation, rétablissement)
+      await this.reviews.syncWindow(tx, head.user_id, head.task.event_id, now);
+      // Karma associatif : demande persistante, validée avec le pointage (traitée après)
+      await this.karma.requestOrganizationSync(tx, head.task.event_id, now);
       return created.id;
     });
+    // Récompense associative : réévaluée après validation (correction comprise)
+    await this.karma.processOrganizationSyncSafely(head.task.event_id);
+    await this.badges.processEventSyncSafely(head.task.event_id);
     return this.prisma.attendance_record
       .findUniqueOrThrow({ where: { id: recordId }, select: RECORD_SELECT })
       .then(presentRecord);

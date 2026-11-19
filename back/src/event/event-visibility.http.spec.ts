@@ -3,6 +3,9 @@
  * Vrais AuthGuard/RolesGuard, EventController/EventService, TaskController et ResourceAccessService ;
  * seules la base (Prisma) et les dépendances annexes sont simulées.
  */
+import { KarmaService } from 'src/karma/karma.service';
+import { BadgeService } from 'src/badge/badge.service';
+import { ReviewService } from 'src/review/review.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -126,6 +129,21 @@ describe('Visibilité des brouillons (HTTP)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         EventService,
         ResourceAccessService,
+        {
+          provide: KarmaService,
+          useValue: {
+            requestOrganizationSync: jest.fn(),
+            processOrganizationSyncSafely: jest.fn(),
+          },
+        },
+        {
+          provide: BadgeService,
+          useValue: { processEventSyncSafely: jest.fn() },
+        },
+        {
+          provide: ReviewService,
+          useValue: { openForEventSafely: jest.fn() },
+        },
         { provide: PrismaService, useValue: prisma },
         { provide: TaskService, useValue: taskService },
         { provide: ClubService, useValue: clubService },

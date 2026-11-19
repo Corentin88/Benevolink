@@ -42,6 +42,8 @@ export interface TaskTimingInfo {
   name: string;
   type: task_type;
   slots: SlotTimingInfo[];
+  /** Catégories de mission (6b), vérifiées à la publication */
+  _count?: Record<string, number>;
 }
 
 export interface PublishableEventInfo {
@@ -104,7 +106,10 @@ export function slotTimingIssue(
 export function collectPublishIssues(
   event: PublishableEventInfo,
   now: Date,
-  { requireFuture = true }: { requireFuture?: boolean } = {},
+  {
+    requireFuture = true,
+    requireCategory = false,
+  }: { requireFuture?: boolean; requireCategory?: boolean } = {},
 ): string[] {
   const issues: string[] = [];
   if (!event.name?.trim()) issues.push('Le titre est obligatoire.');
@@ -135,6 +140,12 @@ export function collectPublishIssues(
     const slots = liveSlots(task.slots);
     if (slots.length === 0)
       issues.push(`Tâche « ${task.name} » : ajoutez au moins un créneau.`);
+    // Lot 6b : catégorie de mission exigée à la publication (pas pour un événement déjà publié
+    // avec d'anciennes tâches non classées : aucune catégorie attribuée arbitrairement)
+    if (requireCategory && (task._count?.task_skill_category ?? 0) === 0)
+      issues.push(
+        `Tâche « ${task.name} » : choisissez sa catégorie de mission.`,
+      );
     slots.forEach((slot, index) => {
       const label = `Tâche « ${task.name} », créneau ${index + 1}`;
       if (!Number.isInteger(slot.capacity) || slot.capacity < 1)

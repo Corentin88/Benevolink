@@ -60,6 +60,12 @@ const TaskPublicCard = ({
         <Badge tone={phase.tone}>{phase.label}</Badge>
         <h3 className="text-base font-semibold text-ink">{task.name}</h3>
         {task.status === "canceled" && <Badge tone="danger">Annulée</Badge>}
+        {/* Lot 6b : catégorie de mission (activité réalisée), distincte des compétences */}
+        {task.categories?.map((c) => (
+          <Badge key={c} tone="brand">
+            {c}
+          </Badge>
+        ))}
       </div>
       {task.description && <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>}
       {task.skills.length > 0 && (

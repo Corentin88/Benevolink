@@ -48,6 +48,20 @@ import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
 import ConfirmEmailChangePage from "./pages/auth/ConfirmEmailChangePage";
 import SettingsPage from "./pages/account/SettingsPage";
 import OrganizerRoute from "./services/utils/OrganizerRoute";
+import EngagementLayout from "./pages/engagement/EngagementLayout";
+import EngagementOverviewPage from "./pages/engagement/EngagementOverviewPage";
+import MyBadgesPage from "./pages/engagement/MyBadgesPage";
+import KarmaHistoryPage from "./pages/engagement/KarmaHistoryPage";
+import MyReviewsPage from "./pages/engagement/MyReviewsPage";
+import ReviewModerationPage from "./pages/admin/reputation/ReviewModerationPage";
+import BadgesAdminPage from "./pages/admin/reputation/BadgesAdminPage";
+import MissionCategoriesAdminPage from "./pages/admin/reputation/MissionCategoriesAdminPage";
+import TaskPresetsAdminPage from "./pages/admin/reputation/TaskPresetsAdminPage";
+import ClubReputationLayout from "./pages/club-reputation/ClubReputationLayout";
+import ClubReputationOverviewPage from "./pages/club-reputation/ClubReputationOverviewPage";
+import ClubBadgesPage from "./pages/club-reputation/ClubBadgesPage";
+import ClubKarmaPage from "./pages/club-reputation/ClubKarmaPage";
+import ClubReviewsPage from "./pages/club-reputation/ClubReviewsPage";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -64,6 +78,10 @@ const App = () => {
                 <Route path="associations" element={<AdminClubsPage />} />
                 <Route path="domains" element={<DomainsPage />} />
                 <Route path="skills" element={<SkillsAdminPage />} />
+                <Route path="moderation" element={<ReviewModerationPage />} />
+                <Route path="badges" element={<BadgesAdminPage />} />
+                <Route path="categories" element={<MissionCategoriesAdminPage />} />
+                <Route path="modeles" element={<TaskPresetsAdminPage />} />
               </Route>
             </Route>
 
@@ -94,12 +112,25 @@ const App = () => {
                 <Route path="/club/create" element={<CreateClub />} />
                 <Route path="/club/:id/edit" element={<CreateClub />} />
                 <Route path="/club/:id/gestion" element={<ClubManagePage />} />
+                {/* Réputation et récompenses d'une association (équipe ; droits vérifiés par l'API) */}
+                <Route path="/club/:id/gestion/reputation" element={<ClubReputationLayout />}>
+                  <Route index element={<ClubReputationOverviewPage />} />
+                  <Route path="badges" element={<ClubBadgesPage />} />
+                  <Route path="karma" element={<ClubKarmaPage />} />
+                  <Route path="avis" element={<ClubReviewsPage />} />
+                </Route>
                 <Route path="/invitations" element={<InvitationsPage />} />
                 <Route path="/parametres" element={<SettingsPage />} />
                 {/* Bénévole : réponses aux changements d'horaires de ses missions */}
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
                 <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
                 <Route path="/mes-notifications" element={<MyNotificationsPage />} />
+                <Route path="/mon-engagement" element={<EngagementLayout />}>
+                  <Route index element={<EngagementOverviewPage />} />
+                  <Route path="badges" element={<MyBadgesPage />} />
+                  <Route path="karma" element={<KarmaHistoryPage />} />
+                  <Route path="evaluations" element={<MyReviewsPage />} />
+                </Route>
 
                 <Route
                   path="/profile-benevole/create"

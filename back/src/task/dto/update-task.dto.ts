@@ -29,6 +29,16 @@ export class UpdateTaskDto {
   @IsEnum(task_type)
   type?: task_type;
 
+  /**
+   * Catégorie de mission (lot 6b) : identifiant d'une catégorie non archivée du catalogue.
+   * Indépendante des compétences ; obligatoire avant la publication de l'événement.
+   */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  category?: string;
+
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
