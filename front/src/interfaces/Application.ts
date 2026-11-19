@@ -135,6 +135,8 @@ export interface ManagedApplication {
 
 export interface EventApplications {
     event: { id: number; name: string | null; status: string; timezone: string };
+    /** Bornes du karma fournies par l'API (lot 6e) */
+    karmaScale: { initial: number; min: number; max: number };
     slots: ManagedSlot[];
     applications: ManagedApplication[];
 }

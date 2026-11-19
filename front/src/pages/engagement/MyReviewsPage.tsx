@@ -23,7 +23,7 @@ import {
   REPORT_REASONS,
   REPORT_STATUS_LABELS,
   REVIEW_STATUS_LABELS,
-  reviewsToDo,
+  submitStateMessage,
 } from "../../utils/engagement";
 
 const dateFr = (iso: string) =>
@@ -83,18 +83,14 @@ function ModerationHistory({ reviewId }: { reviewId: number }) {
 /** Mon avis sur l'association : état, notes, réponse de l'association. */
 function GivenBlock({
   item,
-  now,
   openReport,
   onDialog,
 }: {
   item: ReviewWindowItem;
-  /** Heure de chargement de la page (rendu pur) */
-  now: number;
   openReport: (reviewId: number, responseId: number | null) => boolean;
   onDialog: (d: Dialog) => void;
 }) {
   const g = item.given;
-  const expired = new Date(item.deadlineAt).getTime() <= now;
   if (!g)
     return (
       <div>
@@ -106,13 +102,7 @@ function GivenBlock({
             </Button>
           </>
         ) : (
-          <p className="text-sm text-ink-subtle">
-            {!item.eligible
-              ? "Participation non retenue : aucune évaluation possible."
-              : expired
-                ? "Délai d'évaluation dépassé."
-                : "Vous gérez cette association : vous ne pouvez pas l'évaluer."}
-          </p>
+          <p className="text-sm text-ink-subtle">{submitStateMessage(item.state)}</p>
         )}
       </div>
     );
@@ -293,7 +283,6 @@ export default function MyReviewsPage() {
   const reviews = useMyReviews();
   const reports = useMyReports();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [now] = useState(() => Date.now());
 
   if (reviews.isPending || reports.isPending) return <LoadingState label="Chargement de vos évaluations…" />;
   const error = reviews.error ?? reports.error;
@@ -301,7 +290,8 @@ export default function MyReviewsPage() {
 
   const items = reviews.data!.pages.flatMap((p) => p.items);
   const summary = reviews.data!.pages[0].summary;
-  const todo = reviewsToDo(items);
+  // Compteur global de l'API (toutes pages)
+  const toDoCount = reviews.data!.pages[0].toDoCount;
   const openReport = (reviewId: number, responseId: number | null) =>
     reports.data!.some((r) => r.status === "open" && r.reviewId === reviewId && r.responseId === responseId);
   const close = () => setDialog(null);
@@ -337,9 +327,9 @@ export default function MyReviewsPage() {
         </Card>
         <Card elevated>
           <p className="text-sm font-medium text-ink-muted">Évaluations à faire</p>
-          <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{todo.length}</p>
+          <p className="mt-1 text-2xl font-bold text-ink tabular-nums">{toDoCount}</p>
           <p className="text-xs text-ink-subtle">
-            {todo.length === 0 ? "Vous êtes à jour." : "Associations à évaluer avant la fin de leur délai."}
+            {toDoCount === 0 ? "Vous êtes à jour." : "Associations à évaluer avant la fin de leur délai."}
           </p>
         </Card>
       </div>
@@ -380,7 +370,7 @@ export default function MyReviewsPage() {
                   <div className="grid gap-4 md:grid-cols-2">
                     <div>
                       <h3 className="text-sm font-semibold text-ink mb-2">Mon avis sur l'association</h3>
-                      <GivenBlock item={item} now={now} openReport={openReport} onDialog={setDialog} />
+                      <GivenBlock item={item} openReport={openReport} onDialog={setDialog} />
                     </div>
                     <div className="md:border-l md:border-line md:pl-4">
                       <h3 className="text-sm font-semibold text-ink mb-2">Évaluation reçue</h3>

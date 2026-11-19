@@ -33,18 +33,23 @@ type Dialog =
 export default function ClubReviewsPage() {
   const club = useReputationClub();
   const list = useClubReviews(club.id);
-  const moderation = useClubModeration(club.id);
+  const reportsList = useClubModeration(club.id, "reports");
+  const decisionsList = useClubModeration(club.id, "decisions");
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
 
-  if (list.isPending || moderation.isPending) return <LoadingState label="Chargement des avis…" />;
-  const error = (list.isError && !list.data ? list.error : null) ?? moderation.error;
+  if (list.isPending || reportsList.isPending || decisionsList.isPending) return <LoadingState label="Chargement des avis…" />;
+  const error =
+    (list.isError && !list.data ? list.error : null) ??
+    (reportsList.isError && !reportsList.data ? reportsList.error : null) ??
+    (decisionsList.isError && !decisionsList.data ? decisionsList.error : null);
   if (error) return <Alert>{getApiErrorMessage(error, "Impossible de charger les avis de l'association.")}</Alert>;
 
   const pages = list.data!.pages;
   const summary = pages[0].summary;
   const items = pages.flatMap((p) => p.items);
-  const { reports, decisions } = moderation.data!;
+  const reports = reportsList.data!.pages.flatMap((p) => p.reports);
+  const decisions = decisionsList.data!.pages.flatMap((p) => p.decisions);
 
   return (
     <div className="space-y-8">
@@ -96,7 +101,24 @@ export default function ClubReviewsPage() {
         )}
       </section>
 
-      <ModerationFollowUp reports={reports} decisions={decisions} />
+      <ModerationFollowUp
+        reports={reports}
+        decisions={decisions}
+        more={
+          <>
+            {reportsList.hasNextPage && (
+              <Button variant="secondary" size="sm" loading={reportsList.isFetchingNextPage} onClick={() => reportsList.fetchNextPage()}>
+                Plus de contestations
+              </Button>
+            )}
+            {decisionsList.hasNextPage && (
+              <Button variant="secondary" size="sm" loading={decisionsList.isFetchingNextPage} onClick={() => decisionsList.fetchNextPage()}>
+                Plus de décisions
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {dialog?.kind === "respond" && (
         <ResponseModal
@@ -169,7 +191,11 @@ function ReviewItem({
 }
 
 /** Contestations de l'équipe et décisions sur ses réponses (ni signalant, ni modérateur). */
-function ModerationFollowUp({ reports, decisions }: Pick<OrganizationModeration, "reports" | "decisions">) {
+function ModerationFollowUp({
+  reports,
+  decisions,
+  more,
+}: Pick<OrganizationModeration, "reports" | "decisions"> & { more: React.ReactNode }) {
   return (
     <section aria-label="Suivi de modération">
       <SectionHeader
@@ -202,8 +228,8 @@ function ModerationFollowUp({ reports, decisions }: Pick<OrganizationModeration,
               )}
             </Card>
           ))}
-          {decisions.map((d, i) => (
-            <Card as="li" key={`d${d.reviewId}-${i}`} className="space-y-1">
+          {decisions.map((d) => (
+            <Card as="li" key={`d${d.id}`} className="space-y-1">
               <p className="flex items-center gap-1.5 font-medium text-ink">
                 <ShieldCheck className="w-4 h-4 text-brand-600" aria-hidden="true" />
                 {d.action === "hide" ? "Réponse masquée par la modération" : "Réponse rétablie par la modération"}
@@ -214,6 +240,7 @@ function ModerationFollowUp({ reports, decisions }: Pick<OrganizationModeration,
           ))}
         </ul>
       )}
+      <div className="flex flex-wrap justify-center gap-2 mt-3">{more}</div>
     </section>
   );
 }

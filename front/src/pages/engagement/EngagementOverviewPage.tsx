@@ -36,6 +36,8 @@ export default function EngagementOverviewPage() {
   const items = reviews.data!.pages.flatMap((p) => p.items);
   const summary = reviews.data!.pages[0].summary;
   const todo = reviewsToDo(items);
+  // Compteur global de l'API (indépendant de la pagination des participations)
+  const toDoCount = reviews.data!.pages[0].toDoCount;
   const upcoming = nextBadges(progress, 3);
   const { balance, scale } = karma.data!;
 
@@ -143,7 +145,7 @@ export default function EngagementOverviewPage() {
             <ClipboardPen className="w-5 h-5 text-brand-700" aria-hidden="true" />
             <h2 className="font-semibold text-ink">Évaluations à faire</h2>
           </div>
-          {todo.length === 0 ? (
+          {toDoCount === 0 ? (
             <p className="text-sm text-ink-muted">Aucune association à évaluer pour le moment.</p>
           ) : (
             <ul className="space-y-2">
@@ -160,8 +162,10 @@ export default function EngagementOverviewPage() {
                   </Link>
                 </li>
               ))}
-              {todo.length > 3 && (
-                <li className="text-xs text-ink-subtle">et {todo.length - 3} autre{todo.length - 3 > 1 ? "s" : ""}…</li>
+              {toDoCount > Math.min(todo.length, 3) && (
+                <li className="text-xs text-ink-subtle">
+                  et {toDoCount - Math.min(todo.length, 3)} autre{toDoCount - Math.min(todo.length, 3) > 1 ? "s" : ""}…
+                </li>
               )}
             </ul>
           )}

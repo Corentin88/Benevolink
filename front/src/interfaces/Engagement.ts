@@ -147,6 +147,9 @@ export type ReceivedReview =
       response: ReviewResponse | null;
     };
 
+/** État explicite du dépôt (lot 6e), calculé par l'API ; ne dit rien de l'avis de l'autre partie. */
+export type SubmitState = "can_submit" | "editable" | "submitted" | "expired" | "own_organization" | "self" | "not_eligible";
+
 export interface ReviewWindowItem {
   windowId: number;
   event: { id: number; name: string; end: string | null };
@@ -157,6 +160,7 @@ export interface ReviewWindowItem {
   received: ReceivedReview | null;
   canSubmit: boolean;
   canEdit: boolean;
+  state: SubmitState;
 }
 
 export interface ReputationSummary {
@@ -167,6 +171,8 @@ export interface ReputationSummary {
 
 export interface MyReviewsPage {
   summary: ReputationSummary;
+  /** Évaluations restant à déposer, toutes pages confondues (lot 6e) */
+  toDoCount: number;
   items: ReviewWindowItem[];
   nextCursor: number | null;
 }
@@ -242,7 +248,10 @@ export interface OrganizationReviewsPage {
 export interface OrganizationModeration {
   organizationId: number;
   reports: (MyReport & { mine: boolean })[];
-  decisions: (ModerationDecision & { reviewId: number })[];
+  decisions: (ModerationDecision & { id: number; reviewId: number })[];
+  /** Pagination par curseur (lot 6e), une liste à la fois via `kind` */
+  reportsNextCursor: number | null;
+  decisionsNextCursor: number | null;
 }
 
 // ── Organisateur : réputation d'un bénévole (lot 6d.3) ────────────────────────────────

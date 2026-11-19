@@ -57,6 +57,8 @@ export interface FeedbackVolunteer {
   /** Le compte connecté est ce bénévole : aucune auto-évaluation (lot 6d.3) */
   isSelf: boolean;
   canSubmit: boolean;
+  /** État explicite du dépôt par l'équipe (lot 6e) */
+  state: import("./Engagement").SubmitState;
   canEdit: boolean;
 }
 

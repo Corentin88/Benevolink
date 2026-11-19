@@ -25,15 +25,16 @@ const COMMENT_MAX = 1000;
 const dateFr = (iso: string) =>
   new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
+/** Badge d'état d'après l'état explicite de l'API (lot 6e), puis le statut de l'avis. */
 function statusOf(v: FeedbackVolunteer): { label: string; tone: BadgeTone } {
-  if (v.isSelf) return { label: "Vous-même : pas d'auto-évaluation", tone: "neutral" };
-  if (!v.window.eligible) return { label: "Participation non retenue", tone: "neutral" };
+  if (v.state === "self") return { label: "Vous-même : pas d'auto-évaluation", tone: "neutral" };
+  if (v.state === "not_eligible") return { label: "Participation non retenue", tone: "neutral" };
   const s = v.review?.status;
   if (s === "published") return { label: "Publiée", tone: "brand" };
   if (s === "hidden") return { label: "Masquée par la modération", tone: "danger" };
   if (s === "pending")
     return { label: v.canEdit ? "En attente de révélation" : "Révélation en cours", tone: "info" };
-  if (!v.canSubmit) return { label: "Délai dépassé", tone: "neutral" };
+  if (v.state === "expired") return { label: "Délai dépassé", tone: "neutral" };
   return { label: "À évaluer", tone: "warning" };
 }
 

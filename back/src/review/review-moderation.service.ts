@@ -397,48 +397,81 @@ export class ReviewModerationService {
    * déposées par l'équipe sur les avis reçus (jamais celles d'un bénévole sur une réponse) et
    * décisions sur les réponses de l'association. Ni signalant, ni modérateur, ni bénévole.
    */
-  async organizationModeration(organizationId: number, user: AuthUser) {
+  async organizationModeration(
+    organizationId: number,
+    user: AuthUser,
+    query: {
+      kind?: 'reports' | 'decisions';
+      cursor?: number;
+      limit?: number;
+    } = {},
+  ) {
     await this.resourceAccess.assertCanManageOrganization(organizationId, user);
     const received = {
       direction: 'organization_review' as const,
       organization_id: organizationId,
     };
+    // Pagination par curseur décroissant (convention des listes) ; sans `kind`, première page
+    // des deux listes ; le curseur ne s'applique qu'à la liste demandée
+    const take = Math.min(query.limit ?? 20, PAGE_MAX);
+    const cursor = (k: 'reports' | 'decisions') =>
+      query.kind === k && query.cursor ? { id: { lt: query.cursor } } : {};
+    const wants = (k: 'reports' | 'decisions') =>
+      !query.kind || query.kind === k;
     const [reports, decisions] = await Promise.all([
-      this.prisma.review_report.findMany({
-        where: { response_id: null, review: received },
-        orderBy: { id: 'desc' },
-        take: 100,
-        select: {
-          id: true,
-          review_id: true,
-          reporter_id: true,
-          reason: true,
-          explanation: true,
-          status: true,
-          decision_note: true,
-          decided_at: true,
-          created_at: true,
-        },
-      }),
-      this.prisma.review_moderation.findMany({
-        where: {
-          response_id: { not: null },
-          action: { in: ['hide', 'restore'] },
-          review: received,
-        },
-        orderBy: { id: 'desc' },
-        take: 100,
-        select: {
-          review_id: true,
-          action: true,
-          reason: true,
-          created_at: true,
-        },
-      }),
+      !wants('reports')
+        ? []
+        : this.prisma.review_report.findMany({
+            where: {
+              response_id: null,
+              review: received,
+              ...cursor('reports'),
+            },
+            orderBy: { id: 'desc' },
+            take: take + 1,
+            select: {
+              id: true,
+              review_id: true,
+              reporter_id: true,
+              reason: true,
+              explanation: true,
+              status: true,
+              decision_note: true,
+              decided_at: true,
+              created_at: true,
+            },
+          }),
+      !wants('decisions')
+        ? []
+        : this.prisma.review_moderation.findMany({
+            where: {
+              response_id: { not: null },
+              action: { in: ['hide', 'restore'] },
+              review: received,
+              ...cursor('decisions'),
+            },
+            orderBy: { id: 'desc' },
+            take: take + 1,
+            select: {
+              id: true,
+              review_id: true,
+              action: true,
+              reason: true,
+              created_at: true,
+            },
+          }),
     ]);
+    const reportPage = reports.slice(0, take);
+    const decisionPage = decisions.slice(0, take);
     return {
       organizationId,
-      reports: reports.map((r) => ({
+      reportsNextCursor:
+        reports.length > take ? reportPage[reportPage.length - 1].id : null,
+      decisionsNextCursor:
+        decisions.length > take
+          ? decisionPage[decisionPage.length - 1].id
+          : null,
+      reports: reportPage.map((r) => ({
         id: r.id,
         reviewId: r.review_id,
         responseId: null,
@@ -451,7 +484,8 @@ export class ReviewModerationService {
         /** Déposée par le compte connecté (sinon : un autre membre de l'équipe) */
         mine: r.reporter_id === user.userId,
       })),
-      decisions: decisions.map((m) => ({
+      decisions: decisionPage.map((m) => ({
+        id: m.id,
         reviewId: m.review_id,
         target: 'response' as const,
         action: m.action,

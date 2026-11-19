@@ -47,3 +47,14 @@ describe("notifications organisateur", () => {
     assert.equal(notificationTarget("review_published", "/mes-candidatures"), "/mon-engagement/evaluations");
   });
 });
+
+describe("états de dépôt (lot 6e)", () => {
+  it("message explicite pour chaque état de l'API, neutre si inconnu", async () => {
+    const { submitStateMessage } = await import("../src/utils/engagement.ts");
+    assert.equal(submitStateMessage("expired"), "Délai d'évaluation dépassé.");
+    assert.equal(submitStateMessage("own_organization"), "Vous gérez cette association : vous ne pouvez pas l'évaluer.");
+    assert.equal(submitStateMessage("not_eligible"), "Participation non retenue : aucune évaluation possible.");
+    assert.equal(submitStateMessage("self"), "Vous ne pouvez pas évaluer votre propre participation.");
+    assert.equal(submitStateMessage("inconnu"), "Aucune évaluation possible.");
+  });
+});

@@ -1,4 +1,5 @@
 import {
+  submitState,
   DAY_MS,
   deriveStatus,
   revealDue,
@@ -81,5 +82,32 @@ describe('Règles des évaluations (6c)', () => {
         communication: 3,
       }),
     ).toEqual({ criterion_1: 1, criterion_2: 2, criterion_3: 3 });
+  });
+});
+
+describe('submitState (lot 6e)', () => {
+  const now = new Date('2026-11-19T12:00:00Z');
+  const future = new Date('2026-11-25T12:00:00Z');
+  const past = new Date('2026-11-01T12:00:00Z');
+  const base = {
+    eligible: true,
+    deadlineAt: future,
+    now,
+    ownStatus: null,
+    blocked: null,
+  };
+  it.each([
+    [{}, 'can_submit'],
+    [{ ownStatus: 'pending' }, 'editable'],
+    [{ ownStatus: 'pending', deadlineAt: past }, 'submitted'],
+    [{ ownStatus: 'published' }, 'submitted'],
+    [{ ownStatus: 'hidden' }, 'submitted'],
+    [{ deadlineAt: past }, 'expired'],
+    [{ blocked: 'own_organization' }, 'own_organization'],
+    [{ blocked: 'self', deadlineAt: past }, 'self'],
+    [{ eligible: false }, 'not_eligible'],
+    [{ eligible: false, ownStatus: 'invalidated' }, 'not_eligible'],
+  ] as const)('%o → %s', (over, expected) => {
+    expect(submitState({ ...base, ...over })).toBe(expected);
   });
 });

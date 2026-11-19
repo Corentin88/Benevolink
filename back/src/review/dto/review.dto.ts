@@ -134,6 +134,13 @@ export class ReviewListQueryDto {
   limit?: number;
 }
 
+/** Suivi de modération associatif (lot 6e) : une liste paginée par curseur, ou les deux. */
+export class OrganizationModerationQueryDto extends ReviewListQueryDto {
+  @IsOptional()
+  @IsIn(['reports', 'decisions'])
+  kind?: 'reports' | 'decisions';
+}
+
 export class ReportListQueryDto extends ReviewListQueryDto {
   /** `all` : tous les états (6d.4) ; défaut : dossiers en attente */
   @IsOptional()

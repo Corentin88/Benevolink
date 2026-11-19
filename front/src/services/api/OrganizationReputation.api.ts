@@ -58,8 +58,12 @@ export class OrganizationReputationApi {
     return data;
   }
 
-  static async moderation(id: number): Promise<OrganizationModeration> {
-    const { data } = await api.get(`club/${id}/reviews/moderation`, LOCAL);
+  /** Suivi de modération paginé (curseur) : une liste à la fois (lot 6e). */
+  static async moderation(
+    id: number,
+    params: { kind: "reports" | "decisions"; cursor?: number; limit?: number },
+  ): Promise<OrganizationModeration> {
+    const { data } = await api.get(`club/${id}/reviews/moderation`, { ...LOCAL, params });
     return data;
   }
 }

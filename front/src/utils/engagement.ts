@@ -171,6 +171,20 @@ export function formatMonth(month: string | null): string {
  */
 export const karmaDemonstrated = (stats: { realizedEvents: number }) => stats.realizedEvents > 0;
 
+/** Message d'un dépôt impossible ou terminé, d'après l'état de l'API (jamais deviné). */
+export const SUBMIT_STATE_MESSAGES: Record<string, string> = {
+  expired: "Délai d'évaluation dépassé.",
+  own_organization: "Vous gérez cette association : vous ne pouvez pas l'évaluer.",
+  self: "Vous ne pouvez pas évaluer votre propre participation.",
+  not_eligible: "Participation non retenue : aucune évaluation possible.",
+  submitted: "Évaluation déposée, plus modifiable.",
+  editable: "Évaluation déposée, modifiable jusqu'à sa révélation.",
+  can_submit: "Évaluation à déposer.",
+};
+
+/** Libellé d'un état de dépôt (état inconnu : message neutre, jamais d'hypothèse). */
+export const submitStateMessage = (state: string) => SUBMIT_STATE_MESSAGES[state] ?? "Aucune évaluation possible.";
+
 /** Participations où le bénévole peut encore déposer son avis (état fourni par l'API). */
 export const reviewsToDo = (items: ReviewWindowItem[]) => items.filter((i) => i.canSubmit);
 

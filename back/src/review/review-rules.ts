@@ -112,3 +112,41 @@ export function summarize(direction: review_direction, row?: ReputationRow) {
 }
 
 export type ReputationSummary = ReturnType<typeof summarize>;
+
+/**
+ * État explicite du dépôt d'une évaluation par une partie (lot 6e), calculé par l'API : le
+ * front n'a plus à deviner. Ne décrit QUE l'avis de la partie qui consulte, jamais celui de
+ * l'autre (aucune fuite avant révélation).
+ *  - can_submit : dépôt possible ;
+ *  - editable : déposée, modifiable jusqu'à la révélation ;
+ *  - submitted : déposée, plus modifiable (révélée, masquée ou délai écoulé) ;
+ *  - expired : délai écoulé sans dépôt ;
+ *  - own_organization : le bénévole gère l'association (aucune auto-évaluation) ;
+ *  - self : le membre de l'équipe est le bénévole évalué (aucune auto-évaluation) ;
+ *  - not_eligible : participation non retenue (correction de présence).
+ */
+export type SubmitState =
+  | 'can_submit'
+  | 'editable'
+  | 'submitted'
+  | 'expired'
+  | 'own_organization'
+  | 'self'
+  | 'not_eligible';
+
+export function submitState(input: {
+  eligible: boolean;
+  deadlineAt: Date;
+  now: Date;
+  /** Statut de l'avis de la partie qui consulte (null : aucun) */
+  ownStatus: string | null;
+  /** Empêchement propre à la partie (auto-évaluation) */
+  blocked: 'own_organization' | 'self' | null;
+}): SubmitState {
+  const open = input.eligible && input.deadlineAt > input.now;
+  if (!input.eligible) return 'not_eligible';
+  if (input.ownStatus !== null)
+    return open && input.ownStatus === 'pending' ? 'editable' : 'submitted';
+  if (input.blocked) return input.blocked;
+  return open ? 'can_submit' : 'expired';
+}

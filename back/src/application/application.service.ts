@@ -33,6 +33,7 @@ import {
 import { conflict, displayName } from 'src/schedule/schedule.service';
 import { readCommitted } from 'src/schedule/transaction';
 import { KarmaService } from 'src/karma/karma.service';
+import { KARMA_SCALE } from 'src/karma/karma-rules';
 import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
@@ -1325,6 +1326,12 @@ export class ApplicationService {
     return {
       event,
       slots: slotViews,
+      /** Bornes du karma (lot 6e) : affichage « n / max » sans constante côté front */
+      karmaScale: {
+        initial: KARMA_SCALE.initial,
+        min: KARMA_SCALE.min,
+        max: KARMA_SCALE.max,
+      },
       applications: applications.map((a) => ({
         ...a,
         volunteer: {

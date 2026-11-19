@@ -529,7 +529,22 @@ describe('Autorisations HTTP (P0-3)', () => {
       expect(moderationService.organizationModeration).toHaveBeenCalledWith(
         7,
         expect.objectContaining({ userId: 1 }),
+        {},
       );
+      // Pagination (lot 6e) : paramètres validés
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation?kind=reports&cursor=12&limit=5')
+        .set(auth(1, user_role.volunteer))
+        .expect(200);
+      expect(moderationService.organizationModeration).toHaveBeenLastCalledWith(
+        7,
+        expect.objectContaining({ userId: 1 }),
+        { kind: 'reports', cursor: 12, limit: 5 },
+      );
+      await request(app.getHttpServer())
+        .get('/club/7/reviews/moderation?kind=all')
+        .set(auth(1, user_role.volunteer))
+        .expect(400);
     });
 
     it('ancienne route POST /feedback/:eventId retirée', async () => {

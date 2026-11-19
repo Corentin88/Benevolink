@@ -65,11 +65,14 @@ export function useClubBadges(orgId: number) {
   });
 }
 
-export function useClubModeration(orgId: number) {
+/** Contestations de l'équipe ou décisions sur ses réponses, paginées par le serveur (20). */
+export function useClubModeration(orgId: number, kind: "reports" | "decisions") {
   const viewer = useViewer();
-  return useQuery({
-    queryKey: key(orgId, viewer, "moderation"),
-    queryFn: () => OrganizationReputationApi.moderation(orgId),
+  return useInfiniteQuery({
+    queryKey: key(orgId, viewer, "moderation", kind),
+    queryFn: ({ pageParam }) => OrganizationReputationApi.moderation(orgId, { kind, cursor: pageParam, limit: 20 }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => (kind === "reports" ? last.reportsNextCursor : last.decisionsNextCursor) ?? undefined,
     enabled: valid(orgId) && viewer !== null,
   });
 }

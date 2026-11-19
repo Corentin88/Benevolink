@@ -1568,6 +1568,74 @@ describe('Moteur de badges (intégration)', () => {
     ).toBe(true);
   });
 
+  it('6e : version remplacée puis correction de présence, rattrapage interrompu repris, aucune attribution arbitraire', async () => {
+    const admin = users.admin;
+    const v = users.v1;
+    const s1 = await scenario([{ categories: [] }]);
+    const a1 = await s1.assign(0, 0, v);
+    const r1 = await present(a1.id);
+    await participate(v);
+    const base = {
+      family: 'volunteer_general' as const,
+      criterion: 'events' as const,
+      threshold: 2,
+      name: 'Deux fois 6e',
+      description: 'Deux participations.',
+      icon: 'sprout',
+    };
+    // Rattrapage interrompu (après la réponse ET au passage suivant) : la définition reste en
+    // file, reprise une fois l'incident levé
+    const spy = jest
+      .spyOn(badges as unknown as { catchUp: () => Promise<void> }, 'catchUp')
+      .mockRejectedValue(new Error('interruption simulée'));
+    const created = await badgeAdmin.create(base, admin);
+    await expect(badges.reconcilePendingDefinitions()).rejects.toThrow(
+      'interruption simulée',
+    );
+    spy.mockRestore();
+    expect(
+      (await prisma.badge_definition.findUnique({ where: { id: created.id } }))!
+        .reconciled_at,
+    ).toBeNull();
+    expect(await has(v, created.code)).toBe(false);
+    await badges.ensureCatalog();
+    expect(await has(v, created.code)).toBe(true);
+    // Nouvelle version (3 remplacements) : ancienne archivée, acquis conservé, nouvelle rattrapée
+    const fresh = await badgeAdmin.findOne(created.id);
+    const next = await badgeAdmin.create(
+      {
+        ...base,
+        threshold: 3,
+        family: 'volunteer_general',
+        criterion: 'late_replacements',
+        name: 'Remplaçant 6e',
+        replacesId: created.id,
+        replacesVersion: fresh.version,
+      },
+      admin,
+    );
+    await badges.reconcilePendingDefinitions();
+    // Aucun remplacement réalisé : la nouvelle définition n'est pas attribuée (pas d'arbitraire)
+    expect(await has(v, next.code)).toBe(false);
+    expect(await has(v, created.code)).toBe(true);
+    // Correction de présence sous le seuil : la définition archivée est retirée quand même
+    await absent(a1.id, 'justified', r1.id);
+    expect(await has(v, created.code)).toBe(false);
+    // Aucune notification pour ces définitions administratives
+    expect(
+      (await badgeNotifications(v.userId)).filter((n) => /6e/.test(n.title)),
+    ).toEqual([]);
+    await prisma.badge_award_log.deleteMany({
+      where: { award: { definition_id: { in: [created.id, next.id] } } },
+    });
+    await prisma.badge_award.deleteMany({
+      where: { definition_id: { in: [created.id, next.id] } },
+    });
+    await prisma.badge_definition.deleteMany({
+      where: { id: { in: [created.id, next.id] } },
+    });
+  });
+
   it('anonymisation : faits et badges personnels supprimés, plus aucune progression ; bénévole toujours compté par l’association', async () => {
     const s = await participate([users.v2, users.v1]);
     await closeEvent(s.eventId);

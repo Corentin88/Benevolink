@@ -1048,16 +1048,53 @@ describe('Évaluations réciproques (intégration)', () => {
       data: { deadline_at: ago(24 * 61) },
     });
     expect(await state(late.eventId)).toBeUndefined();
+    // Retiré des « à faire » seulement : historique intact et consultable (équipe, bénévole)
+    expect(
+      (await reviews.eventVolunteers(late.eventId, users.owner)).volunteers,
+    ).toHaveLength(1);
+    expect(
+      (await reviews.mine(users.v2, { limit: 50 })).items.find(
+        (i) => i.event.id === late.eventId,
+      ),
+    ).toMatchObject({ state: 'expired', canSubmit: false });
+    expect(
+      await prisma.review_window.count({ where: { event_id: late.eventId } }),
+    ).toBe(1);
     // Aucune donnée de l'avis du bénévole sur l'association dans la liste
     expect(
       JSON.stringify(await reviews.organizerToDo(users.owner)),
     ).not.toMatch(/criteria|comment|organization_review/);
-    // Membre de l'équipe ayant participé : sa fenêtre est marquée, aucune auto-évaluation
+    // Membre de l'équipe ayant participé (validé par le propriétaire) : fenêtre réelle,
+    // éligible et ouverte ; marquée « self », dépôt refusé (scénario exercé sans condition)
     const self = await participated([users.manager]);
+    const window = await windowOf(self.eventId, users.manager);
+    expect(window).not.toBeNull();
+    expect(window!.eligible).toBe(true);
+    expect(window!.deadline_at.getTime()).toBeGreaterThan(Date.now());
     const mine = (
       await reviews.eventVolunteers(self.eventId, users.manager)
     ).volunteers.find((v) => v.id === users.manager.userId);
-    if (mine) expect(mine).toMatchObject({ isSelf: true, canSubmit: false });
+    expect(mine).toMatchObject({
+      isSelf: true,
+      canSubmit: false,
+      state: 'self',
+    });
+    expect(
+      await codeOf(
+        reviews.submitVolunteerReview(
+          self.eventId,
+          users.manager.userId,
+          VOL,
+          users.manager,
+        ),
+      ),
+    ).toBe('SELF_REVIEW');
+    // Le propriétaire, lui, peut évaluer le gestionnaire
+    expect(
+      (
+        await reviews.eventVolunteers(self.eventId, users.owner)
+      ).volunteers.find((v) => v.id === users.manager.userId),
+    ).toMatchObject({ isSelf: false, state: 'can_submit' });
   });
 
   it('administration (6d.4) : compteur des dossiers, filtres par type et état, moyennes après masquage', async () => {
@@ -1117,6 +1154,149 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(await summary()).toBe(published);
   });
 
+  it('6e : compteur global indépendant de la pagination, états explicites, sans fuite', async () => {
+    const v = users.v3;
+    const count = async () => (await reviews.mine(v, { limit: 1 })).toDoCount;
+    const before = await count();
+    // Trois participations validées par l'équipe, dont une corrigée ensuite
+    const a = await participated([v]);
+    const b = await participated([v]);
+    const c = await scenario();
+    const cId = await c.assign(v);
+    const record = await point(cId, 'present');
+    await close(c.eventId);
+    const page = await reviews.mine(v, { limit: 1 });
+    expect(page.items).toHaveLength(1);
+    expect(page.toDoCount).toBe(before + 3);
+    const stateOf = async (eventId: number) =>
+      (await reviews.mine(v, { limit: 50 })).items.find(
+        (i) => i.event.id === eventId,
+      )!.state;
+    expect(await stateOf(a.eventId)).toBe('can_submit');
+    // Dépôt : modifiable avant révélation, compteur décrémenté
+    await reviews.submitOrganizationReview(a.eventId, ORG, v);
+    expect(await stateOf(a.eventId)).toBe('editable');
+    expect(await count()).toBe(before + 2);
+    // Avis de l'équipe déposé sur b : rien n'en transparaît pour le bénévole avant révélation
+    await reviews.submitVolunteerReview(b.eventId, v.userId, VOL, users.owner);
+    const itemB = (await reviews.mine(v, { limit: 50 })).items.find(
+      (i) => i.event.id === b.eventId,
+    )!;
+    expect(itemB).toMatchObject({ state: 'can_submit', received: null });
+    // Expiration du délai
+    await prisma.review_window.updateMany({
+      where: { event_id: b.eventId },
+      data: { deadline_at: ago(1) },
+    });
+    expect(await stateOf(b.eventId)).toBe('expired');
+    expect(await count()).toBe(before + 1);
+    // Correction de présence : participation non retenue
+    await point(cId, 'absent', record.id);
+    expect(await stateOf(c.eventId)).toBe('not_eligible');
+    expect(await count()).toBe(before);
+    // Association gérée par le bénévole : motif explicite, jamais compté
+    const own = await participated([users.manager]);
+    const ownItem = (
+      await reviews.mine(users.manager, { limit: 50 })
+    ).items.find((i) => i.event.id === own.eventId)!;
+    expect(ownItem.state).toBe('own_organization');
+    expect((await reviews.mine(users.manager, { limit: 50 })).toDoCount).toBe(
+      (await reviews.mine(users.manager, { limit: 50 })).items.filter(
+        (i) => i.canSubmit,
+      ).length,
+    );
+  });
+
+  it('6e : suivi de modération associatif paginé (curseur), contestations de l’équipe seulement', async () => {
+    const s = await participated([users.v4]);
+    await reviews.submitVolunteerReview(
+      s.eventId,
+      users.v4.userId,
+      VOL,
+      users.owner,
+    );
+    const received = await reviews.submitOrganizationReview(
+      s.eventId,
+      ORG,
+      users.v4,
+    );
+    for (const who of [users.owner, users.manager])
+      await moderation.report(
+        { reviewId: received.id },
+        { reason: 'inaccurate' },
+        who,
+      );
+    const all = await moderation.organizationModeration(orgId, users.owner, {
+      kind: 'reports',
+      limit: 50,
+    });
+    const first = await moderation.organizationModeration(orgId, users.owner, {
+      kind: 'reports',
+      limit: 1,
+    });
+    expect(first.reports).toHaveLength(1);
+    expect(first.reportsNextCursor).toBe(first.reports[0].id);
+    expect(first.decisions).toEqual([]);
+    const second = await moderation.organizationModeration(orgId, users.owner, {
+      kind: 'reports',
+      cursor: first.reportsNextCursor!,
+      limit: 1,
+    });
+    expect(second.reports[0].id).toBeLessThan(first.reports[0].id);
+    expect([...first.reports, ...second.reports].map((r) => r.id)).toEqual(
+      all.reports.slice(0, 2).map((r) => r.id),
+    );
+    // Sans `kind` : premières pages des deux listes (compatibilité)
+    const both = await moderation.organizationModeration(orgId, users.owner);
+    expect(both.reports.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(both)).not.toMatch(/reporter|actor/i);
+  });
+
+  it('6e : notifications du lot 6 — destinataires, liens, déduplication, rien avant révélation', async () => {
+    const v = users.v1;
+    const s = await participated([v]);
+    const of = (userId: number, kind: string) =>
+      prisma.notification.findMany({
+        where: { user_id: userId, kind: kind as never, event_id: s.eventId },
+        select: { link: true, body: true, title: true },
+      });
+    // Évaluation disponible : bénévole → Mon engagement ; équipe → page de l'événement
+    expect(await of(v.userId, 'review_available')).toEqual([
+      expect.objectContaining({ link: '/mon-engagement/evaluations' }),
+    ]);
+    for (const m of [users.owner, users.manager])
+      expect(await of(m.userId, 'review_available')).toEqual([
+        expect.objectContaining({ link: `/feedback/${s.eventId}` }),
+      ]);
+    // Rouverture (cycle de vie rejoué) : aucune notification en double
+    await reviews.openForEvent(s.eventId);
+    expect(await of(users.owner.userId, 'review_available')).toHaveLength(1);
+    // Dépôt d'un seul côté : aucune révélation, aucun contenu notifié
+    await reviews.submitVolunteerReview(
+      s.eventId,
+      v.userId,
+      { ...VOL, comment: 'Très ponctuel' },
+      users.owner,
+    );
+    expect(await of(v.userId, 'review_published')).toEqual([]);
+    expect(
+      JSON.stringify(
+        await prisma.notification.findMany({ where: { user_id: v.userId } }),
+      ),
+    ).not.toContain('Très ponctuel');
+    // Révélation : chaque destinataire, son lien
+    await reviews.submitOrganizationReview(s.eventId, ORG, v);
+    expect(await of(v.userId, 'review_published')).toEqual([
+      expect.objectContaining({ link: '/mon-engagement/evaluations' }),
+    ]);
+    for (const m of [users.owner, users.manager])
+      expect(await of(m.userId, 'review_published')).toEqual([
+        expect.objectContaining({
+          link: `/club/${orgId}/gestion/reputation/avis`,
+        }),
+      ]);
+  });
+
   it('gestion associative (6d.2) : suivi de modération cloisonné par association, sans identité', async () => {
     const s = await participated([users.v3]);
     await reviews.submitVolunteerReview(
@@ -1169,7 +1349,26 @@ describe('Évaluations réciproques (intégration)', () => {
     ).toBe(true);
     const text = JSON.stringify(follow);
     expect(text).not.toMatch(/reporter|actor|volunteer|eventId/i);
-    expect(text).not.toContain(`${users.v3.userId}`);
+    // Aucune identité : champs exposés limités (pas de comparaison de nombres, ids faibles en CI)
+    for (const r of follow.reports)
+      expect(Object.keys(r).sort()).toEqual(
+        [
+          'createdAt',
+          'decidedAt',
+          'decisionNote',
+          'explanation',
+          'id',
+          'mine',
+          'reason',
+          'responseId',
+          'reviewId',
+          'status',
+        ].sort(),
+      );
+    for (const d of follow.decisions)
+      expect(Object.keys(d).sort()).toEqual(
+        ['action', 'createdAt', 'id', 'reason', 'reviewId', 'target'].sort(),
+      );
 
     // Seconde association (propriétaire : outsider) : rien de A, accès croisé refusé
     const other = await prisma.organization.create({
@@ -1186,7 +1385,13 @@ describe('Évaluations réciproques (intégration)', () => {
     });
     expect(
       await moderation.organizationModeration(other.id, users.outsider),
-    ).toEqual({ organizationId: other.id, reports: [], decisions: [] });
+    ).toEqual({
+      organizationId: other.id,
+      reports: [],
+      decisions: [],
+      reportsNextCursor: null,
+      decisionsNextCursor: null,
+    });
     expect(
       (await reviews.organizationReviews(other.id, users.outsider, {})).items,
     ).toEqual([]);

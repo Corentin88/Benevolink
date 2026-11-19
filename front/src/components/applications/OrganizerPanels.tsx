@@ -94,7 +94,18 @@ const SlotTitle = ({ slot, tz }: { slot: ManagedSlot; tz: string }) => (
  * badges utiles à la mission en premier). Information seule : aucun tri ni refus automatique ;
  * un nouveau bénévole reste un candidat légitime. Profil détaillé chargé à la demande.
  */
-const VolunteerLine = ({ app, eventId, slot }: { app: ManagedApplication; eventId: number; slot: ManagedSlot }) => {
+const VolunteerLine = ({
+  app,
+  eventId,
+  slot,
+  karmaMax,
+}: {
+  app: ManagedApplication;
+  eventId: number;
+  slot: ManagedSlot;
+  /** Plafond du karma fourni par l'API */
+  karmaMax: number;
+}) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const v = app.volunteer;
   const categories = slot.task.categories ?? [];
@@ -110,7 +121,7 @@ const VolunteerLine = ({ app, eventId, slot }: { app: ManagedApplication; eventI
         <span>{experienceLabel(realized)}</span>
         {v.karma !== null && realized > 0 && (
           <span>
-            Karma <span className="font-medium text-ink tabular-nums">{v.karma}</span>/200
+            Karma <span className="font-medium text-ink tabular-nums">{v.karma}</span>/{karmaMax}
           </span>
         )}
         <span>{reviewsLabel(v.reviews)}</span>
@@ -275,7 +286,7 @@ export const ApplicationsPanel = ({ data, readOnly }: { data: EventApplications;
             return (
               <Card as="li" key={a.id} className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <VolunteerLine app={a} eventId={data.event.id} slot={slot} />
+                  <VolunteerLine app={a} eventId={data.event.id} slot={slot} karmaMax={data.karmaScale.max} />
                   <Badge tone={meta.tone}>
                     {meta.label}
                     {a.waitlistPosition ? ` · n°${a.waitlistPosition}` : ""}
@@ -483,7 +494,7 @@ export const WaitlistPanel = ({ data, readOnly }: { data: EventApplications; rea
                         {e.waitlistPosition}
                       </span>
                       <div className="flex flex-col gap-1">
-                        <VolunteerLine app={e} eventId={data.event.id} slot={slot} />
+                        <VolunteerLine app={e} eventId={data.event.id} slot={slot} karmaMax={data.karmaScale.max} />
                         <p className="text-xs text-ink-muted">En attente depuis le {dateTime(e.waitlistedAt ?? e.createdAt, tz)}</p>
                         {offer && (
                           <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">

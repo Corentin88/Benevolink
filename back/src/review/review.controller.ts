@@ -19,6 +19,7 @@ import { Public } from 'src/utils/decorators/public-decorators';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import {
   ModerationDto,
+  OrganizationModerationQueryDto,
   OrganizationReviewDto,
   ReportDecisionDto,
   ReportListQueryDto,
@@ -162,8 +163,9 @@ export class ReviewController {
   organizationModeration(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
+    @Query() query: OrganizationModerationQueryDto,
   ) {
-    return this.moderation.organizationModeration(id, req.user);
+    return this.moderation.organizationModeration(id, req.user, query);
   }
 
   // ── Fiche association (publique, visibilité de la fiche) ──

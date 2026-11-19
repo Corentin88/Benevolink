@@ -30,6 +30,7 @@ import {
   summarize,
   toColumns,
   windowBounds,
+  submitState,
 } from './review-rules';
 import type {
   OrganizationReviewDto,
@@ -988,6 +989,14 @@ export class ReviewService {
           isSelf: w.volunteer_id === user.userId,
           canSubmit: open && !review && w.volunteer_id !== user.userId,
           canEdit: open && review?.status === 'pending',
+          /** État explicite du dépôt par l'équipe (lot 6e) */
+          state: submitState({
+            eligible: w.eligible,
+            deadlineAt: w.deadline_at,
+            now,
+            ownStatus: review?.status ?? null,
+            blocked: w.volunteer_id === user.userId ? 'self' : null,
+          }),
         };
       }),
     };
@@ -1051,18 +1060,48 @@ export class ReviewService {
         received: received ? this.recipientView(received) : null,
         canSubmit: open && !given && !managed.has(w.organization_id),
         canEdit: open && given?.status === 'pending',
+        /** État explicite du dépôt (lot 6e) : jamais d'information sur l'avis reçu */
+        state: submitState({
+          eligible: w.eligible,
+          deadlineAt: w.deadline_at,
+          now,
+          ownStatus: given?.status ?? null,
+          blocked: managed.has(w.organization_id) ? 'own_organization' : null,
+        }),
       };
     });
-    const summary = (
-      await ReviewService.summaries(this.prisma, 'volunteer_review', [
+    const [summary, toDoCount] = await Promise.all([
+      ReviewService.summaries(this.prisma, 'volunteer_review', [
         user.userId,
-      ])
-    ).get(user.userId)!;
+      ]).then((m) => m.get(user.userId)!),
+      this.volunteerToDoCount(user.userId, now),
+    ]);
     return {
       summary,
+      /** Évaluations encore à déposer, toutes pages confondues (lot 6e) */
+      toDoCount,
       items,
       nextCursor: rows.length > take ? items[items.length - 1].windowId : null,
     };
+  }
+
+  /**
+   * Nombre global des évaluations d'association que le bénévole peut encore déposer : fenêtre
+   * éligible, non échue, sans avis déposé, association qu'il ne gère pas. Une requête, aucune
+   * pagination (même règle que `canSubmit`).
+   */
+  volunteerToDoCount(userId: number, now = new Date()) {
+    return this.prisma.review_window.count({
+      where: {
+        volunteer_id: userId,
+        eligible: true,
+        deadline_at: { gt: now },
+        reviews: { none: { direction: 'organization_review' } },
+        NOT: {
+          organization: ResourceAccessService.managedOrganizationsWhere(userId),
+        },
+      },
+    });
   }
 
   /**
