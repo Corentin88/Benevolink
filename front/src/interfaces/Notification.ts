@@ -26,7 +26,23 @@ export type NotificationKind =
     | "review_available"
     | "review_published"
     | "review_response_received"
-    | "review_moderation";
+    | "review_moderation"
+    // Lot 7 : conversations et responsabilités événementielles
+    | "chat_messages"
+    | "chat_mention"
+    | "chat_reply"
+    | "chat_announcement"
+    | "chat_pinned"
+    | "chat_digest"
+    | "chat_expiry_warning"
+    | "event_co_organizer_designated"
+    | "event_co_organizer_removed"
+    | "principal_transfer_requested"
+    | "principal_transfer_answered"
+    | "chat_content_removed"
+    | "chat_warning"
+    | "chat_exclusion"
+    | "chat_report_decision";
 
 export interface InAppNotification {
     id: number;

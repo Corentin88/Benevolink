@@ -832,8 +832,13 @@ export class EventService {
     const managed = ResourceAccessService.managedOrganizationsWhere(
       user.userId,
     );
+    // Lot 7f : événements délégués (co-organisateur, principal délégué) inclus, sans les autres
+    // événements de leur association
     const baseWhere: Prisma.eventWhereInput = {
-      organization: managed,
+      OR: [
+        { organization: managed },
+        ResourceAccessService.delegatedEventsWhere(user.userId),
+      ],
       ...(query.organizationId
         ? { organization_id: query.organizationId }
         : {}),
@@ -861,11 +866,28 @@ export class EventService {
         _count: { _all: true },
       }),
       this.prismaService.organization.findMany({
-        where: managed,
+        where: {
+          OR: [
+            managed,
+            {
+              event: {
+                some: ResourceAccessService.delegatedEventsWhere(user.userId),
+              },
+            },
+          ],
+        },
         select: { id: true, name: true, status: true },
         orderBy: { name: 'asc' },
       }),
     ]);
+    const memberOrgs = new Set(
+      (
+        await this.prismaService.organization.findMany({
+          where: managed,
+          select: { id: true },
+        })
+      ).map((o) => o.id),
+    );
 
     const counts = Object.fromEntries(
       Object.values(event_status).map((status) => [status, 0]),
@@ -877,6 +899,11 @@ export class EventService {
       events: events.map((e) => ({
         ...withVolunteerCounts(e),
         applicationCounts: pending.get(e.id) ?? emptyApplicationCounts(),
+        // Membre de l'association (gestion complète) ou délégué de cet événement seulement
+        access:
+          e.organization_id !== null && memberOrgs.has(e.organization_id)
+            ? 'member'
+            : 'delegate',
       })),
       counts,
       organizations,
@@ -1031,6 +1058,8 @@ export class EventService {
         organization,
       }),
       canManage,
+      // Lot 7f : capacités événementielles du compte (navigation ; l'API revérifie chaque action)
+      capabilities: await this.resourceAccess.eventCapabilitiesFor(id, user),
       ...management,
     };
   }

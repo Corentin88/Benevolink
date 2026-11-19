@@ -1204,6 +1204,25 @@ enum notification_kind {
   review_published
   review_response_received
   review_moderation
+  /// Lot 7f : chat (messages regroupés par salon, mentions, réponses, annonces, épinglage,
+  /// récapitulatif e-mail, avertissement de suppression)
+  chat_messages
+  chat_mention
+  chat_reply
+  chat_announcement
+  chat_pinned
+  chat_digest
+  chat_expiry_warning
+  /// Lot 7f : responsabilités événementielles
+  event_co_organizer_designated
+  event_co_organizer_removed
+  principal_transfer_requested
+  principal_transfer_answered
+  /// Réservés aux lots 7h-7i (modération du chat) : aucune émission avant
+  chat_content_removed
+  chat_warning
+  chat_exclusion
+  chat_report_decision
 }
 
 /// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
@@ -1623,10 +1642,182 @@ model admin_action_log {
 /// d'expiration CALCULÉS à partir de l'événement et de ses créneaux (`chat-rules.ts`) : aucune
 /// date stockée à désynchroniser lors d'un report, d'une clôture ou d'une réouverture.
 model chat_room {
-  id         Int      @id @default(autoincrement())
-  event_id   Int      @unique
-  created_at DateTime @default(now()) @db.DateTime(0)
-  event      event    @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  id                Int            @id @default(autoincrement())
+  event_id          Int            @unique
+  created_at        DateTime       @default(now()) @db.DateTime(0)
+  /// Lot 7b : dernière activité (tri de « Mes conversations »), mise à jour sous verrou du salon
+  last_message_id   Int?
+  last_message_at   DateTime?      @db.DateTime(3)
+  /// Lot 7f : échéance d'expiration pour laquelle l'avertissement a été envoyé (recalcul si report)
+  expiry_notice_for DateTime?      @db.DateTime(0)
+  event             event          @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages          chat_message[]
+  pins              chat_pin[]
+
+  @@index([last_message_at])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7b-7f — messages, réactions, mentions, annonces, épinglage, lecture, préférences.
+// Comptes sans clé étrangère (aucun verrou sur `user`, nettoyage explicite à l'anonymisation).
+// -------------------------------------------------------------------------------------------------
+
+/// Rôle événementiel figé à l'envoi d'un message (règle 4 : ancien rôle conservé sur le message)
+enum chat_role {
+  principal
+  co_organizer
+  manager
+  volunteer
+}
+
+enum chat_message_kind {
+  message
+  announcement
+}
+
+/// Origine d'un destinataire résolu (identifiants structurés, jamais le texte)
+enum chat_mention_source {
+  user
+  task
+  all
+  reply
+}
+
+enum chat_digest_frequency {
+  never
+  hourly
+  daily
+  weekly
+}
+
+/// Message ou annonce. `body` NULL = supprimé par l'auteur (`deleted_at`) ou retiré par la
+/// modération (`removed_at`, lot 7h) : emplacement conservé, contenu inaccessible.
+/// `client_id` : identifiant d'envoi fourni par le client (déduplication d'un renvoi).
+/// `attachment_count` : réservé aux pièces jointes du lot 7g (aucun stockage avant).
+model chat_message {
+  id               Int                     @id @default(autoincrement())
+  room_id          Int
+  author_id        Int?
+  author_role      chat_role
+  kind             chat_message_kind       @default(message)
+  title            String?                 @db.VarChar(160)
+  body             String?                 @db.Text
+  client_id        String?                 @db.VarChar(36)
+  reply_to_id      Int?
+  /// Cibles structurées : { users: number[], tasks: number[], all: boolean }
+  mentions         Json?
+  requires_ack     Boolean                 @default(false)
+  attachment_count Int                     @default(0) @db.SmallInt
+  version          Int                     @default(0)
+  created_at       DateTime                @default(now()) @db.DateTime(3)
+  edited_at        DateTime?               @db.DateTime(3)
+  deleted_at       DateTime?               @db.DateTime(3)
+  removed_at       DateTime?               @db.DateTime(3)
+  removed_by_id    Int?
+  removal_reason   String?                 @db.VarChar(255)
+  /// Premier épinglage : notification unique (aucun renvoi au réépinglage)
+  first_pinned_at  DateTime?               @db.DateTime(3)
+  room             chat_room               @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reply_to         chat_message?           @relation("chat_reply", fields: [reply_to_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  replies          chat_message[]          @relation("chat_reply")
+  revisions        chat_message_revision[]
+  reactions        chat_reaction[]
+  mention_rows     chat_mention[]
+  pin              chat_pin?
+  acks             chat_announcement_ack[]
+
+  @@unique([room_id, author_id, client_id])
+  @@index([room_id, id])
+  @@index([room_id, kind, id])
+  @@index([author_id])
+}
+
+/// Versions antérieures d'un message modifié (accès limité, purgées avec le salon)
+model chat_message_revision {
+  id          Int          @id @default(autoincrement())
+  message_id  Int
+  title       String?      @db.VarChar(160)
+  body        String       @db.Text
+  replaced_at DateTime     @default(now()) @db.DateTime(3)
+  message     chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([message_id])
+}
+
+model chat_reaction {
+  message_id Int
+  user_id    Int
+  emoji      String       @db.VarChar(16)
+  created_at DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id, emoji])
+  @@index([user_id])
+}
+
+/// Destinataire résolu d'une mention ou d'une réponse : une ligne par message et destinataire
+/// (déduplication ; une mention ajoutée à l'édition n'est notifiée qu'une fois)
+model chat_mention {
+  message_id Int
+  user_id    Int
+  source     chat_mention_source
+  created_at DateTime            @default(now()) @db.DateTime(3)
+  message    chat_message        @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// Épinglage en vigueur (10 par salon au plus, contrôlé sous verrou du salon)
+model chat_pin {
+  message_id   Int          @id
+  room_id      Int
+  pinned_by_id Int?
+  pinned_at    DateTime     @default(now()) @db.DateTime(3)
+  message      chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  room         chat_room    @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([room_id, pinned_at])
+}
+
+/// Confirmation explicite de lecture d'une annonce (aucun effet sur le karma)
+model chat_announcement_ack {
+  message_id Int
+  user_id    Int
+  acked_at   DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// État d'un compte dans un salon : lecture (monotone), silencieux, récapitulatif. Ligne absente =
+/// rien lu, non silencieux.
+model chat_member_state {
+  room_id              Int
+  user_id              Int
+  last_read_message_id Int      @default(0)
+  muted                Boolean  @default(false)
+  /// Dernier message couvert par un récapitulatif e-mail (aucun renvoi sans nouveauté)
+  digest_message_id    Int      @default(0)
+  updated_at           DateTime @updatedAt @db.DateTime(3)
+
+  @@id([room_id, user_id])
+  @@index([user_id])
+}
+
+/// Préférences de chat d'un compte. Ligne absente = valeurs par défaut.
+model chat_preference {
+  user_id         Int                   @id
+  hide_presence   Boolean               @default(false)
+  /// E-mail pour une mention par un bénévole (mentions par l'équipe : systématiques)
+  mention_email   Boolean               @default(true)
+  reply_email     Boolean               @default(false)
+  digest          chat_digest_frequency @default(daily)
+  digest_sent_at  DateTime?             @db.DateTime(0)
+  /// Jusqu'à trois `badge_definition.id` choisis dans Mon engagement ; NULL = sélection automatique
+  featured_badges Json?
+  updated_at      DateTime              @updatedAt @db.DateTime(0)
 }
 
 /// Co-organisateur désigné d'un événement (lot 7a). Une ligne par désignation, jamais supprimée :

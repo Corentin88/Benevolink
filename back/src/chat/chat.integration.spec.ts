@@ -22,6 +22,7 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { ChatAccessService } from './chat-access.service';
 import { ChatService } from './chat.service';
+import { ChatPresenceService } from './chat-presence.service';
 import { PrincipalTransferService } from './principal-transfer.service';
 import { anonymizeChatRoles } from './chat-anonymize';
 
@@ -192,6 +193,7 @@ describe('Chat événementiel — socle (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         ChatService,
+        ChatPresenceService,
         ChatAccessService,
         PrincipalTransferService,
         ResourceAccessService,
@@ -293,16 +295,16 @@ describe('Chat événementiel — socle (intégration)', () => {
     expect(codeOf(await fail(chat.room(b.roomId, users.owner)))).toBe(
       'CHAT_ROOM_NOT_FOUND',
     );
-    const rooms = (await chat.listRooms(users.v1)).map((r) => r.id);
+    const rooms = (await chat.listRooms(users.v1)).items.map((r) => r.id);
     expect(rooms).toContain(e.roomId);
     expect(rooms).not.toContain(b.roomId);
-    expect(await chat.listRooms(users.admin)).toEqual([]);
+    expect((await chat.listRooms(users.admin)).items).toEqual([]);
   });
 
   it('participants : identité minimale, sans coordonnées ni nom complet', async () => {
     const e = await makeEvent();
     await assign(e, users.v1);
-    const list = await chat.participants(e.roomId, users.v1);
+    const list = (await chat.participants(e.roomId, users.v1)).participants;
     expect(list.map((p) => p.role)).toEqual([
       'principal',
       'manager',
@@ -316,6 +318,11 @@ describe('Chat événementiel — socle (intégration)', () => {
       photo: null,
       role: 'volunteer',
       missions: [{ taskId: e.taskId, name: 'Mission during' }],
+      // Lot 7c : karma actuel (nombre seul), événements réalisés, badges, présence
+      karma: 100,
+      realizedEvents: 0,
+      badges: [],
+      presence: 'offline',
     });
     expect(JSON.stringify(list)).not.toMatch(/Secret|0600000000|@test\.fr/);
   });
@@ -327,7 +334,7 @@ describe('Chat événementiel — socle (intégration)', () => {
     const room = await chat.room(e.roomId, users.manager);
     expect(room.state).toBe('team_only');
     expect(room.permissions.write).toBe(true);
-    const list = await chat.participants(e.roomId, users.owner);
+    const list = (await chat.participants(e.roomId, users.owner)).participants;
     expect(list.some((p) => p.role === 'volunteer')).toBe(false);
   });
 
@@ -458,9 +465,9 @@ describe('Chat événementiel — socle (intégration)', () => {
     expect(await roleIn(e.id, users.v1)).toBe('volunteer');
     await cancel(a2.id);
     expect(await roleIn(e.id, users.v1)).toBeNull();
-    expect((await chat.listRooms(users.v1)).map((r) => r.id)).not.toContain(
-      e.roomId,
-    );
+    expect(
+      (await chat.listRooms(users.v1)).items.map((r) => r.id),
+    ).not.toContain(e.roomId);
   });
 
   it('clôture : les missions after prolongent le salon ; lecture seule après 24 h ; expiré après 7 jours', async () => {
@@ -516,9 +523,9 @@ describe('Chat événementiel — socle (intégration)', () => {
     expect((await chat.room(old.roomId, users.v1)).permissions.read).toBe(
       false,
     );
-    expect((await chat.listRooms(users.v1)).map((r) => r.id)).not.toContain(
-      old.roomId,
-    );
+    expect(
+      (await chat.listRooms(users.v1)).items.map((r) => r.id),
+    ).not.toContain(old.roomId);
   });
 
   it('annulation : lecture seule immédiate pour les affectés au moment de l’annulation, expirée après 7 jours', async () => {

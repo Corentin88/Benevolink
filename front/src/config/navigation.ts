@@ -23,6 +23,7 @@ import {
   History,
   LayoutDashboard,
   Mail,
+  MessageCircle,
   Map as MapIcon,
   Settings,
   ShieldCheck,
@@ -82,7 +83,7 @@ export const PUBLIC_NAV: NavItem[] = [
 ];
 
 /** Liens propres à chaque espace (menu compte + menu mobile). */
-export function getSpaceNav(space: UserSpace): NavItem[] {
+export function getSpaceNav(space: UserSpace, isMember = true): NavItem[] {
   switch (space) {
     case "volunteer":
       return [
@@ -92,12 +93,14 @@ export function getSpaceNav(space: UserSpace): NavItem[] {
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
         { label: "Mon engagement", to: "/mon-engagement", icon: Award },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
+        { label: "Mes conversations", to: "/mes-conversations", icon: MessageCircle },
       ];
     case "organizer":
       return [
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
-        { label: "Créer un événement", to: "/event/create", icon: CalendarPlus },
+        // Création réservée aux membres d'une association (un délégué n'a aucun droit global)
+        ...(isMember ? [{ label: "Créer un événement", to: "/event/create", icon: CalendarPlus }] : []),
         { label: "Évaluations à faire", to: "/notifications", icon: ClipboardCheck },
       ];
     case "admin":
@@ -122,11 +125,10 @@ export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem |
  * transferts), paramètres du compte, et « Créer une association » tant que
  * l'espace organisateur n'est pas ouvert (tout compte peut en créer une).
  */
-export function getAccountNav(user: SessionUser, isOrganizer = false): NavItem[] {
+export function getAccountNav(user: SessionUser, isOrganizer = false, isMember = isOrganizer): NavItem[] {
   if (!user?.id) return [];
-  const spaces = getUserSpaces(user, isOrganizer);
   return [
-    ...(spaces.includes("organizer")
+    ...(isMember || user.role === "admin"
       ? []
       : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
     { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
@@ -135,13 +137,13 @@ export function getAccountNav(user: SessionUser, isOrganizer = false): NavItem[]
   ];
 }
 
-export function getNavSections(user: SessionUser, isOrganizer = false): NavSection[] {
+export function getNavSections(user: SessionUser, isOrganizer = false, isMember = isOrganizer): NavSection[] {
   const sections: NavSection[] = getUserSpaces(user, isOrganizer).map((space) => ({
     space,
     title: SPACE_LABELS[space],
-    items: getSpaceNav(space),
+    items: getSpaceNav(space, isMember || user?.role === "admin"),
   }));
-  const accountItems = getAccountNav(user, isOrganizer);
+  const accountItems = getAccountNav(user, isOrganizer, isMember);
   if (accountItems.length > 0) {
     sections.push({ space: "account", title: "Mon compte", items: accountItems });
   }

@@ -11,6 +11,7 @@ type Db = Pick<
   | 'organization_invitation'
   | 'organization_ownership_transfer'
   | 'review_window'
+  | 'event_principal_transfer'
 >;
 
 export interface ActionRef {
@@ -35,6 +36,8 @@ export const ACTION_KINDS: ReadonlySet<notification_kind> = new Set([
   'organization_invitation',
   'organization_transfer_requested',
   'review_available',
+  // Lot 7f : transfert de la responsabilité principale en attente de réponse
+  'principal_transfer_requested',
 ] as notification_kind[]);
 
 /** Identifiant de la ressource : clé de déduplication pour les notifications d'association. */
@@ -128,6 +131,12 @@ export async function openActionIds(
     ),
     pick(['organization_transfer_requested'], (id) =>
       db.organization_ownership_transfer.findMany({
+        where: { id: { in: id }, status: 'pending' },
+        select,
+      }),
+    ),
+    pick(['principal_transfer_requested'], (id) =>
+      db.event_principal_transfer.findMany({
         where: { id: { in: id }, status: 'pending' },
         select,
       }),

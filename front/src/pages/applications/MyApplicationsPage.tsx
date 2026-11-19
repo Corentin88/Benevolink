@@ -24,6 +24,7 @@ import {
 import type { MissionSlot, MyApplication, MyAssignment } from "../../interfaces/Application";
 import { useApplicationActions, useMyApplications } from "../../services/hooks/use-application.service";
 import { useMyAttendance } from "../../services/hooks/use-attendance.service";
+import EventConversationLink from "../../components/chat/EventConversationLink";
 import MissionAttendance from "../../components/attendance/MissionAttendance";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
@@ -40,6 +41,7 @@ const SlotLine = ({ slot }: { slot: MissionSlot }) => (
     <p className="text-sm text-ink-muted">
       {slot.task.name} · {formatSlot(slot.start, slot.end, slot.event.timezone)}
     </p>
+    <EventConversationLink eventId={slot.event.id} className="mt-1.5" />
   </div>
 );
 

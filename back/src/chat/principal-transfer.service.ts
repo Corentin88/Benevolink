@@ -11,6 +11,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
+import { notify } from 'src/notification/notify';
 import { conflict } from 'src/schedule/schedule.service';
 import { ChatService } from './chat.service';
 
@@ -87,14 +88,35 @@ export class PrincipalTransferService {
           code: 'TRANSFER_NOT_ELIGIBLE',
         });
       try {
-        await tx.event_principal_transfer.create({
+        const created = await tx.event_principal_transfer.create({
           data: {
             event_id: eventId,
             from_user_id: user.userId,
             to_user_id: targetId,
             open_event_id: eventId,
           },
+          select: { id: true },
         });
+        // Lot 7f : demande à accepter explicitement (notification d'action + e-mail)
+        const name = await this.eventName(tx, eventId);
+        await notify(
+          tx,
+          [
+            {
+              userId: targetId,
+              kind: 'principal_transfer_requested',
+              title: 'Responsabilité principale proposée',
+              body: `On vous propose de devenir organisateur principal de « ${name} ». Acceptez ou refusez la demande.`,
+              link: '/mes-evenements#transferts',
+              resourceType: 'event_principal_transfer',
+              resourceId: created.id,
+              eventId,
+              dedupeKey: `principal-transfer:${created.id}`,
+              email: true,
+            },
+          ],
+          user.userId,
+        );
       } catch (error) {
         if (
           error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -146,6 +168,7 @@ export class PrincipalTransferService {
         },
       });
       await this.close(tx, transferId, 'accepted', now);
+      await this.answered(tx, t, eventId, 'accepted', user.userId);
       return 'accepted' as const;
     }, READ_COMMITTED);
     if (outcome === 'stale')
@@ -174,10 +197,54 @@ export class PrincipalTransferService {
     const eventId = await this.eventOf(transferId, user, side);
     await this.prisma.$transaction(async (tx) => {
       await this.lockEvent(tx, eventId);
-      await this.pending(tx, transferId);
+      const t = await this.pending(tx, transferId);
       await this.close(tx, transferId, status, new Date());
+      if (status === 'declined')
+        await this.answered(tx, t, eventId, 'declined', user.userId);
     }, READ_COMMITTED);
     return { id: transferId, status };
+  }
+
+  private async eventName(tx: Tx, eventId: number) {
+    const e = await tx.event.findUnique({
+      where: { id: eventId },
+      select: { name: true },
+    });
+    return (e?.name ?? 'Événement').slice(0, 80);
+  }
+
+  /** Réponse au transfert : notification à l'expéditeur (sans identité d'un tiers). */
+  private async answered(
+    tx: Tx,
+    t: { id: number; from_user_id: number | null },
+    eventId: number,
+    outcome: 'accepted' | 'declined',
+    actorId: number,
+  ) {
+    if (!t.from_user_id) return;
+    const name = await this.eventName(tx, eventId);
+    await notify(
+      tx,
+      [
+        {
+          userId: t.from_user_id,
+          kind: 'principal_transfer_answered',
+          title:
+            outcome === 'accepted' ? 'Transfert accepté' : 'Transfert refusé',
+          body:
+            outcome === 'accepted'
+              ? `La responsabilité principale de « ${name} » a été acceptée. Vous gardez vos droits de membre de l'association.`
+              : `La proposition de responsabilité principale pour « ${name} » a été refusée.`,
+          link: `/event/${eventId}`,
+          resourceType: 'event_principal_transfer',
+          resourceId: t.id,
+          eventId,
+          dedupeKey: `principal-transfer-answer:${t.id}`,
+          email: true,
+        },
+      ],
+      actorId,
+    );
   }
 
   /** Demandes reçues en attente. */

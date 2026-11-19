@@ -17,7 +17,7 @@ import { getApiErrorMessage } from "../../services/utils/api-error";
 type Key = keyof NotificationPreferences;
 
 /** Interrupteur accessible (case à cocher `role="switch"`), enregistré immédiatement. */
-const Toggle = ({
+export const Toggle = ({
   label,
   hint,
   checked,

@@ -23,6 +23,7 @@ import { useOneEvent } from "../../services/hooks/use-event.service";
 import { useTaskMutations } from "../../services/hooks/use-task.service";
 import { useTablePreset } from "../../services/hooks/use-task_preset.service";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
+import { hasCapability } from "../../utils/event-capabilities";
 import { DEFAULT_EVENT_TIMEZONE, isoToZonedInput } from "../../utils/event-time";
 
 type Editor =
@@ -92,10 +93,11 @@ const EventTasksPage = () => {
         <Alert>Événement introuvable ou inaccessible.</Alert>
       </div>
     );
-  if (!event.canManage)
+  // Membre de l'association ou délégué (co-organisateur) avec la capacité « missions » ; l'API revérifie chaque action
+  if (!hasCapability(event, "tasks"))
     return (
       <div className="max-w-3xl mx-auto px-4 py-10">
-        <Alert>Vous ne gérez pas l'association de cet événement.</Alert>
+        <Alert>Vous ne gérez pas les missions de cet événement.</Alert>
       </div>
     );
 
@@ -148,7 +150,7 @@ const EventTasksPage = () => {
                 </Button>
               </div>
             )}
-            {!isDraft && (
+            {!isDraft && hasCapability(event, "applications") && (
               <Link to={`/event/${event.id}/candidatures`} className={buttonClasses({ variant: "secondary" })}>
                 <ClipboardList className="w-4 h-4" aria-hidden="true" />
                 Candidatures

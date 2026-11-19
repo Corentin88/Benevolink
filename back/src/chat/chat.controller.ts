@@ -1,12 +1,32 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
+  Put,
+  Query,
   Req,
 } from '@nestjs/common';
+import {
+  AnnouncementDto,
+  ChatPreferencesDto,
+  CursorQueryDto,
+  EditMessageDto,
+  FeaturedBadgesDto,
+  MarkReadDto,
+  MessagesQueryDto,
+  MuteDto,
+  ParticipantsQueryDto,
+  ReactionDto,
+  RoomListQueryDto,
+  SearchQueryDto,
+  SendMessageDto,
+} from './dto/chat.dto';
+import { ChatMessageService } from './chat-message.service';
 import { user_role } from 'prisma/generated/prisma/enums';
 import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { Roles } from 'src/utils/decorators/roles.decorators';
@@ -27,11 +47,43 @@ export class ChatController {
   constructor(
     private readonly chat: ChatService,
     private readonly transfers: PrincipalTransferService,
+    private readonly messagesService: ChatMessageService,
   ) {}
 
   @Get('chat/rooms')
-  rooms(@Req() req: AuthenticatedRequest) {
-    return this.chat.listRooms(req.user);
+  rooms(@Req() req: AuthenticatedRequest, @Query() query: RoomListQueryDto) {
+    return this.chat.listRooms(req.user, query);
+  }
+
+  @Get('chat/unread-count')
+  unreadCount(@Req() req: AuthenticatedRequest) {
+    return this.chat.unreadTotal(req.user);
+  }
+
+  @Get('chat/preferences')
+  preferences(@Req() req: AuthenticatedRequest) {
+    return this.chat.preferences(req.user);
+  }
+
+  @Patch('chat/preferences')
+  updatePreferences(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: ChatPreferencesDto,
+  ) {
+    return this.chat.updatePreferences(req.user, body);
+  }
+
+  @Get('chat/featured-badges')
+  featuredBadges(@Req() req: AuthenticatedRequest) {
+    return this.chat.featuredBadges(req.user);
+  }
+
+  @Put('chat/featured-badges')
+  setFeaturedBadges(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: FeaturedBadgesDto,
+  ) {
+    return this.chat.setFeaturedBadges(req.user, body.codes);
   }
 
   @Get('chat/rooms/:roomId')
@@ -46,8 +98,153 @@ export class ChatController {
   participants(
     @Req() req: AuthenticatedRequest,
     @Param('roomId', ParseIntPipe) roomId: number,
+    @Query() query: ParticipantsQueryDto,
   ) {
-    return this.chat.participants(roomId, req.user);
+    return this.chat.participants(roomId, req.user, query.taskId);
+  }
+
+  @Get('chat/rooms/:roomId/participants/:userId')
+  participant(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Param('userId', ParseIntPipe) userId: number,
+  ) {
+    return this.chat.participant(roomId, userId, req.user);
+  }
+
+  // ── Messages (7b), lecture (7d), annonces et épinglage (7e) ──
+
+  @Get('chat/rooms/:roomId/messages')
+  messages(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Query() query: MessagesQueryDto,
+  ) {
+    if (query.ids)
+      return this.messagesService.byIds(roomId, req.user, query.ids);
+    return this.messagesService.list(roomId, req.user, query);
+  }
+
+  @Get('chat/rooms/:roomId/search')
+  search(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Query() query: SearchQueryDto,
+  ) {
+    return this.messagesService.search(roomId, req.user, query);
+  }
+
+  @Post('chat/rooms/:roomId/messages')
+  send(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() body: SendMessageDto,
+  ) {
+    return this.messagesService.send(roomId, req.user, body);
+  }
+
+  @Post('chat/rooms/:roomId/announcements')
+  announce(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() body: AnnouncementDto,
+  ) {
+    return this.messagesService.announce(roomId, req.user, body);
+  }
+
+  @Get('chat/rooms/:roomId/announcements')
+  announcements(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Query() query: CursorQueryDto,
+  ) {
+    return this.messagesService.announcements(roomId, req.user, query);
+  }
+
+  @Get('chat/rooms/:roomId/pins')
+  pins(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+  ) {
+    return this.messagesService.pins(roomId, req.user);
+  }
+
+  @Post('chat/rooms/:roomId/read')
+  read(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() body: MarkReadDto,
+  ) {
+    return this.messagesService.markRead(roomId, req.user, body.messageId);
+  }
+
+  @Post('chat/rooms/:roomId/read-all')
+  readAll(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+  ) {
+    return this.messagesService.markRead(roomId, req.user);
+  }
+
+  @Post('chat/rooms/:roomId/mute')
+  mute(
+    @Req() req: AuthenticatedRequest,
+    @Param('roomId', ParseIntPipe) roomId: number,
+    @Body() body: MuteDto,
+  ) {
+    return this.messagesService.setMuted(roomId, req.user, body.muted);
+  }
+
+  @Patch('chat/messages/:id')
+  edit(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: EditMessageDto,
+  ) {
+    return this.messagesService.edit(id, req.user, body);
+  }
+
+  @Delete('chat/messages/:id')
+  deleteMessage(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.messagesService.remove(id, req.user);
+  }
+
+  @Post('chat/messages/:id/reactions')
+  react(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: ReactionDto,
+  ) {
+    return this.messagesService.react(id, req.user, body);
+  }
+
+  @Post('chat/messages/:id/pin')
+  pin(@Req() req: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.messagesService.pin(id, req.user);
+  }
+
+  @Post('chat/messages/:id/unpin')
+  unpin(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.messagesService.unpin(id, req.user);
+  }
+
+  @Post('chat/messages/:id/ack')
+  ack(@Req() req: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
+    return this.messagesService.ack(id, req.user);
+  }
+
+  @Get('chat/messages/:id/acks')
+  acks(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.messagesService.acks(id, req.user);
   }
 
   @Get('event/:eventId/chat')

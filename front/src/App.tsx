@@ -62,6 +62,7 @@ import ClubReputationOverviewPage from "./pages/club-reputation/ClubReputationOv
 import ClubBadgesPage from "./pages/club-reputation/ClubBadgesPage";
 import ClubKarmaPage from "./pages/club-reputation/ClubKarmaPage";
 import ClubReviewsPage from "./pages/club-reputation/ClubReviewsPage";
+import ChatPage from "./pages/chat/ChatPage";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -125,6 +126,8 @@ const App = () => {
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
                 <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
                 <Route path="/mes-notifications" element={<MyNotificationsPage />} />
+                {/* Conversations des événements : droits d'accès revérifiés par l'API à chaque appel */}
+                <Route path="/mes-conversations/:roomId?" element={<ChatPage />} />
                 <Route path="/mon-engagement" element={<EngagementLayout />}>
                   <Route index element={<EngagementOverviewPage />} />
                   <Route path="badges" element={<MyBadgesPage />} />

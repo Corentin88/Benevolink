@@ -34,6 +34,11 @@ export interface NotificationInput {
   dedupeKey: string;
   /** Lignes ajoutées au seul e-mail (horaire précédent, motif) : destinées au destinataire. */
   emailDetails?: string[];
+  /**
+   * Lot 7f : canal e-mail décidé par l'appelant (préférences de chat, silencieux). `false` =
+   * jamais d'e-mail ; `true` = e-mail sauf type interne seul. Absent = règle du lot 5c.
+   */
+  email?: boolean;
 }
 
 const keyOf = (userId: number, dedupeKey: string) => `${userId}|${dedupeKey}`;
@@ -88,7 +93,12 @@ export async function notify(
   const fresh = new Map<string, string[] | undefined>();
   rows.forEach((r, i) => {
     const key = keyOf(r.user_id, r.dedupe_key);
-    if (!existing.has(key) && wantsEmail(r.kind, prefs.get(r.user_id)!))
+    const decided = accepted[i].email;
+    if (
+      !existing.has(key) &&
+      decided !== false &&
+      wantsEmail(r.kind, prefs.get(r.user_id)!)
+    )
       fresh.set(key, accepted[i].emailDetails);
   });
   if (count > 0 && fresh.size > 0) {
@@ -115,11 +125,26 @@ export async function notify(
   return count;
 }
 
-/** Équipe d'un événement : propriétaire et gestionnaires de l'association, comptes actifs. */
-export async function eventTeam(tx: Tx, eventId: number): Promise<number[]> {
+/**
+ * Équipe d'un événement : propriétaire et gestionnaires de l'association, comptes actifs.
+ * Lot 7f : `delegates` ajoute les délégués de CET événement (co-organisateurs actifs et principal
+ * délégué) pour les notifications des fonctions qui leur sont confiées (candidatures, présences,
+ * reconfirmations, évaluations des bénévoles) ; jamais pour l'association elle-même.
+ */
+export async function eventTeam(
+  tx: Tx,
+  eventId: number,
+  options: { delegates?: boolean } = {},
+): Promise<number[]> {
   const event = await tx.event.findUnique({
     where: { id: eventId },
     select: {
+      principal_organizer_id: true,
+      principal_delegated: true,
+      co_organizers: {
+        where: { active_user_id: { not: null } },
+        select: { user_id: true },
+      },
       organization: {
         select: {
           user: { select: { id: true, deleted_at: true } },
@@ -133,7 +158,23 @@ export async function eventTeam(tx: Tx, eventId: number): Promise<number[]> {
   const org = event?.organization;
   if (!org) return [];
   const people = [org.user, ...org.organization_manager.map((m) => m.user)];
-  return [...new Set(people.filter((u) => !u.deleted_at).map((u) => u.id))];
+  const ids = people.filter((u) => !u.deleted_at).map((u) => u.id);
+  if (options.delegates) {
+    const delegated = [
+      ...event.co_organizers.map((c) => c.user_id),
+      ...(event.principal_delegated && event.principal_organizer_id !== null
+        ? [event.principal_organizer_id]
+        : []),
+    ];
+    if (delegated.length) {
+      const active = await tx.user.findMany({
+        where: { id: { in: delegated }, deleted_at: null },
+        select: { id: true },
+      });
+      ids.push(...active.map((u) => u.id));
+    }
+  }
+  return [...new Set(ids)];
 }
 
 export interface SlotContext {

@@ -22,6 +22,8 @@ export interface AccountOverview {
   emailVerified: boolean;
   /** Propriétaire ou gestionnaire d'au moins une association (affichage de l'espace organisateur). */
   isOrganizer: boolean;
+  /** Lot 7f : co-organisateur ou principal délégué d'au moins un événement (espace organisateur). */
+  hasEventDelegation: boolean;
   /** Nouvelle adresse en attente de confirmation. */
   pendingMail: string | null;
   createdAt: Date;
@@ -63,8 +65,9 @@ export class AccountService {
 
   async overview(userId: number): Promise<AccountOverview> {
     const account = await this.findAccount(userId);
-    const [isOrganizer, pending] = await Promise.all([
+    const [isOrganizer, hasEventDelegation, pending] = await Promise.all([
       this.resourceAccess.isOrganizer(userId),
+      this.resourceAccess.hasEventDelegation(userId),
       this.accountSecurity.getPendingEmailChange(userId),
     ]);
     return {
@@ -73,6 +76,7 @@ export class AccountService {
       role: account.role,
       emailVerified: !!account.email_verified_at,
       isOrganizer,
+      hasEventDelegation,
       pendingMail: pending?.mail ?? null,
       createdAt: account.created_at,
     };

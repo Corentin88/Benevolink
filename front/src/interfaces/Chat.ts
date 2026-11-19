@@ -1,0 +1,204 @@
+/** Chat événementiel (lots 7a-7f) — contrat de l'API `back/src/chat`. */
+
+export type ChatRoomState = "team_only" | "open" | "read_only" | "expired";
+export type ChatRole = "principal" | "co_organizer" | "manager" | "volunteer";
+export type PresenceStatus = "online" | "away" | "offline";
+export type DigestFrequency = "never" | "hourly" | "daily" | "weekly";
+export type RoomFilter = "all" | "unread" | "active" | "ended";
+
+export const CHAT_REACTIONS = ["👍", "❤️", "😂", "🎉", "✅", "👀"] as const;
+export const CHAT_BODY_MAX = 4000;
+export const CHAT_TITLE_MAX = 160;
+export const CHAT_PIN_MAX = 10;
+
+export interface ChatPermissions {
+  read: boolean;
+  write: boolean;
+  report: boolean;
+  announce: boolean;
+  pin: boolean;
+  mentionGroups: boolean;
+  moderate: boolean;
+  manageCoOrganizers: boolean;
+  transferPrincipal: boolean;
+  viewParticipants: boolean;
+}
+
+export interface ChatRoomSummary {
+  id: number;
+  eventId: number;
+  event: { name: string | null; status: string; start: string | null; end: string | null };
+  organization: { id: number; name: string } | null;
+  state: ChatRoomState;
+  effectiveEndAt: string | null;
+  readOnlyAt: string | null;
+  expiresAt: string | null;
+  organizationActive: boolean;
+  role: ChatRole | null;
+  permissions: ChatPermissions;
+  lastMessageAt?: string | null;
+  unread: number;
+  muted: boolean;
+}
+
+export interface ChatRoomDetail extends ChatRoomSummary {
+  lastReadMessageId: number;
+  pinnedCount: number;
+}
+
+export interface RoomPage {
+  items: ChatRoomSummary[];
+  nextCursor: number | null;
+  total: number;
+  totalUnread: number;
+}
+
+export interface PublicIdentity {
+  userId: number;
+  firstName: string | null;
+  lastInitial: string | null;
+  photo: string | null;
+}
+
+export interface MentionTargets {
+  users: number[];
+  tasks: number[];
+  all: boolean;
+}
+
+export interface ChatMessage {
+  id: number;
+  roomId: number;
+  clientId: string | null;
+  kind: "message" | "announcement";
+  /** removed = retiré par la modération (lot 7h) */
+  status: "active" | "deleted" | "removed";
+  title: string | null;
+  body: string | null;
+  /** null : compte supprimé */
+  author: PublicIdentity | null;
+  authorId: number | null;
+  /** Rôle au moment de l'envoi (jamais recalculé) */
+  authorRole: ChatRole;
+  createdAt: string;
+  editedAt: string | null;
+  editableUntil: string;
+  version: number;
+  replyTo: { id: number; author: PublicIdentity | null; excerpt: string | null; available: boolean } | null;
+  mentions: {
+    users: { userId: number; firstName: string | null; lastInitial: string | null }[];
+    tasks: { taskId: number; name: string | null }[];
+    all: boolean;
+  };
+  reactions: { emoji: string; count: number; userIds: number[] }[];
+  pinned: boolean;
+  requiresAck: boolean;
+  /** Absent dans les diffusions temps réel : conserver la valeur connue */
+  ackedByMe?: boolean;
+  /** Équipe habilitée seulement */
+  ackCount?: number;
+  attachmentCount: number;
+  mine?: boolean;
+}
+
+export interface MessagePage {
+  items: ChatMessage[];
+  hasMoreBefore: boolean;
+  hasMoreAfter: boolean;
+  lastReadMessageId: number;
+}
+
+export interface FeaturedBadge {
+  code: string;
+  name: string;
+  refLabel: string | null;
+  icon: string;
+  tier: string | null;
+  family: string;
+}
+
+export interface ChatParticipant extends PublicIdentity {
+  role: ChatRole;
+  missions: { taskId: number; name: string }[];
+  karma: number;
+  realizedEvents: number;
+  badges: FeaturedBadge[];
+  presence: PresenceStatus;
+}
+
+export interface ParticipantsResponse {
+  participants: ChatParticipant[];
+  tasks: { taskId: number; name: string; activeCount: number }[];
+}
+
+export interface AcksResponse {
+  messageId: number;
+  total: number;
+  acknowledged: number;
+  participants: (PublicIdentity & { role: ChatRole; ackedAt: string | null })[];
+}
+
+export interface ChatPreferences {
+  hidePresence: boolean;
+  mentionEmail: boolean;
+  replyEmail: boolean;
+  digest: DigestFrequency;
+}
+
+export interface FeaturedBadgesResponse {
+  mode: "auto" | "custom";
+  chosen: string[];
+  displayed: FeaturedBadge[];
+  max: number;
+}
+
+export interface CoOrganizersResponse {
+  principal: PublicIdentity | null;
+  canManage: boolean;
+  canTransfer: boolean;
+  coOrganizers: (PublicIdentity & { since: string })[];
+  eligible?: (PublicIdentity & { kind: "member" | "volunteer" })[];
+  history: {
+    id: number;
+    user: PublicIdentity | null;
+    designatedBy: PublicIdentity | null;
+    designatedAt: string;
+    removedAt: string | null;
+    removedBy: PublicIdentity | null;
+    removalReason: string | null;
+    automatic: boolean;
+  }[];
+}
+
+export interface TransferHistory {
+  principal: PublicIdentity | null;
+  canTransfer: boolean;
+  transfers: {
+    id: number;
+    from: PublicIdentity | null;
+    to: PublicIdentity | null;
+    status: "pending" | "accepted" | "declined" | "cancelled" | "superseded";
+    createdAt: string;
+    respondedAt: string | null;
+  }[];
+}
+
+export interface PendingTransfer {
+  id: number;
+  eventId: number;
+  eventName: string | null;
+  from: PublicIdentity | null;
+  createdAt: string;
+}
+
+/** Capacités événementielles renvoyées par `GET /event/:id` (`capabilities`). */
+export type EventCapability =
+  | "edit"
+  | "tasks"
+  | "applications"
+  | "attendance"
+  | "reviews"
+  | "chat_lead"
+  | "co_organizers"
+  | "principal_transfer"
+  | "exclusion";

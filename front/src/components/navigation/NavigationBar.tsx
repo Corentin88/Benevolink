@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from "react-router";
 import { CircleUser, Menu, UserRoundPen, X } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
 import { useRefreshToken } from "../../services/hooks/use-auth.service";
-import { useIsOrganizer } from "../../services/hooks/use-account.service";
+import { useIsOrganizationMember, useIsOrganizer } from "../../services/hooks/use-account.service";
 import useScrollDirection from "../../services/hooks/use-scrolldirection";
 import { useDismiss } from "../../services/hooks/use-dismiss";
 import {
@@ -16,6 +16,7 @@ import {
 import { buttonClasses } from "../ui/button.styles";
 import AccountMenu from "./AccountMenu";
 import NotificationBell from "../notifications/NotificationBell";
+import ChatUnreadButton from "../chat/ChatUnreadButton";
 import LogoutButton from "./LogoutButton";
 import { navPillClasses, navRowClasses } from "./navLinkClasses";
 
@@ -41,6 +42,7 @@ const NavigationBar = () => {
   const { isLoading } = useRefreshToken();
   const user = useAuthStore((state) => state.user);
   const isOrganizer = useIsOrganizer();
+  const isMember = useIsOrganizationMember();
   const scrollDirection = useScrollDirection();
   const location = useLocation();
 
@@ -58,7 +60,7 @@ const NavigationBar = () => {
   const shortcuts = spaces
     .map((space) => getSpaceShortcut(space, user))
     .filter((item): item is NavItem => item !== null);
-  const sections = getNavSections(user, isOrganizer);
+  const sections = getNavSections(user, isOrganizer, isMember);
   const hidden = scrollDirection === "down" && !mobileOpen;
 
   return (
@@ -87,6 +89,7 @@ const NavigationBar = () => {
             <span className="loading loading-spinner loading-sm text-brand-600" role="status" aria-label="Chargement de la session" />
           ) : user ? (
             <>
+              {user.role !== "admin" && <ChatUnreadButton />}
               <NotificationBell />
               <AccountMenu />
             </>

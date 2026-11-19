@@ -40,6 +40,8 @@ export class NotificationService {
     const rows = await this.prisma.notification.findMany({
       where: {
         user_id: user.userId,
+        // Lot 7f : récapitulatif e-mail du chat, jamais présenté dans la cloche
+        kind: { not: 'chat_digest' },
         ...(query.cursor ? { id: { lt: query.cursor } } : {}),
         ...(query.unread ? { read_at: null } : {}),
       },

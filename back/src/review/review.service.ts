@@ -271,6 +271,11 @@ export class ReviewService {
     const items: NotificationInput[] = [];
     const team = async () =>
       (await eventTeam(tx, w.event_id)).filter((id) => id !== w.volunteer_id);
+    // Lot 7f : évaluation des bénévoles confiée aussi aux délégués de l'événement
+    const evaluators = async () =>
+      (await eventTeam(tx, w.event_id, { delegates: true })).filter(
+        (id) => id !== w.volunteer_id,
+      );
     const base = {
       resourceType: 'review_window',
       resourceId: w.id,
@@ -292,7 +297,7 @@ export class ReviewService {
           link: REVIEW_LINKS.volunteer,
           dedupeKey: `review-available:${w.id}`,
         });
-      for (const userId of await team())
+      for (const userId of await evaluators())
         items.push({
           ...base,
           userId,
@@ -855,9 +860,16 @@ export class ReviewService {
     const since = new Date(now.getTime() - ORGANIZER_HISTORY_DAYS * 86_400_000);
     const windows = await this.prisma.review_window.findMany({
       where: {
-        organization: ResourceAccessService.managedOrganizationsWhere(
-          user.userId,
-        ),
+        // Lot 7f : événements des associations gérées ET événements délégués (co-organisateur
+        // actif, principal délégué), sans droit sur le reste de l'association
+        OR: [
+          {
+            organization: ResourceAccessService.managedOrganizationsWhere(
+              user.userId,
+            ),
+          },
+          { event: ResourceAccessService.delegatedEventsWhere(user.userId) },
+        ],
         eligible: true,
         deadline_at: { gt: since },
         volunteer_id: { not: null },

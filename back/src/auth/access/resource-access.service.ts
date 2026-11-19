@@ -109,6 +109,39 @@ export class ResourceAccessService {
   }
 
   /** Filtre Prisma : associations dont l'utilisateur est propriétaire OU gestionnaire. */
+  /**
+   * Lot 7f : événements délégués à un compte (co-organisateur actif, ou principal délégué par
+   * transfert) : coordination de CET événement seulement.
+   */
+  static delegatedEventsWhere(userId: number) {
+    return {
+      OR: [
+        { co_organizers: { some: { active_user_id: userId } } },
+        { principal_organizer_id: userId, principal_delegated: true },
+      ],
+    };
+  }
+
+  /** Compte délégué d'au moins un événement (affichage de l'espace organisateur seulement). */
+  async hasEventDelegation(userId: number): Promise<boolean> {
+    const count = await this.prismaService.event.count({
+      where: ResourceAccessService.delegatedEventsWhere(userId),
+    });
+    return count > 0;
+  }
+
+  /** Capacités affichées au client (l'API revérifie chaque action). Admin : capacités membre hors évaluations. */
+  async eventCapabilitiesFor(eventId: number, user: AuthUser | undefined) {
+    if (!user?.userId) return [] as EventCapability[];
+    const role = await this.eventRole(eventId, user.userId);
+    const caps = new Set(role?.capabilities ?? []);
+    if (this.isAdmin(user))
+      MEMBER_CAPABILITIES.filter((c) => c !== 'reviews').forEach((c) =>
+        caps.add(c),
+      );
+    return [...caps];
+  }
+
   static managedOrganizationsWhere(userId: number) {
     return {
       OR: [

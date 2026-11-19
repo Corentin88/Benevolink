@@ -568,20 +568,22 @@ export class AttendanceService {
       if (ctx)
         await notify(
           tx,
-          (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-            userId,
-            kind: 'attendance_claim_received' as const,
-            title:
-              dto.kind === attendance_claim_kind.justification
-                ? 'Justification d’absence à examiner'
-                : 'Demande de correction de pointage',
-            body: `Un bénévole conteste ou justifie son pointage : ${describeSlot(ctx)}.`,
-            link: `/event/${ctx.eventId}/presences`,
-            resourceType: 'attendance_claim',
-            resourceId: created.id,
-            eventId: ctx.eventId,
-            dedupeKey: `claim:${created.id}:received`,
-          })),
+          (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+            (userId) => ({
+              userId,
+              kind: 'attendance_claim_received' as const,
+              title:
+                dto.kind === attendance_claim_kind.justification
+                  ? 'Justification d’absence à examiner'
+                  : 'Demande de correction de pointage',
+              body: `Un bénévole conteste ou justifie son pointage : ${describeSlot(ctx)}.`,
+              link: `/event/${ctx.eventId}/presences`,
+              resourceType: 'attendance_claim',
+              resourceId: created.id,
+              eventId: ctx.eventId,
+              dedupeKey: `claim:${created.id}:received`,
+            }),
+          ),
           user.userId,
         );
       return created.id;

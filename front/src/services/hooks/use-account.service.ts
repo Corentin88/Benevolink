@@ -29,8 +29,18 @@ export function useAccount() {
   });
 }
 
-/** Espace organisateur : membre d'une association (ou admin, qui peut tout gérer). */
+/**
+ * Espace organisateur : membre d'une association, admin (qui peut tout gérer) ou délégué d'au moins
+ * un événement (co-organisateur, principal délégué : droits limités à CET événement, vérifiés par l'API).
+ */
 export function useIsOrganizer(): boolean {
+  const role = useAuthStore((state) => state.user?.role);
+  const { data } = useAccount();
+  return role === "admin" || !!data?.isOrganizer || !!data?.hasEventDelegation;
+}
+
+/** Membre d'une association (ou admin) : seul à pouvoir créer un événement. Aucun droit global pour un délégué. */
+export function useIsOrganizationMember(): boolean {
   const role = useAuthStore((state) => state.user?.role);
   const { data } = useAccount();
   return role === "admin" || !!data?.isOrganizer;

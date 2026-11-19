@@ -48,7 +48,7 @@ export interface EvalSummary {
   changes: AwardChange[];
 }
 
-const DEFINITION_SELECT = {
+export const DEFINITION_SELECT = {
   id: true,
   code: true,
   name: true,
@@ -61,7 +61,7 @@ const DEFINITION_SELECT = {
   tier: true,
   status: true,
 } as const;
-type Definition = Prisma.badge_definitionGetPayload<{
+export type Definition = Prisma.badge_definitionGetPayload<{
   select: typeof DEFINITION_SELECT;
 }>;
 
@@ -103,7 +103,7 @@ export function displayRef(
   };
 }
 
-const presentDefinition = (d: Definition, labels?: CategoryLabels) => ({
+export const presentDefinition = (d: Definition, labels?: CategoryLabels) => ({
   code: d.code,
   ...displayRef(d, labels),
   description: d.description,

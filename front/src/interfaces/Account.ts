@@ -6,6 +6,8 @@ export interface AccountOverview {
   emailVerified: boolean;
   /** Propriétaire ou gestionnaire d'au moins une association : espace organisateur affiché. */
   isOrganizer: boolean;
+  /** Co-organisateur ou principal délégué d'au moins un événement (aucun droit global). */
+  hasEventDelegation?: boolean;
   /** Nouvelle adresse en attente de confirmation (null sinon). */
   pendingMail: string | null;
   createdAt: string;

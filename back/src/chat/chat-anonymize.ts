@@ -42,4 +42,19 @@ export async function anonymizeChatRoles(
     where: { to_user_id: userId },
     data: { to_user_id: null },
   });
+  // Lot 7b-7f : messages conservés sans auteur (identité, photo, karma et badges disparaissent
+  // avec le compte) ; réactions, confirmations, mentions, lecture et préférences supprimées
+  await tx.chat_message.updateMany({
+    where: { author_id: userId },
+    data: { author_id: null, client_id: null },
+  });
+  await tx.chat_pin.updateMany({
+    where: { pinned_by_id: userId },
+    data: { pinned_by_id: null },
+  });
+  await tx.chat_reaction.deleteMany({ where: { user_id: userId } });
+  await tx.chat_announcement_ack.deleteMany({ where: { user_id: userId } });
+  await tx.chat_mention.deleteMany({ where: { user_id: userId } });
+  await tx.chat_member_state.deleteMany({ where: { user_id: userId } });
+  await tx.chat_preference.deleteMany({ where: { user_id: userId } });
 }

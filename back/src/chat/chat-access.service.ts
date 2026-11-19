@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { Prisma } from 'prisma/generated/prisma/client';
 import {
+  assignment_status,
   event_status,
   organization_status,
   task_slot_status,
@@ -12,6 +13,7 @@ import { lastSlotEnds } from 'src/event/effective-end';
 import {
   CHAT_EXPIRY_MS,
   ChatAccess,
+  ChatRole,
   ChatTimeline,
   assignmentGrantsAccess,
   chatTimeline,
@@ -272,8 +274,152 @@ export class ChatAccessService {
       },
       select: { id: true },
       orderBy: { id: 'desc' },
-      take: 500,
     });
     return events.map((e) => e.id);
   }
+
+  /**
+   * Participants autorisés d'un salon À CET INSTANT (lecteurs), avec leur rôle courant : seule
+   * source pour la diffusion temps réel, les notifications et la liste des participants.
+   * Salon expiré = personne ; brouillon ou association non active = équipe seule. Comptes
+   * supprimés exclus. Mêmes règles que `resolveChatAccess` (recalcul complet, aucun cache).
+   */
+  async roomMembers(
+    eventId: number,
+    db: Db = this.prisma,
+    now = new Date(),
+  ): Promise<RoomMembers | null> {
+    const event = await db.event.findUnique({
+      where: { id: eventId },
+      select: eventSelect,
+    });
+    if (!event?.chat_room) return null;
+    const org = event.organization;
+    const [managers, coOrganizers, assignments, slotEnds] = await Promise.all([
+      org
+        ? db.organization_manager.findMany({
+            where: { organization_id: org.id },
+            select: { user_id: true },
+          })
+        : ([] as { user_id: number }[]),
+      db.event_co_organizer.findMany({
+        where: { event_id: eventId, active_user_id: { not: null } },
+        select: { user_id: true },
+      }),
+      db.task_assign.findMany({
+        where: { task: { event_id: eventId } },
+        select: {
+          user_id: true,
+          status: true,
+          cancelled_at: true,
+          task: { select: { id: true, name: true } },
+        },
+      }),
+      lastSlotEnds(db, [eventId]),
+    ]);
+    const ownerId = org?.user_id ?? null;
+    const managerIds = managers.map((m) => m.user_id);
+    const principalId = effectivePrincipalId(
+      event.principal_organizer_id,
+      event.principal_delegated,
+      ownerId,
+      managerIds,
+    );
+    const timeline = chatTimeline(
+      {
+        status: event.status,
+        end: event.end,
+        closedAt: event.closed_at,
+        cancelledAt: event.cancelled_at,
+        lastSlotEnd: slotEnds.get(eventId) ?? null,
+      },
+      now,
+    );
+    const organizationActive =
+      !!org && org.status === organization_status.active;
+    const roles = new Map<number, ChatRole>();
+    const missions = new Map<number, { taskId: number; name: string }[]>();
+    const activeAssignees = new Map<number, number[]>();
+    if (timeline.state !== 'expired') {
+      const grant = (id: number | null, role: ChatRole) => {
+        if (id === null) return;
+        const current = roles.get(id);
+        if (!current || ROLE_ORDER[role] < ROLE_ORDER[current])
+          roles.set(id, role);
+      };
+      grant(principalId, 'principal');
+      coOrganizers.forEach((c) => grant(c.user_id, 'co_organizer'));
+      if (org) {
+        grant(ownerId, 'manager');
+        managerIds.forEach((id) => grant(id, 'manager'));
+      }
+      const volunteersVisible =
+        timeline.state !== 'team_only' && organizationActive;
+      for (const a of assignments) {
+        if (a.status === assignment_status.active) {
+          const list = activeAssignees.get(a.task.id) ?? [];
+          list.push(a.user_id);
+          activeAssignees.set(a.task.id, list);
+        } else if (!activeAssignees.has(a.task.id))
+          activeAssignees.set(a.task.id, []);
+        if (!assignmentGrantsAccess(a, event.cancelled_at)) continue;
+        if (volunteersVisible) grant(a.user_id, 'volunteer');
+        const own = missions.get(a.user_id) ?? [];
+        if (!own.some((m) => m.taskId === a.task.id))
+          own.push({ taskId: a.task.id, name: a.task.name });
+        missions.set(a.user_id, own);
+      }
+      // Comptes supprimés : aucun accès
+      if (roles.size) {
+        const deleted = await db.user.findMany({
+          where: { id: { in: [...roles.keys()] }, deleted_at: { not: null } },
+          select: { id: true },
+        });
+        deleted.forEach((d) => roles.delete(d.id));
+      }
+    }
+    // Tâches sans affectation : mentionnables (aucun destinataire)
+    const tasks = await db.task.findMany({
+      where: { event_id: eventId },
+      select: { id: true, name: true },
+    });
+    tasks.forEach((t) => {
+      if (!activeAssignees.has(t.id)) activeAssignees.set(t.id, []);
+    });
+    return {
+      roomId: event.chat_room.id,
+      eventId,
+      eventName: event.name,
+      timeline,
+      organizationActive,
+      principalId,
+      roles,
+      missions,
+      activeAssignees,
+      tasks,
+    };
+  }
+}
+
+export const ROLE_ORDER: Record<ChatRole, number> = {
+  principal: 0,
+  co_organizer: 1,
+  manager: 2,
+  volunteer: 3,
+};
+
+export interface RoomMembers {
+  roomId: number;
+  eventId: number;
+  eventName: string | null;
+  timeline: ChatTimeline;
+  organizationActive: boolean;
+  principalId: number | null;
+  /** Lecteurs autorisés et rôle courant */
+  roles: Map<number, ChatRole>;
+  /** Missions donnant accès, par compte */
+  missions: Map<number, { taskId: number; name: string }[]>;
+  /** Affectés ACTIFS par tâche (mention @tâche) */
+  activeAssignees: Map<number, number[]>;
+  tasks: { id: number; name: string }[];
 }

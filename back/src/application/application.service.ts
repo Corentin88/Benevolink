@@ -183,17 +183,19 @@ export class ApplicationService {
           if (ctx)
             await notify(
               tx,
-              (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-                userId,
-                kind: 'application_received',
-                title: 'Nouvelle candidature',
-                body: `Une candidature attend votre décision : ${describeSlot(ctx)}.`,
-                link: `/event/${ctx.eventId}/candidatures`,
-                resourceType: 'application',
-                resourceId: created.id,
-                eventId: ctx.eventId,
-                dedupeKey: `application:${created.id}:received`,
-              })),
+              (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+                (userId) => ({
+                  userId,
+                  kind: 'application_received',
+                  title: 'Nouvelle candidature',
+                  body: `Une candidature attend votre décision : ${describeSlot(ctx)}.`,
+                  link: `/event/${ctx.eventId}/candidatures`,
+                  resourceType: 'application',
+                  resourceId: created.id,
+                  eventId: ctx.eventId,
+                  dedupeKey: `application:${created.id}:received`,
+                }),
+              ),
               user.userId,
             );
         }
@@ -364,17 +366,19 @@ export class ApplicationService {
         if (ctx)
           await notify(
             tx,
-            (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-              userId,
-              kind: 'late_withdrawal_review' as const,
-              title: 'Désistement tardif à examiner',
-              body: `Un bénévole s’est désisté à 48 h ou moins du début : ${describeSlot(ctx)}. La place est libérée.`,
-              link: `/event/${ctx.eventId}/candidatures`,
-              resourceType: 'withdrawal',
-              resourceId: withdrawal.id,
-              eventId: ctx.eventId,
-              dedupeKey: `withdrawal:${withdrawal.id}`,
-            })),
+            (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+              (userId) => ({
+                userId,
+                kind: 'late_withdrawal_review' as const,
+                title: 'Désistement tardif à examiner',
+                body: `Un bénévole s’est désisté à 48 h ou moins du début : ${describeSlot(ctx)}. La place est libérée.`,
+                link: `/event/${ctx.eventId}/candidatures`,
+                resourceType: 'withdrawal',
+                resourceId: withdrawal.id,
+                eventId: ctx.eventId,
+                dedupeKey: `withdrawal:${withdrawal.id}`,
+              }),
+            ),
             user.userId,
           );
       }

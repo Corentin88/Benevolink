@@ -25,6 +25,7 @@ import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import { ChatAccessService } from './chat-access.service';
 import { ChatService } from './chat.service';
+import { ChatPresenceService } from './chat-presence.service';
 import { PrincipalTransferService } from './principal-transfer.service';
 import { anonymizeChatRoles } from './chat-anonymize';
 
@@ -187,6 +188,7 @@ describe('Délégation événementielle et transfert du principal (intégration)
         ResourceAccessService,
         ChatAccessService,
         ChatService,
+        ChatPresenceService,
         PrincipalTransferService,
         AttendanceService,
         ApplicationService,
