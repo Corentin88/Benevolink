@@ -46,7 +46,14 @@ export type NotificationKind =
     | "chat_report_received"
     | "account_suspension"
     // Lot 7g : pièce jointe refusée par l'analyse antivirus
-    | "attachment_rejected";
+    | "attachment_rejected"
+    // Lot 8 : favoris, associations suivies, recherches enregistrées
+    | "followed_organization_event"
+    | "favorite_seat_available"
+    | "favorite_event_changed"
+    | "favorite_event_cancelled"
+    | "favorite_reminder"
+    | "saved_search_alert";
 
 export interface InAppNotification {
     id: number;
@@ -70,6 +77,13 @@ export interface NotificationPreferences {
     offerReminderEmail: boolean;
     infoEmail: boolean;
     infoInApp: boolean;
+    /** Lot 8 : publication d'une association suivie, place sur un favori, changement sur un favori (internes) */
+    followedPublication: boolean;
+    favoriteSeat: boolean;
+    favoriteChange: boolean;
+    /** Rappel de favori (désactivé par défaut) et e-mails de découverte (désactivés par défaut) */
+    favoriteReminder: boolean;
+    discoveryEmail: boolean;
 }
 
 export interface NotificationPage {

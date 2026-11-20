@@ -25,7 +25,12 @@ import {
   waitlist_offer_status,
   withdrawal_status,
 } from 'prisma/generated/prisma/enums';
-import type { Prisma } from 'prisma/generated/prisma/client';
+import { Prisma } from 'prisma/generated/prisma/client';
+import { sanitizePractical, readPractical } from 'src/discovery/practical-info';
+import {
+  notifyFavoritesOfEventChange,
+  notifyFollowersOfPublication,
+} from 'src/discovery/discovery-notify';
 import {
   AuthUser,
   ResourceAccessService,
@@ -173,14 +178,15 @@ export class EventService {
     const {
       address,
       Domain,
-      Images,
       organization_id,
       StartDate,
       EndDate,
       timezone,
       name,
       description,
+      practicalInfo,
     } = createEventDto;
+    const practical = sanitizePractical(practicalInfo);
 
     // BL-EVT-01 : association gérée par l'utilisateur, et active (409 sinon)
     if (organization_id !== undefined && organization_id !== null) {
@@ -213,6 +219,7 @@ export class EventService {
           : undefined,
         name,
         description,
+        practical_info: practical ?? undefined,
         address: {
           create: {
             num: address.num,
@@ -225,11 +232,6 @@ export class EventService {
         },
         event_domain: {
           create: domains.map((domain) => ({ domain_name: domain })),
-        },
-        // Seuls title et url sont écrits : un organization_id/event_id transmis ne doit pas
-        // rattacher le média à une autre association
-        media_association: {
-          create: (Images ?? []).map(({ title, url }) => ({ title, url })),
         },
         status_history: {
           create: {
@@ -256,14 +258,18 @@ export class EventService {
     const {
       address,
       Domain,
-      Images,
       organization_id,
       StartDate,
       EndDate,
       timezone,
       name,
       description,
+      practicalInfo,
     } = updateEventDto;
+    const practical =
+      practicalInfo !== undefined
+        ? sanitizePractical(practicalInfo)
+        : undefined;
 
     await this.resourceAccess.assertCanManageEvent(id, user);
     const current = await this.prismaService.event.findUniqueOrThrow({
@@ -275,6 +281,9 @@ export class EventService {
         timezone: true,
         organization_id: true,
         address_id: true,
+        address: {
+          select: { city: true, street: true, num: true, postal_code: true },
+        },
       },
     });
     if (!EDITABLE_EVENT_STATUSES.includes(current.status)) {
@@ -345,6 +354,8 @@ export class EventService {
           timezone,
           name,
           description,
+          practical_info:
+            practical === undefined ? undefined : (practical ?? Prisma.DbNull),
           organization:
             organization_id && organization_id !== current.organization_id
               ? { connect: { id: organization_id } }
@@ -368,13 +379,6 @@ export class EventService {
                 create: domains.map((domain) => ({ domain_name: domain })),
               }
             : undefined,
-          media_association:
-            Images !== undefined
-              ? {
-                  deleteMany: {},
-                  create: Images.map(({ title, url }) => ({ title, url })),
-                }
-              : undefined,
         },
       });
 
@@ -404,6 +408,26 @@ export class EventService {
         });
         if (issues.length > 0) throw this.notPublishable(issues);
       }
+
+      // Lot 8 (6.8) : modification importante (dates, lieu) → comptes l'ayant en favori
+      const placeChanged =
+        !!address &&
+        (address.city !== current.address?.city ||
+          (address.street ?? null) !== (current.address?.street ?? null) ||
+          (address.num ?? null) !== (current.address?.num ?? null) ||
+          address.postal_code !== current.address?.postal_code);
+      if (!isDraft && (datesChanged || placeChanged))
+        await notifyFavoritesOfEventChange(
+          tx,
+          id,
+          'changed',
+          datesChanged && placeChanged
+            ? 'Les dates et le lieu ont changé.'
+            : datesChanged
+              ? 'Les dates ont changé.'
+              : 'Le lieu a changé.',
+          user.userId,
+        );
     });
 
     return this.findOne(id, user);
@@ -441,6 +465,8 @@ export class EventService {
       data: { published_at: now },
       reason: 'Publication',
       conflictMessage: 'Cet événement est déjà publié.',
+      // Lot 8 (6.8) : abonnés de l'association prévenus (préférence facultative)
+      after: (tx) => notifyFollowersOfPublication(tx, id, user.userId),
     });
     return this.findOne(id, user);
   }
@@ -577,6 +603,15 @@ export class EventService {
               emailDetails: [`Motif : ${reason}`],
             })),
             user.userId,
+          );
+          // Lot 8 (6.8) : comptes ayant l'événement en favori (hors bénévoles déjà prévenus)
+          await notifyFavoritesOfEventChange(
+            tx,
+            id,
+            'cancelled',
+            `« ${label.name ?? 'Événement'} » a été annulé.`,
+            user.userId,
+            toNotify,
           );
           return {
             cancelledApplications: applications.count,
@@ -1052,11 +1087,26 @@ export class EventService {
         }
       : {};
 
+    // Lot 8 : galerie publique (photos analysées seulement) et informations pratiques
+    const media = await this.prismaService.event_media.findMany({
+      where: { event_id: id, status: 'available' },
+      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        alt: true,
+        width: true,
+        height: true,
+        variants: true,
+      },
+    });
+    const { practical_info: practicalRaw, ...eventFields } = eventData;
     return {
       ...withVolunteerCounts({
-        ...eventData,
+        ...eventFields,
         organization,
       }),
+      practicalInfo: readPractical(practicalRaw),
+      media,
       canManage,
       // Lot 7f : capacités événementielles du compte (navigation ; l'API revérifie chaque action)
       capabilities: await this.resourceAccess.eventCapabilitiesFor(id, user),

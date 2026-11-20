@@ -115,6 +115,21 @@ export class NotificationService {
       }),
       ...(patch.infoEmail !== undefined && { info_email: patch.infoEmail }),
       ...(patch.infoInApp !== undefined && { info_in_app: patch.infoInApp }),
+      ...(patch.followedPublication !== undefined && {
+        followed_publication: patch.followedPublication,
+      }),
+      ...(patch.favoriteSeat !== undefined && {
+        favorite_seat: patch.favoriteSeat,
+      }),
+      ...(patch.favoriteChange !== undefined && {
+        favorite_change: patch.favoriteChange,
+      }),
+      ...(patch.favoriteReminder !== undefined && {
+        favorite_reminder: patch.favoriteReminder,
+      }),
+      ...(patch.discoveryEmail !== undefined && {
+        discovery_email: patch.discoveryEmail,
+      }),
     };
     return toPreferences(
       await this.prisma.notification_preference.upsert({

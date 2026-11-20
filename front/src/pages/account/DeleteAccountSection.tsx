@@ -83,6 +83,7 @@ const DeleteAccountSection = () => {
         <div className="space-y-4">
           <ul className="list-disc pl-5 space-y-1 text-sm text-ink-muted">
             <li>Profil, coordonnées, adresse, photo, compétences et centres d&apos;intérêt : effacés.</li>
+            <li>Favoris, associations suivies, recherches enregistrées, lieux, historique de recherche et préférences : effacés.</li>
             {preview.managedOrganizations.length > 0 && (
               <li>
                 Rôle de gestionnaire retiré : {preview.managedOrganizations.map((o) => o.name).join(", ")}.

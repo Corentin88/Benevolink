@@ -87,6 +87,8 @@ describe('Visibilité des brouillons (HTTP)', () => {
       findMany: jest.fn().mockResolvedValue([{ id: 10 }]),
     },
     event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
+    // Lot 8 : galerie publique de la fiche
+    event_media: { findMany: jest.fn().mockResolvedValue([]) },
     task_assign: { count: jest.fn().mockResolvedValue(0) },
     user_apply_task: { count: jest.fn().mockResolvedValue(0) },
     assignment_reconfirmation: { count: jest.fn().mockResolvedValue(0) },

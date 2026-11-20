@@ -445,6 +445,12 @@ describe('Rappels, préférences et conservation (intégration)', () => {
         offerReminderEmail: true,
         infoEmail: true,
         infoInApp: true,
+        // Lot 8 (6.8) : favoris et suivis — internes activés, rappel et e-mails désactivés
+        followedPublication: true,
+        favoriteSeat: true,
+        favoriteChange: true,
+        favoriteReminder: false,
+        discoveryEmail: false,
       });
       await notifications.updatePreferences(users.v1, {
         missionReminderEmail: false,

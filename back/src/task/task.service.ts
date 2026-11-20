@@ -3,9 +3,13 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
-import type { Prisma } from 'prisma/generated/prisma/client';
+import { Prisma } from 'prisma/generated/prisma/client';
+import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
+import { CreateAddressDto } from 'src/address/dto/create-address.dto';
+import { sanitizePractical } from 'src/discovery/practical-info';
 import {
   assignment_status,
   event_status,
@@ -88,7 +92,25 @@ export class TaskService {
   constructor(
     private prismaService: PrismaService,
     private resourceAccess: ResourceAccessService,
+    @Optional() private geocoding?: GeocodingService,
   ) {}
+
+  /** Lot 8 : adresse spécifique d'une mission (géocodée ; fournisseur indisponible = sans coordonnées). */
+  private async taskAddress(address: CreateAddressDto) {
+    if (!address.city || !address.postal_code || !address.country)
+      throw new BadRequestException('Adresse de mission incomplète');
+    const coords = this.geocoding
+      ? await this.geocoding.geocodeAddress(address)
+      : { latitude: null, longitude: null };
+    return {
+      num: address.num ?? null,
+      street: address.street ?? null,
+      city: address.city,
+      postal_code: address.postal_code,
+      country: address.country,
+      ...coords,
+    };
+  }
 
   // ---------------------------------------------------------------------------------------------
   // Lectures
@@ -186,6 +208,8 @@ export class TaskService {
     dto.slots.forEach((slot, index) =>
       this.assertSlotValid(event, dto.type, slot, `Créneau ${index + 1}`),
     );
+    const practical = sanitizePractical(dto.practicalInfo);
+    const specific = dto.address ? await this.taskAddress(dto.address) : null;
 
     const created = await this.prismaService.$transaction(async (tx) => {
       const derived = deriveTaskPeriod(
@@ -203,6 +227,15 @@ export class TaskService {
           end: derived.end!,
           number_of_volunteer: derived.capacity,
           slot_task: [],
+          practical_info: practical ?? undefined,
+          address_id: specific
+            ? (
+                await tx.address.create({
+                  data: specific,
+                  select: { id: true },
+                })
+              ).id
+            : undefined,
           slots: {
             create: dto.slots.map(({ start, end, capacity }) => ({
               start,
@@ -227,6 +260,13 @@ export class TaskService {
 
   async updateTask(taskId: number, dto: UpdateTaskDto, user: AuthUser) {
     const { event } = await this.loadTaskForWrite(taskId, user);
+    const practical =
+      dto.practicalInfo !== undefined
+        ? sanitizePractical(dto.practicalInfo)
+        : undefined;
+    const specificAddress = dto.address
+      ? await this.taskAddress(dto.address)
+      : null;
     const skills =
       dto.skills !== undefined
         ? await this.resolveSkills(dto.skills)
@@ -295,6 +335,14 @@ export class TaskService {
           name: dto.name?.trim(),
           description: dto.description?.trim(),
           type: dto.type,
+          practical_info:
+            practical === undefined ? undefined : (practical ?? Prisma.DbNull),
+          address:
+            dto.address === undefined
+              ? undefined
+              : dto.address === null
+                ? { disconnect: true }
+                : { create: specificAddress! },
           version: { increment: 1 },
           task_skill: skills
             ? {

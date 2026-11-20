@@ -1,5 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Heart,
+  SearchCheck,
   BadgeCheck,
   CalendarClock,
   CalendarX,
@@ -79,6 +81,12 @@ const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   chat_report_received: { icon: Flag, tone: "bg-amber-50 text-amber-700" },
   account_suspension: { icon: ShieldAlert, tone: "bg-red-50 text-red-700" },
   attachment_rejected: { icon: FileWarning, tone: "bg-red-50 text-red-700" },
+  followed_organization_event: { icon: Building2, tone: "bg-brand-50 text-brand-700" },
+  favorite_seat_available: { icon: Heart, tone: "bg-brand-50 text-brand-700" },
+  favorite_event_changed: { icon: CalendarClock, tone: "bg-amber-50 text-amber-700" },
+  favorite_event_cancelled: { icon: CalendarX, tone: "bg-red-50 text-red-700" },
+  favorite_reminder: { icon: Heart, tone: "bg-sky-50 text-sky-700" },
+  saved_search_alert: { icon: SearchCheck, tone: "bg-brand-50 text-brand-700" },
 };
 
 /**

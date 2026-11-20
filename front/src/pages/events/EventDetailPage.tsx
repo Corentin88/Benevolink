@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Suspense, lazy, useId, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import {
   Ban,
@@ -48,7 +48,16 @@ import { useAuthStore } from "../../store/auth.store";
 import EventResponsibilitiesPanel from "../../components/chat/EventResponsibilitiesPanel";
 import { useRoomOfEvent } from "../../services/hooks/use-chat.service";
 import { canSeeManagement, hasCapability } from "../../utils/event-capabilities";
+import Carousel from "../../components/discovery/Carousel";
+import EventCard from "../../components/discovery/EventCard";
+import EventGallery from "../../components/discovery/EventGallery";
+import FavoriteButton from "../../components/discovery/FavoriteButton";
+import PracticalInfoList from "../../components/discovery/PracticalInfoList";
+import ShareMenu from "../../components/discovery/ShareMenu";
+import { useSimilarEvents } from "../../services/hooks/use-discovery.service";
 import { formatEventRange, formatEventTime, formatSlot } from "../../utils/event-time";
+
+const MiniMap = lazy(() => import("../../components/discovery/MiniMap"));
 
 type Dialog = "publish" | "delete" | "close" | "cancel" | null;
 
@@ -356,6 +365,7 @@ const EventDetailPage = () => {
   const { data: myTasks = [] } = useTaskOneEventVolunteer(validId && user ? eventId : 0);
   const { data: mine } = useMyApplications(validId ? eventId : undefined, validId && !!user);
   const roomOfEvent = useRoomOfEvent(validId ? eventId : null, validId && !!user);
+  const similar = useSimilarEvents(validId ? eventId : 0, validId);
   const justSaved = (location.state as { saved?: boolean } | null)?.saved;
 
   if (!validId || isError) {
@@ -414,15 +424,19 @@ const EventDetailPage = () => {
         )}
 
         <Card flush as="article">
-          <div className="bg-brand-50 h-48 sm:h-72">
-            {cover ? (
-              <img src={cover.url} alt={cover.title} className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-brand-600">
-                <CalendarDays className="w-12 h-12" aria-hidden="true" />
-              </div>
-            )}
-          </div>
+          {(event.media?.length ?? 0) > 0 ? (
+            <EventGallery media={event.media!} name={event.name} />
+          ) : (
+            <div className="bg-brand-50 h-48 sm:h-72">
+              {cover ? (
+                <img src={cover.url} alt={cover.title} className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-brand-600">
+                  <CalendarDays className="w-12 h-12" aria-hidden="true" />
+                </div>
+              )}
+            </div>
+          )}
           <div className="p-4 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
               {!event.canManage && event.status !== "published" && <EventStatusBadge status={event.status} />}
@@ -432,7 +446,15 @@ const EventDetailPage = () => {
                 </Badge>
               ))}
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-ink">{event.name || "Brouillon sans titre"}</h1>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h1 className="text-2xl sm:text-3xl font-bold text-ink min-w-0">{event.name || "Brouillon sans titre"}</h1>
+              {event.status !== "draft" && (
+                <div className="flex items-center gap-2">
+                  <FavoriteButton kind="event" id={event.id} name={event.name} className="bg-gray-50" />
+                  <ShareMenu url={`${window.location.origin}/event/${event.id}`} title={event.name} />
+                </div>
+              )}
+            </div>
             <div className="flex flex-col gap-2 text-sm text-ink-muted">
               <span className="flex items-center gap-2">
                 <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -455,6 +477,12 @@ const EventDetailPage = () => {
                 {event.numberOfVolunteer} / {event.maxVolunteer} bénévoles
               </span>
             </div>
+            <PracticalInfoList info={event.practicalInfo} />
+            {event.address?.latitude != null && event.address?.longitude != null && (
+              <Suspense fallback={null}>
+                <MiniMap lat={Number(event.address.latitude)} lng={Number(event.address.longitude)} label={address} className="h-40 w-full sm:h-48" />
+              </Suspense>
+            )}
             {event.organization_id && (
               <Link
                 to={`/club/${event.organization_id}`}
@@ -469,7 +497,7 @@ const EventDetailPage = () => {
           </div>
         </Card>
 
-        {event.media_association.length > 1 && (
+        {(event.media?.length ?? 0) === 0 && event.media_association.length > 1 && (
           <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3" aria-label="Autres images">
             {event.media_association.slice(1).map((img, index) => (
               <li key={`${img.url}-${index}`} className="rounded-xl overflow-hidden border border-line bg-surface">
@@ -486,20 +514,35 @@ const EventDetailPage = () => {
           {tasks.length === 0 ? (
             <p className="text-sm text-ink-muted">Aucune tâche définie pour le moment.</p>
           ) : (
-            <ul className="flex flex-col gap-3">
-              {tasks.map((task) => (
-                <TaskPublicCard
-                  key={task.id}
-                  task={task}
-                  timezone={tz}
-                  slotAction={
-                    canApply
-                      ? (slot) => <SlotApplyAction slot={slot} taskName={task.name} timezone={tz} mine={mine} />
-                      : undefined
-                  }
-                />
-              ))}
-            </ul>
+            ((["before", "during", "after"] as const).map((phase) => {
+              const group = tasks.filter((t) => t.type === phase);
+              if (group.length === 0) return null;
+              const names = { before: "Avant l'événement", during: "Pendant l'événement", after: "Après l'événement" } as const;
+              return (
+                <div key={phase} className="flex flex-col gap-2">
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-ink-subtle">{names[phase]}</h3>
+                  <ul className="flex flex-col gap-3">
+                    {group.map((task) => (
+                      <TaskPublicCard
+                        key={task.id}
+                        task={task}
+                        timezone={tz}
+                        slotAction={
+                          event.status === "draft"
+                            ? undefined
+                            : (slot) => (
+                                <div className="flex items-center gap-2">
+                                  <FavoriteButton kind="slot" id={slot.id} name={task.name} className="bg-gray-50" />
+                                  {canApply && <SlotApplyAction slot={slot} taskName={task.name} timezone={tz} mine={mine} />}
+                                </div>
+                              )
+                        }
+                      />
+                    ))}
+                  </ul>
+                </div>
+              );
+            }))
           )}
         </Card>
 
@@ -527,6 +570,14 @@ const EventDetailPage = () => {
               )}
             </ul>
           </Card>
+        )}
+
+        {(similar.data?.length ?? 0) > 0 && (
+          <Carousel
+            title="Événements similaires"
+            items={similar.data!.map((e) => ({ id: e.id, node: <EventCard event={e} /> }))}
+            headingLevel="h2"
+          />
         )}
 
         {!user && (event.status === "published" || event.status === "in_progress") && (

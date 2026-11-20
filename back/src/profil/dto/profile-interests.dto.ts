@@ -4,6 +4,7 @@ import {
   IsArray,
   IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Max,
   MaxLength,
@@ -20,11 +21,12 @@ export class SkillLevelDto {
   @MaxLength(100)
   name: string;
 
-  /** 1 (débutant) à 5 (expert). */
+  /** Lot 8 : niveau déclaratif facultatif 1 débutant, 2 intermédiaire, 3 confirmé (null = non précisé). */
+  @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(5)
-  level: number;
+  @Max(3)
+  level?: number | null;
 }
 
 /** Remplace l'ensemble des compétences du profil (liste vide : aucune compétence). */

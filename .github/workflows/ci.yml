@@ -212,10 +212,11 @@ jobs:
         # Seuls les specs entièrement simulés tournent ici ; Logout.cy.ts et req.cy.ts
         # exigent un backend réel et un compte existant. Reputation.cy.ts (lot 6) : tests de
         # rendu à API simulées, pas de bout en bout (règles et droits : intégration du back).
+        # Lot 8 : Discovery.cy.ts et Personal.cy.ts (découverte, carte, espace personnel), simulés.
         run: |
           npx vite preview --port 5173 --strictPort > "$RUNNER_TEMP/vite-preview.log" 2>&1 &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://localhost:5173/ > /dev/null
-          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts,cypress/e2e/ChatModeration.cy.ts
+          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts,cypress/e2e/ChatModeration.cy.ts,cypress/e2e/Discovery.cy.ts,cypress/e2e/Personal.cy.ts
 
       - name: Captures Cypress en cas d'échec
         if: failure()

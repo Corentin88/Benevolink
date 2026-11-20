@@ -1,3 +1,5 @@
+import { CreateAddressDto } from 'src/address/dto/create-address.dto';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -8,6 +10,8 @@ import {
   IsString,
   MaxLength,
   Min,
+  IsObject,
+  ValidateNested,
 } from 'class-validator';
 import { task_type } from 'prisma/generated/prisma/enums';
 
@@ -48,4 +52,15 @@ export class UpdateTaskDto {
   @IsInt()
   @Min(0)
   version: number;
+
+  /** Lot 8 : informations pratiques propres à la mission (priment sur celles de l'événement) */
+  @IsOptional()
+  @IsObject()
+  practicalInfo?: Record<string, unknown> | null;
+
+  /** Lot 8 : adresse spécifique facultative ; null = adresse de l'événement */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateAddressDto)
+  address?: CreateAddressDto | null;
 }

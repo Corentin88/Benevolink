@@ -1,3 +1,4 @@
+import { DiscoveryModule } from './discovery/discovery.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '../prisma/prisma.module';
@@ -59,6 +60,7 @@ import { AntivirusModule } from './antivirus/antivirus.module';
     ReviewModule,
     AntivirusModule,
     ChatModule,
+    DiscoveryModule,
     ThrottlerModule.forRoot({
       throttlers: [
         {

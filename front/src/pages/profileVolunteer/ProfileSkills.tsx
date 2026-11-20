@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Link } from "react-router";
+import { Compass, MapPin, Plus, X } from "lucide-react";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
@@ -10,6 +11,7 @@ import {
   MAX_DOMAINS,
   MAX_SKILLS,
   SKILL_LEVEL_LABELS,
+  normalizeSkillLevel,
   type SkillLevel,
   type SkillLevelInput,
 } from "../../interfaces/Account";
@@ -21,6 +23,8 @@ import {
   useSkillSuggestions,
 } from "../../services/hooks/use-account.service";
 import { useGetDomain } from "../../services/hooks/use-domain.service";
+import { useDiscoveryFilters, useDiscoveryPreferences } from "../../services/hooks/use-personal-space.service";
+import { buttonClasses } from "../../components/ui/button.styles";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 
 const normalize = (s: string) => s.trim().toLocaleLowerCase("fr");
@@ -31,9 +35,52 @@ interface EditorProps {
   catalog: string[];
 }
 
+/** « Ce que je souhaite faire ou découvrir » : lecture des catégories préférées, réglées dans les paramètres. */
+const WishCard = () => {
+  const prefs = useDiscoveryPreferences();
+  const filters = useDiscoveryFilters();
+  const labels = new Map((filters.data?.categories ?? []).map((c) => [c.name, c.label]));
+  const chosen = prefs.data?.preferredCategories ?? [];
+  return (
+    <Card elevated as="section">
+      <SectionHeader
+        as="h2"
+        className="!mb-4"
+        title="Ce que je souhaite faire ou découvrir"
+        description="Facultatif. Différent de vos compétences : ces catégories de missions orientent les recommandations."
+      />
+      {prefs.isLoading ? (
+        <p className="text-sm text-ink-muted">Chargement…</p>
+      ) : prefs.isError ? (
+        <Alert>Impossible de charger vos préférences.</Alert>
+      ) : chosen.length === 0 ? (
+        <p className="text-sm text-ink-muted">Aucune catégorie choisie pour le moment.</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2" aria-label="Catégories de mission préférées">
+          {chosen.map((name) => (
+            <li key={name}>
+              <Badge tone="brand">{labels.get(name) ?? name}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2 mt-4">
+        <Link to="/parametres#accueil" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+          <Compass className="w-4 h-4" aria-hidden="true" />
+          Choisir mes préférences
+        </Link>
+        <Link to="/parametres#lieux" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+          <MapPin className="w-4 h-4" aria-hidden="true" />
+          Mes lieux
+        </Link>
+      </div>
+    </Card>
+  );
+};
+
 const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) => {
   const [skills, setSkills] = useState<SkillLevelInput[]>(() =>
-    initialSkills.map((s) => ({ name: s.skill_name, level: s.level })),
+    initialSkills.map((s) => ({ name: s.skill_name, level: normalizeSkillLevel(s.level) })),
   );
   // État dans le catalogue (pending : proposée, en attente de validation) des compétences enregistrées
   const [statuses, setStatuses] = useState(
@@ -41,7 +88,7 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
   );
   const [domains, setDomains] = useState<string[]>(initialDomains);
   const [draftName, setDraftName] = useState("");
-  const [draftLevel, setDraftLevel] = useState(3);
+  const [draftLevel, setDraftLevel] = useState<number | null>(null);
   const [query, setQuery] = useState("");
   const [saved, setSaved] = useState(false);
   const listId = useId();
@@ -99,9 +146,12 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
         <SectionHeader
           as="h2"
           className="!mb-4"
-          title="Compétences"
-          description={`Facultatif. ${skills.length}/${MAX_SKILLS} — indiquez votre niveau de 1 (débutant) à 5 (expert).`}
+          title="Ce que je sais faire"
+          description={`Facultatif. ${skills.length}/${MAX_SKILLS} — le niveau (débutant, intermédiaire, confirmé) est facultatif.`}
         />
+        <p className="text-xs text-ink-subtle mb-3">
+          Ces niveaux sont purement déclaratifs : ils ne valent ni certification ni diplôme et ne sont vérifiés par personne.
+        </p>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-end mb-4">
           <label className="flex-1 min-w-0">
             <span className="block text-sm font-medium text-ink mb-1">Ajouter une compétence</span>
@@ -129,12 +179,13 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
             <span className="block text-sm font-medium text-ink mb-1">Niveau</span>
             <select
               className="select select-bordered w-full bg-surface text-ink"
-              value={draftLevel}
-              onChange={(e) => setDraftLevel(Number(e.target.value))}
+              value={draftLevel ?? ""}
+              onChange={(e) => setDraftLevel(e.target.value === "" ? null : Number(e.target.value))}
             >
+              <option value="">Non précisé</option>
               {Object.entries(SKILL_LEVEL_LABELS).map(([level, label]) => (
                 <option key={level} value={level}>
-                  {level} — {label}
+                  {label}
                 </option>
               ))}
             </select>
@@ -169,17 +220,17 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
                 <select
                   aria-label={`Niveau de ${skill.name}`}
                   className="select select-bordered select-sm bg-surface text-ink"
-                  value={skill.level}
+                  value={skill.level ?? ""}
                   onChange={(e) => {
                     setSaved(false);
-                    setSkills((current) =>
-                      current.map((s) => (s.name === skill.name ? { ...s, level: Number(e.target.value) } : s)),
-                    );
+                    const level = e.target.value === "" ? null : Number(e.target.value);
+                    setSkills((current) => current.map((s) => (s.name === skill.name ? { ...s, level } : s)));
                   }}
                 >
+                  <option value="">Non précisé</option>
                   {Object.entries(SKILL_LEVEL_LABELS).map(([level, label]) => (
                     <option key={level} value={level}>
-                      {level} — {label}
+                      {label}
                     </option>
                   ))}
                 </select>
@@ -199,6 +250,8 @@ const SkillsEditor = ({ initialSkills, initialDomains, catalog }: EditorProps) =
           </ul>
         )}
       </Card>
+
+      <WishCard />
 
       <Card elevated as="section">
         <SectionHeader

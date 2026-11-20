@@ -1,3 +1,4 @@
+import { CreateAddressDto } from 'src/address/dto/create-address.dto';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -9,6 +10,7 @@ import {
   IsString,
   MaxLength,
   ValidateNested,
+  IsObject,
 } from 'class-validator';
 import { task_type } from 'prisma/generated/prisma/enums';
 import { SlotInputDto } from './slot-input.dto';
@@ -54,4 +56,15 @@ export class CreateTaskDto {
   @ValidateNested({ each: true })
   @Type(() => SlotInputDto)
   slots: SlotInputDto[];
+
+  /** Lot 8 : informations pratiques propres à la mission (priment sur celles de l'événement) */
+  @IsOptional()
+  @IsObject()
+  practicalInfo?: Record<string, unknown> | null;
+
+  /** Lot 8 : adresse spécifique facultative ; null = adresse de l'événement */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CreateAddressDto)
+  address?: CreateAddressDto | null;
 }

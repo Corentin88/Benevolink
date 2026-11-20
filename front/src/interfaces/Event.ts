@@ -2,6 +2,7 @@ import type { Address } from "./Address";
 import type { Image } from "./Image";
 import type { Task } from "./Task";
 import type { EventCapability } from "./Chat";
+import type { EventMedia, PracticalInfo } from "./Discovery";
 
 /** Cycle de vie d'un événement (BL-EVT-06) */
 export type EventStatus = "draft" | "published" | "in_progress" | "end" | "cancelled";
@@ -48,6 +49,9 @@ export interface IEvent{
     /** Reconfirmations en attente de réponse (équipe de l'association) */
     pendingReconfirmations ?: number;
     status_history ?: EventStatusHistoryEntry[];
+    /** Lot 8 : informations pratiques et galerie (couverture = premier média) */
+    practicalInfo ?: PracticalInfo;
+    media ?: EventMedia[];
 }
 
 /** Compteurs « à traiter » d'un événement géré (créneaux encore éligibles) — lot 4e */
