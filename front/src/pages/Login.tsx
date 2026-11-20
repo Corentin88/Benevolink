@@ -5,6 +5,7 @@ import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { useLocation, useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
+import { getApiErrorCode, getApiErrorMessage } from "../services/utils/api-error";
 
 const Login = () => {
 
@@ -32,8 +33,13 @@ const Login = () => {
       // Retour à la page demandée, sinon à l'accueil (compte unique, toutes activités)
       navigate(redirectTo, { replace: true });
     }
-    catch {
-      setFormError("Email ou mot de passe incorrect");
+    catch (error) {
+      // Compte suspendu (403) : le message de l'API est affiché tel quel
+      setFormError(
+        getApiErrorCode(error) === "ACCOUNT_SUSPENDED"
+          ? getApiErrorMessage(error, "Ce compte est suspendu.")
+          : "Email ou mot de passe incorrect",
+      );
       return;
     }
 };

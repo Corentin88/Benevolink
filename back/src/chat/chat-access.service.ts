@@ -78,7 +78,7 @@ export class ChatAccessService {
     const [account, events] = await Promise.all([
       db.user.findUnique({
         where: { id: userId },
-        select: { deleted_at: true },
+        select: { deleted_at: true, suspended_at: true },
       }),
       db.event.findMany({
         where: { id: { in: eventIds } },
@@ -96,30 +96,36 @@ export class ChatAccessService {
     const principalIds = events.flatMap((e) =>
       e.principal_organizer_id !== null ? [e.principal_organizer_id] : [],
     );
-    const [managers, coOrganizers, assignments, slotEnds] = await Promise.all([
-      orgIds.length
-        ? db.organization_manager.findMany({
-            where: {
-              organization_id: { in: orgIds },
-              user_id: { in: [userId, ...principalIds] },
-            },
-            select: { organization_id: true, user_id: true },
-          })
-        : ([] as { organization_id: number; user_id: number }[]),
-      db.event_co_organizer.findMany({
-        where: { event_id: { in: ids }, active_user_id: userId },
-        select: { event_id: true },
-      }),
-      db.task_assign.findMany({
-        where: { user_id: userId, task: { event_id: { in: ids } } },
-        select: {
-          status: true,
-          cancelled_at: true,
-          task: { select: { event_id: true } },
-        },
-      }),
-      lastSlotEnds(db, ids),
-    ]);
+    const [managers, coOrganizers, assignments, slotEnds, exclusions] =
+      await Promise.all([
+        orgIds.length
+          ? db.organization_manager.findMany({
+              where: {
+                organization_id: { in: orgIds },
+                user_id: { in: [userId, ...principalIds] },
+              },
+              select: { organization_id: true, user_id: true },
+            })
+          : ([] as { organization_id: number; user_id: number }[]),
+        db.event_co_organizer.findMany({
+          where: { event_id: { in: ids }, active_user_id: userId },
+          select: { event_id: true },
+        }),
+        db.task_assign.findMany({
+          where: { user_id: userId, task: { event_id: { in: ids } } },
+          select: {
+            status: true,
+            cancelled_at: true,
+            task: { select: { event_id: true } },
+          },
+        }),
+        lastSlotEnds(db, ids),
+        // Lot 7h : exclusions en vigueur (prioritaires sur l'affectation, jamais sur l'équipe)
+        db.event_exclusion.findMany({
+          where: { event_id: { in: ids }, active_user_id: userId },
+          select: { event_id: true },
+        }),
+      ]);
 
     for (const event of events) {
       if (!event.chat_room) continue;
@@ -148,7 +154,9 @@ export class ChatAccessService {
         !!org && org.status === organization_status.active;
       const access = resolveChatAccess({
         userId,
-        deleted: !!account.deleted_at,
+        // Lot 7i : compte suspendu = aucun accès (comme un compte supprimé)
+        deleted: !!account.deleted_at || !!account.suspended_at,
+        excluded: exclusions.some((x) => x.event_id === event.id),
         timeline,
         organizationActive,
         principalId,
@@ -295,28 +303,34 @@ export class ChatAccessService {
     });
     if (!event?.chat_room) return null;
     const org = event.organization;
-    const [managers, coOrganizers, assignments, slotEnds] = await Promise.all([
-      org
-        ? db.organization_manager.findMany({
-            where: { organization_id: org.id },
-            select: { user_id: true },
-          })
-        : ([] as { user_id: number }[]),
-      db.event_co_organizer.findMany({
-        where: { event_id: eventId, active_user_id: { not: null } },
-        select: { user_id: true },
-      }),
-      db.task_assign.findMany({
-        where: { task: { event_id: eventId } },
-        select: {
-          user_id: true,
-          status: true,
-          cancelled_at: true,
-          task: { select: { id: true, name: true } },
-        },
-      }),
-      lastSlotEnds(db, [eventId]),
-    ]);
+    const [managers, coOrganizers, assignments, slotEnds, excluded] =
+      await Promise.all([
+        org
+          ? db.organization_manager.findMany({
+              where: { organization_id: org.id },
+              select: { user_id: true },
+            })
+          : ([] as { user_id: number }[]),
+        db.event_co_organizer.findMany({
+          where: { event_id: eventId, active_user_id: { not: null } },
+          select: { user_id: true },
+        }),
+        db.task_assign.findMany({
+          where: { task: { event_id: eventId } },
+          select: {
+            user_id: true,
+            status: true,
+            cancelled_at: true,
+            task: { select: { id: true, name: true } },
+          },
+        }),
+        lastSlotEnds(db, [eventId]),
+        db.event_exclusion.findMany({
+          where: { event_id: eventId, active_user_id: { not: null } },
+          select: { user_id: true },
+        }),
+      ]);
+    const excludedIds = new Set(excluded.map((x) => x.user_id));
     const ownerId = org?.user_id ?? null;
     const managerIds = managers.map((m) => m.user_id);
     const principalId = effectivePrincipalId(
@@ -363,16 +377,23 @@ export class ChatAccessService {
         } else if (!activeAssignees.has(a.task.id))
           activeAssignees.set(a.task.id, []);
         if (!assignmentGrantsAccess(a, event.cancelled_at)) continue;
+        if (excludedIds.has(a.user_id)) continue;
         if (volunteersVisible) grant(a.user_id, 'volunteer');
         const own = missions.get(a.user_id) ?? [];
         if (!own.some((m) => m.taskId === a.task.id))
           own.push({ taskId: a.task.id, name: a.task.name });
         missions.set(a.user_id, own);
       }
-      // Comptes supprimés : aucun accès
+      // Comptes supprimés ou suspendus : aucun accès
       if (roles.size) {
         const deleted = await db.user.findMany({
-          where: { id: { in: [...roles.keys()] }, deleted_at: { not: null } },
+          where: {
+            id: { in: [...roles.keys()] },
+            OR: [
+              { deleted_at: { not: null } },
+              { suspended_at: { not: null } },
+            ],
+          },
           select: { id: true },
         });
         deleted.forEach((d) => roles.delete(d.id));

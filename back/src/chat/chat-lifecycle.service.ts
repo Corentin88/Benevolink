@@ -9,6 +9,7 @@ import { Prisma } from 'prisma/generated/prisma/client';
 import { event_status } from 'prisma/generated/prisma/enums';
 import { NotificationInput, notify } from 'src/notification/notify';
 import { ChatAccessService } from './chat-access.service';
+import { ChatPurgeService } from './chat-purge.service';
 import { digestDue } from './chat-message-rules';
 import { CHAT_EXPIRY_MS } from './chat-rules';
 
@@ -16,6 +17,8 @@ const MINUTE = 60_000;
 /** Passage : avertissements chaque minute, récapitulatifs toutes les 10 minutes */
 const TICK_MS = MINUTE;
 const DIGEST_EVERY_TICKS = 10;
+/** Lot 7i : purge J+7 et dossiers échus (accès déjà bloqué à l'échéance) — toutes les heures */
+const PURGE_EVERY_TICKS = 60;
 
 const RC = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted };
 
@@ -51,6 +54,7 @@ export class ChatLifecycleService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: ChatAccessService,
+    private readonly purge: ChatPurgeService,
   ) {}
 
   onModuleInit() {
@@ -68,7 +72,9 @@ export class ChatLifecycleService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.warnExpiries();
-      if (this.ticks++ % DIGEST_EVERY_TICKS === 0) await this.sendDigests();
+      const tick = this.ticks++;
+      if (tick % DIGEST_EVERY_TICKS === 0) await this.sendDigests();
+      if (tick % PURGE_EVERY_TICKS === 0) await this.purge.run();
     } catch {
       this.logger.warn('Échéances du chat interrompues');
     } finally {

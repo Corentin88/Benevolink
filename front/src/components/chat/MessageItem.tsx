@@ -1,18 +1,22 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
-import { Check, CheckCheck, CornerUpLeft, Megaphone, Pencil, Pin, PinOff, SmilePlus, Trash2 } from "lucide-react";
+import { Check, CheckCheck, CornerUpLeft, Flag, Megaphone, Pencil, Pin, PinOff, ShieldX, SmilePlus, Trash2 } from "lucide-react";
 import Alert from "../ui/Alert";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import ReasonDialog from "../admin/ReasonDialog";
+import ReportModal, { type ReportTarget } from "./ReportModal";
 import { Avatar, RoleBadge } from "./ChatIdentity";
 import { MessageAttachments } from "./AttachmentView";
 import { ChatApi } from "../../services/api/Chat.api";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
+import { isModeratable, moderationErrorText, REASON_MAX, REASON_MIN } from "../../utils/chat-moderation";
 import {
   CHAT_BODY_MAX,
   CHAT_PIN_MAX,
   CHAT_REACTIONS,
   CHAT_TITLE_MAX,
+  type ChatAttachment,
   type ChatMessage,
   type ChatPermissions,
   type ChatRole,
@@ -92,6 +96,10 @@ const MessageItem = ({
   const [draft, setDraft] = useState("");
   const [draftTitle, setDraftTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Modération (7h) : retrait motivé et signalement, du message ou de l'un de ses fichiers
+  const [removal, setRemoval] = useState<{ attachment: ChatAttachment | null } | null>(null);
+  const [removalError, setRemovalError] = useState("");
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,6 +107,7 @@ const MessageItem = ({
   const [now, setNow] = useState(() => Date.now());
 
   const isAnnouncement = message.kind === "announcement";
+  const attachments = message.attachments ?? [];
   const reacted = hasReacted(message, userId);
 
   const run = async (action: () => Promise<ChatMessage>, fallback: string) => {
@@ -141,6 +150,40 @@ const MessageItem = ({
   const deletable = !compact && canDeleteMessage(message, permissions);
   const canReact = !compact && permissions.write && !readOnly;
   const canPin = !compact && permissions.pin && !readOnly;
+  const moderatable = !compact && isModeratable(message, myRole, permissions.moderate);
+  const canReport = !compact && permissions.report && !message.mine && !!userId;
+  const reportTarget: ReportTarget = {
+    roomId: message.roomId,
+    targetType: isAnnouncement ? "announcement" : "message",
+    messageId: message.id,
+  };
+
+  const confirmRemoval = async (reason: string) => {
+    if (!removal) return;
+    setBusy(true);
+    setRemovalError("");
+    try {
+      if (removal.attachment) {
+        const target = removal.attachment;
+        await ChatApi.moderationRemoveAttachment(target.id, reason);
+        onChange({
+          ...message,
+          attachments: attachments.filter((a) => a.id !== target.id),
+          attachmentCount: Math.max(0, message.attachmentCount - 1),
+        });
+      } else {
+        const result = await ChatApi.moderationRemoveMessage(message.id, reason);
+        onChange({ ...result, ackedByMe: result.ackedByMe ?? message.ackedByMe, mine: result.mine ?? message.mine });
+      }
+      setRemoval(null);
+    } catch (cause) {
+      setRemovalError(
+        moderationErrorText(getApiErrorCode(cause), getApiErrorMessage(cause, ""), "Le retrait a échoué."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const saveEdit = async () => {
     const mentions = toMentionTargets(draft, selectedFromMessage(message.mentions));
@@ -160,7 +203,6 @@ const MessageItem = ({
   const toggleReaction = (emoji: string) => run(() => ChatApi.react(message.id, emoji, !reacted(emoji)), "La réaction a échoué.");
 
   const reply = message.replyTo;
-  const attachments = message.attachments ?? [];
   const mine = !!message.mine;
 
   const wrapper = isAnnouncement
@@ -276,6 +318,16 @@ const MessageItem = ({
                   attachments={attachments}
                   userId={userId}
                   canDelete={!compact && permissions.write && !readOnly}
+                  canRemove={(attachment) => !compact && isModeratable({ ...attachment, mine: attachment.uploaderId === userId, status: "active", authorRole: message.authorRole }, myRole, permissions.moderate)}
+                  onRemove={(attachment) => {
+                    setRemovalError("");
+                    setRemoval({ attachment });
+                  }}
+                  onReport={
+                    canReport
+                      ? (attachment) => setReport({ roomId: message.roomId, targetType: "attachment", attachmentId: attachment.id, messageId: message.id })
+                      : undefined
+                  }
                   onDeleted={(removed) =>
                     onChange({
                       ...message,
@@ -375,6 +427,17 @@ const MessageItem = ({
               {deletable && (
                 <ActionButton label="Supprimer" onClick={() => setConfirmDelete(true)} icon={<Trash2 className="h-4 w-4" />} />
               )}
+              {moderatable && (
+                <ActionButton
+                  label="Retirer"
+                  onClick={() => {
+                    setRemovalError("");
+                    setRemoval({ attachment: null });
+                  }}
+                  icon={<ShieldX className="h-4 w-4" />}
+                />
+              )}
+              {canReport && <ActionButton label="Signaler" onClick={() => setReport(reportTarget)} icon={<Flag className="h-4 w-4" />} />}
             </div>
           )}
 
@@ -402,6 +465,26 @@ const MessageItem = ({
         </div>
       </div>
 
+      {removal && (
+        <ReasonDialog
+          title={removal.attachment ? "Retirer ce fichier" : "Retirer ce message"}
+          message={
+            removal.attachment
+              ? `« ${removal.attachment.name} » sera retiré de la conversation pour tous. Le motif est conservé et visible de son auteur.`
+              : "Le message sera remplacé par « Message retiré par la modération » pour tous. Le motif est conservé et visible de son auteur."
+          }
+          confirmLabel="Retirer"
+          tone="danger"
+          reasonLabel={`Motif (obligatoire, ${REASON_MIN} à ${REASON_MAX} caractères, communiqué à l'auteur)`}
+          minLength={REASON_MIN}
+          maxLength={REASON_MAX}
+          loading={busy}
+          error={removalError || null}
+          onConfirm={(reason) => void confirmRemoval(reason)}
+          onClose={() => setRemoval(null)}
+        />
+      )}
+      {report && <ReportModal target={report} title={report.targetType === "attachment" ? "Signaler ce fichier" : "Signaler ce message"} onClose={() => setReport(null)} />}
       <ConfirmDialog
         isOpen={confirmDelete}
         title="Supprimer ce message ?"

@@ -67,4 +67,15 @@ export async function anonymizeChatRoles(
     where: { uploader_id: userId },
     data: { uploader_id: null },
   });
+  // Lots 7h-7i : dossiers et décisions conservés (preuves nécessaires, fait métier), sans lien
+  // identifiant vers le déclarant ; preuves dont il est l'auteur détachées (identité disparue avec
+  // le compte), exclusions et suspensions conservées comme décisions
+  await tx.chat_report.updateMany({
+    where: { reporter_id: userId },
+    data: { reporter_id: null, open_key: null },
+  });
+  await tx.chat_evidence.updateMany({
+    where: { author_id: userId },
+    data: { author_id: null },
+  });
 }

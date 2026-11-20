@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
-import { Download, Eye, MessageSquare, Trash2 } from "lucide-react";
+import { Download, Eye, MessageSquare, ShieldX, Trash2 } from "lucide-react";
 import Alert from "../ui/Alert";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import ReasonDialog from "../admin/ReasonDialog";
 import FilterChips from "../ui/FilterChips";
 import SearchField from "../ui/SearchField";
 import { AttachmentPreviewModal, Thumbnail } from "./AttachmentView";
@@ -10,10 +11,11 @@ import { KindIcon } from "./AttachmentUploader";
 import { PanelShell, QueryState } from "./ConversationPanels";
 import { ChatApi } from "../../services/api/Chat.api";
 import { contentErrorMessage } from "../../services/chat/use-blob-url";
-import { useDebounced, useRoomAttachments } from "../../services/hooks/use-chat.service";
+import { useDebounced, useInvalidateModeration, useRoomAttachments } from "../../services/hooks/use-chat.service";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatSize, KIND_LABELS } from "../../utils/chat-files";
-import { dateTimeLabel } from "../../utils/chat";
+import { dateTimeLabel, uploaderName } from "../../utils/chat";
+import { REASON_MAX, REASON_MIN } from "../../utils/chat-moderation";
 import type { AttachmentKindFilter, ChatAttachment } from "../../interfaces/Chat";
 
 const KIND_OPTIONS: { value: AttachmentKindFilter; label: string }[] = [
@@ -44,6 +46,9 @@ export const FilesPanel = ({ roomId, userId, canDelete, onClose, onJumpTo }: Fil
   const [toDelete, setToDelete] = useState<ChatAttachment | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [toRemove, setToRemove] = useState<ChatAttachment | null>(null);
+  const [removeError, setRemoveError] = useState("");
+  const invalidate = useInvalidateModeration();
   const mineId = useId();
   const q = useDebounced(text.trim(), 350);
   const query = useRoomAttachments(roomId, { q, kind, mine });
@@ -73,6 +78,22 @@ export const FilesPanel = ({ roomId, userId, canDelete, onClose, onJumpTo }: Fil
     } finally {
       setBusy(null);
       setToDelete(null);
+    }
+  };
+
+  const moderate = async (reason: string) => {
+    if (!toRemove) return;
+    setBusy(toRemove.id);
+    setRemoveError("");
+    try {
+      await ChatApi.moderationRemoveAttachment(toRemove.id, reason);
+      setToRemove(null);
+      invalidate();
+      await query.refetch();
+    } catch (cause) {
+      setRemoveError(getApiErrorMessage(cause, "Le retrait a échoué."));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -118,7 +139,7 @@ export const FilesPanel = ({ roomId, userId, canDelete, onClose, onJumpTo }: Fil
                   </p>
                   <p className="text-xs text-ink-subtle">
                     {KIND_LABELS[attachment.kind]} · {formatSize(attachment.size)} · {dateTimeLabel(attachment.createdAt)}
-                    {own && " · Vous"}
+                    {" · Déposé par "}{own ? "vous" : uploaderName(attachment.uploader ?? null)}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -144,6 +165,11 @@ export const FilesPanel = ({ roomId, userId, canDelete, onClose, onJumpTo }: Fil
                       Voir le message
                     </Button>
                   )}
+                  {attachment.moderatable && !own && (
+                    <Button size="sm" variant="ghost" icon={<ShieldX className="h-3.5 w-3.5" />} onClick={() => { setRemoveError(""); setToRemove(attachment); }} aria-label={`Retirer ${attachment.name}`}>
+                      Retirer
+                    </Button>
+                  )}
                   {own && canDelete && (
                     <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setToDelete(attachment)} aria-label={`Supprimer ${attachment.name}`}>
                       Supprimer
@@ -160,6 +186,21 @@ export const FilesPanel = ({ roomId, userId, canDelete, onClose, onJumpTo }: Fil
           </Button>
         )}
       </QueryState>
+      {toRemove && (
+        <ReasonDialog
+          title="Retirer ce fichier"
+          message={`« ${toRemove.name} » sera retiré de la conversation pour tous. Le motif est conservé et visible de son auteur.`}
+          confirmLabel="Retirer"
+          tone="danger"
+          reasonLabel={`Motif (obligatoire, ${REASON_MIN} à ${REASON_MAX} caractères, communiqué à l'auteur)`}
+          minLength={REASON_MIN}
+          maxLength={REASON_MAX}
+          loading={busy === toRemove.id}
+          error={removeError || null}
+          onConfirm={(reason) => void moderate(reason)}
+          onClose={() => setToRemove(null)}
+        />
+      )}
       {preview && <AttachmentPreviewModal attachment={preview} onClose={() => setPreview(null)} />}
       <ConfirmDialog
         isOpen={toDelete !== null}

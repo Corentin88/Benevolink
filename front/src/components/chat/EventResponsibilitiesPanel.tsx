@@ -6,7 +6,7 @@ import Button from "../ui/Button";
 import Modal from "../ui/Modal";
 import { ModalBody, ModalFooter, ModalHeader } from "../ui/ModalSections";
 import { Avatar } from "./ChatIdentity";
-import { useCoOrganizers, useEventTransfers, useResponsibilityActions } from "../../services/hooks/use-chat.service";
+import { useCoOrganizers, useEventTransfers, useExclusions, useResponsibilityActions } from "../../services/hooks/use-chat.service";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import type { PublicIdentity } from "../../interfaces/Chat";
 import { dateTimeLabel, displayName } from "../../utils/chat";
@@ -36,6 +36,8 @@ const EventResponsibilitiesPanel = ({ eventId }: { eventId: number }) => {
   const data = query.data;
   const transfers = useEventTransfers(eventId, !!data?.canTransfer || !!data?.canManage);
   const actions = useResponsibilityActions(eventId);
+  // Exclusions de l'événement (équipe) : une erreur 403 masque simplement la liste
+  const exclusions = useExclusions(eventId, !!data);
 
   const [designee, setDesignee] = useState("");
   const [removing, setRemoving] = useState<(PublicIdentity & { since: string }) | null>(null);
@@ -224,6 +226,27 @@ const EventResponsibilitiesPanel = ({ eventId }: { eventId: number }) => {
             })}
           </ul>
         </details>
+      )}
+
+      {(exclusions.data?.length ?? 0) > 0 && (
+        <section className="mt-3 text-sm" aria-label="Personnes exclues de l'événement">
+          <h4 className="font-medium text-ink">Personnes exclues de l'événement</h4>
+          <ul className="mt-2 flex flex-col gap-2">
+            {exclusions.data!.map((item) => (
+              <li key={item.id} className="rounded-lg border border-line bg-surface p-2">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{displayName(item.user)}</span>
+                  <Badge tone={item.active ? "danger" : "neutral"}>{item.active ? "Exclusion en vigueur" : "Exclusion levée"}</Badge>
+                </p>
+                <p className="mt-1 text-xs text-ink-muted">
+                  Exclu le {dateTimeLabel(item.createdAt)}
+                  {item.liftedAt ? ` · levée le ${dateTimeLabel(item.liftedAt)}` : ""}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-xs text-ink-muted [overflow-wrap:anywhere]">Motif : {item.reason}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {data.history.length > 0 && (

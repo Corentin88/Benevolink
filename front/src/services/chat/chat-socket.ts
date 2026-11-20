@@ -90,10 +90,9 @@ class ChatSocketManager {
       this.dispatch("resync", [...this.rooms]);
     });
     socket.on("disconnect", () => this.setStatus("offline"));
-    socket.on("connect_error", () => {
-      this.setStatus("offline");
-      void this.renew();
-    });
+    // Erreur de transport (serveur injoignable) : socket.io retente seul ; la session n'est PAS renouvelée à chaque
+    // tentative. Un refus d'authentification arrive par `auth:expired` / `auth:revoked` (renouvellement ci-dessous).
+    socket.on("connect_error", () => this.setStatus("offline"));
     socket.on("auth:expired", () => void this.renew());
     socket.on("auth:revoked", () => void this.renew());
     for (const event of [

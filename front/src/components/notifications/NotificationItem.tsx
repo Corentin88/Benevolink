@@ -18,6 +18,7 @@ import {
   AtSign,
   Megaphone,
   FileWarning,
+  Flag,
   MessageCircle,
   Pin,
   Reply,
@@ -75,6 +76,8 @@ const ICONS: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
   chat_warning: { icon: MailWarning, tone: "bg-amber-50 text-amber-700" },
   chat_exclusion: { icon: ShieldAlert, tone: "bg-red-50 text-red-700" },
   chat_report_decision: { icon: Gavel, tone: "bg-sky-50 text-sky-700" },
+  chat_report_received: { icon: Flag, tone: "bg-amber-50 text-amber-700" },
+  account_suspension: { icon: ShieldAlert, tone: "bg-red-50 text-red-700" },
   attachment_rejected: { icon: FileWarning, tone: "bg-red-50 text-red-700" },
 };
 

@@ -280,3 +280,85 @@ export function useUploadRules(roomId: number) {
   const query = useAttachmentQuota(roomId);
   return { quota: query.data, loading: query.isLoading, failed: !!query.error };
 }
+
+// ── Modération et signalements (7h-7i) ──
+
+export function useModerationLog(roomId: number, enabled: boolean) {
+  const userId = useChatSessionUserId();
+  return useInfiniteQuery({
+    queryKey: ["chat", "moderation-log", userId, roomId],
+    queryFn: ({ pageParam }) => ChatApi.moderationLog(roomId, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: enabled && userId !== null,
+    retry: false,
+  });
+}
+
+export function useRoomReports(roomId: number, status: "open" | "closed", enabled: boolean) {
+  const userId = useChatSessionUserId();
+  return useInfiniteQuery({
+    queryKey: ["chat", "room-reports", userId, roomId, status],
+    queryFn: ({ pageParam }) => ChatApi.roomReports(roomId, status, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: enabled && userId !== null,
+    retry: false,
+  });
+}
+
+/** Compteur de signalements ouverts (bouton « Signalements » de l'équipe). */
+export function useOpenReportCount(roomId: number, enabled: boolean) {
+  const userId = useChatSessionUserId();
+  return useQuery({
+    queryKey: ["chat", "room-reports-count", userId, roomId],
+    queryFn: async () => (await ChatApi.roomReports(roomId, "open")).openCount,
+    enabled: enabled && userId !== null,
+    retry: false,
+    staleTime: 30_000,
+  });
+}
+
+export function useExclusions(eventId: number, enabled: boolean) {
+  const userId = useChatSessionUserId();
+  return useQuery({
+    queryKey: ["event-responsibility", userId, eventId, "exclusions"],
+    queryFn: () => ChatApi.exclusions(eventId),
+    enabled: enabled && userId !== null && eventId > 0,
+    retry: false,
+  });
+}
+
+export function useMyDecisions() {
+  const userId = useChatSessionUserId();
+  return useInfiniteQuery({
+    queryKey: ["chat-moderation", userId, "decisions"],
+    queryFn: ({ pageParam }) => ChatApi.myDecisions(pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: userId !== null,
+    retry: false,
+  });
+}
+
+export function useMyChatReports() {
+  const userId = useChatSessionUserId();
+  return useInfiniteQuery({
+    queryKey: ["chat-moderation", userId, "reports"],
+    queryFn: ({ pageParam }) => ChatApi.myReports(pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: userId !== null,
+    retry: false,
+  });
+}
+
+/** Toute écriture de modération : listes de salon, suivi personnel et responsabilités à relire. */
+export function useInvalidateModeration() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: ["chat"] });
+    void queryClient.invalidateQueries({ queryKey: ["chat-moderation"] });
+    void queryClient.invalidateQueries({ queryKey: ["event-responsibility"] });
+  };
+}

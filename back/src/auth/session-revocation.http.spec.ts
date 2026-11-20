@@ -59,7 +59,20 @@ describe('SessionService', () => {
       role: true,
       refreshToken: true,
       email_verified_at: true,
+      suspended_at: true,
     });
+  });
+
+  it('compte suspendu par l’administration (lot 7i) → révoquée', async () => {
+    findUnique.mockResolvedValue({
+      role: user_role.volunteer,
+      refreshToken: 'hash',
+      email_verified_at: new Date(),
+      suspended_at: new Date(),
+    });
+    await expect(
+      service.isActive({ userId: 1, role: user_role.volunteer }),
+    ).resolves.toBeNull();
   });
 
   it('compte supprimé → révoquée', async () => {

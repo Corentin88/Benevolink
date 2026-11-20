@@ -27,6 +27,9 @@ import {
   safeDisplayName,
 } from 'src/antivirus/file-inspection';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
+import { ChatService } from './chat.service';
+import { verifyPreviewToken } from './chat-preview';
+import { outranks } from './chat-moderation-rules';
 import { processImage } from 'src/antivirus/image-processing';
 import { notify } from 'src/notification/notify';
 import { ChatAccessService, ChatRoomContext } from './chat-access.service';
@@ -96,6 +99,7 @@ export class ChatAttachmentService implements OnModuleInit, OnModuleDestroy {
     private readonly antivirus: AntivirusService,
     private readonly realtime: ChatRealtimeService,
     private readonly messages: ChatMessageService,
+    private readonly chat: ChatService,
   ) {}
 
   onModuleInit() {
@@ -327,7 +331,7 @@ export class ChatAttachmentService implements OnModuleInit, OnModuleDestroy {
       limit?: number;
     },
   ) {
-    await this.readable(roomId, user);
+    const c = await this.readable(roomId, user);
     const limit = Math.min(Math.max(query.limit ?? 24, 1), 60);
     const rows = await this.prisma.chat_attachment.findMany({
       where: {
@@ -346,8 +350,38 @@ export class ChatAttachmentService implements OnModuleInit, OnModuleDestroy {
       select: ATTACHMENT_SELECT,
     });
     const page = rows.slice(0, limit);
+    // Lot 7j : auteur (identité minimale du salon, « compte supprimé » = null) ; 7h : retrait
+    const uploaderIds = [
+      ...new Set(page.flatMap((r) => (r.uploader_id ? [r.uploader_id] : []))),
+    ];
+    const [identities, authors, members] = await Promise.all([
+      this.chat.identities(uploaderIds),
+      this.prisma.chat_message.findMany({
+        where: {
+          id: { in: page.flatMap((r) => (r.message_id ? [r.message_id] : [])) },
+        },
+        select: { id: true, author_role: true },
+      }),
+      c.access.permissions.moderate
+        ? this.access.roomMembers(c.eventId)
+        : Promise.resolve(null),
+    ]);
+    const who = new Map(identities.map((i) => [i.userId, i]));
+    const frozen = new Map(authors.map((m) => [m.id, m.author_role]));
     return {
-      items: page.map(attachmentView),
+      items: page.map((r) => ({
+        ...attachmentView(r),
+        uploader: r.uploader_id ? (who.get(r.uploader_id) ?? null) : null,
+        moderatable:
+          !!members &&
+          outranks(
+            c.access.role,
+            user.userId,
+            r.uploader_id,
+            r.uploader_id ? members.roles.get(r.uploader_id) : null,
+            r.message_id ? frozen.get(r.message_id) : null,
+          ),
+      })),
       nextCursor: rows.length > limit ? page[page.length - 1].id : null,
     };
   }
@@ -358,6 +392,39 @@ export class ChatAttachmentService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Octets d'un fichier disponible : droits du salon revérifiés à chaque téléchargement. */
+  /**
+   * Lot 7j : lecture par jeton d'aperçu (60 s). À CHAQUE requête : signature et échéance, compte
+   * actif (ni supprimé ni suspendu), droits du salon recalculés (exclusion, perte d'affectation,
+   * salon expiré, contenu retiré ou supprimé) — un jeton valide ne survit à aucune révocation.
+   */
+  async openPreview(id: number, token: string) {
+    const expired = () =>
+      new NotFoundException({
+        statusCode: 404,
+        message: 'Aperçu expiré.',
+        code: 'PREVIEW_EXPIRED',
+      });
+    const userId = verifyPreviewToken(token, id);
+    if (!userId) throw expired();
+    const account = await this.chat.previewAccount(userId);
+    if (!account) throw expired();
+    let file: Awaited<ReturnType<ChatAttachmentService['open']>>;
+    try {
+      file = await this.open(id, account);
+    } catch {
+      throw expired();
+    }
+    if (!file.inlineAllowed) {
+      file.stream.destroy();
+      throw new NotFoundException({
+        statusCode: 404,
+        message: 'Aperçu indisponible.',
+        code: 'PREVIEW_UNAVAILABLE',
+      });
+    }
+    return file;
+  }
+
   async open(id: number, user: AuthUser) {
     const { row, key } = await this.visible(id, user);
     if (row.status !== 'available')

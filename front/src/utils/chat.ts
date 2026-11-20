@@ -318,3 +318,41 @@ export const dateTimeLabel = (iso: string): string =>
   new Date(iso).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
 
 export const badgeCount = (n: number): string => (n > 99 ? "99+" : String(n));
+
+// ── Messages reçus pendant la lecture d'un ancien segment (lot 7j) ──
+
+/**
+ * Hors fenêtre finale, un nouveau message n'est pas inséré (le défilement ne bouge pas) : on retient
+ * son identifiant pour le bandeau « N nouveaux messages ». Un message déjà affiché, déjà compté ou
+ * écrit par le compte n'est jamais compté.
+ */
+export function registerMissedMessages(
+  missed: number[],
+  incoming: ChatMessage[],
+  knownIds: ReadonlySet<number>,
+  hasMoreAfter: boolean,
+): number[] {
+  if (!hasMoreAfter) return missed;
+  const next = new Set(missed);
+  // Seuls les messages plus récents que la fenêtre affichée sont « nouveaux » (pas une modification d'un ancien)
+  let newest = 0;
+  knownIds.forEach((id) => {
+    if (id > newest) newest = id;
+  });
+  for (const message of incoming) {
+    if (message.id <= newest || knownIds.has(message.id) || message.mine || message.status !== "active") continue;
+    next.add(message.id);
+  }
+  return next.size === missed.length ? missed : [...next].sort((a, b) => a - b);
+}
+
+/** Nombre affiché dans le bandeau : seulement tant que la fin de la conversation n'est pas chargée. */
+export function missedMessageCount(missed: number[], knownIds: ReadonlySet<number>, hasMoreAfter: boolean): number {
+  return hasMoreAfter ? missed.filter((id) => !knownIds.has(id)).length : 0;
+}
+
+export const missedMessagesLabel = (count: number): string =>
+  count === 1 ? "1 nouveau message" : `${count} nouveaux messages`;
+
+/** Déposant d'un fichier : prénom + initiale, « Compte supprimé » si le compte n'existe plus. */
+export const uploaderName = (uploader: PublicIdentity | null | undefined): string => displayName(uploader ?? null);

@@ -33,6 +33,7 @@ import {
   Users,
   Flag,
   Shapes,
+  ShieldAlert,
 } from "lucide-react";
 import type { User } from "../interfaces/User";
 
@@ -132,6 +133,7 @@ export function getAccountNav(user: SessionUser, isOrganizer = false, isMember =
       ? []
       : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
     { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
+    { label: "Modération et signalements", to: "/moderation", icon: ShieldAlert },
     { label: "Invitations", to: "/invitations", icon: Mail },
     { label: "Paramètres du compte", to: "/parametres", icon: Settings },
   ];
@@ -159,6 +161,7 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Compétences", to: "/admin/skills", icon: Sparkles },
   // Lot 6d.4 : réputation et récompenses
   { label: "Modération", to: "/admin/moderation", icon: Flag },
+  { label: "Signalements du chat", to: "/admin/signalements-chat", icon: ShieldAlert },
   { label: "Badges", to: "/admin/badges", icon: Award },
   { label: "Catégories de missions", to: "/admin/categories", icon: Shapes },
   { label: "Modèles de tâches", to: "/admin/modeles", icon: ClipboardList },

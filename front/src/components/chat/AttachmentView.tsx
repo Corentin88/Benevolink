@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Download, Eye, Trash2 } from "lucide-react";
+import { Download, Eye, Flag, ShieldX, Trash2 } from "lucide-react";
 import Alert from "../ui/Alert";
 import Badge from "../ui/Badge";
 import Button from "../ui/Button";
@@ -47,10 +47,33 @@ export const Thumbnail = ({ attachment, className = "h-24 w-24" }: { attachment:
   );
 };
 
-/** Aperçu plein écran : image (visionneuse) ou PDF (iframe sur URL blob locale). */
+/**
+ * Aperçu d'un PDF (7j) : le serveur délivre une URL courte (60 s) sur l'origine de l'API, mise telle quelle
+ * dans l'iframe. Aucun blob PDF n'est créé dans l'origine du front.
+ */
+function usePdfPreviewUrl(attachmentId: number, enabled: boolean) {
+  const [state, setState] = useState<{ id: number; url: string | null; error: string } | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    ChatApi.previewAttachment(attachmentId)
+      .then((preview) => !cancelled && setState({ id: attachmentId, url: preview.url, error: "" }))
+      .catch((cause) => !cancelled && setState({ id: attachmentId, url: null, error: contentErrorMessage(cause) }));
+    return () => {
+      cancelled = true;
+    };
+  }, [attachmentId, enabled]);
+  const current = enabled && state?.id === attachmentId ? state : null;
+  return { url: current?.url ?? null, error: current?.error ?? "", loading: enabled && current === null };
+}
+
+/** Aperçu plein écran : image (visionneuse, blob) ou PDF (iframe sur l'URL de l'API). */
 export const AttachmentPreviewModal = ({ attachment, onClose }: { attachment: ChatAttachment; onClose: () => void }) => {
   const titleId = useId();
-  const blob = useBlobUrl(attachment, true);
+  const isPdf = attachment.kind === "pdf";
+  const imageBlob = useBlobUrl(attachment, true, !isPdf);
+  const pdf = usePdfPreviewUrl(attachment.id, isPdf && attachment.status === "available");
+  const blob = isPdf ? pdf : imageBlob;
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
 
@@ -77,8 +100,7 @@ export const AttachmentPreviewModal = ({ attachment, onClose }: { attachment: Ch
         ) : blob.url && attachment.kind === "image" ? (
           <img src={blob.url} alt={attachment.name} className="max-h-[70vh] max-w-full rounded-lg object-contain" />
         ) : blob.url ? (
-          // Pas d'attribut `sandbox` : le lecteur PDF du navigateur ne fonctionne pas en iframe sandboxée. Le contenu est
-          // un Blob typé application/pdf (aucun script de document) et le serveur ajoute sa propre CSP sandbox.
+          // URL de l'origine de l'API (60 s) : le PDF n'est jamais servi depuis l'origine du front. Repli : « Télécharger ».
           <iframe src={blob.url} title={`Aperçu du PDF ${attachment.name}`} className="h-[70vh] w-full rounded-lg border border-line" />
         ) : null}
         {error && <Alert>{error}</Alert>}
@@ -100,10 +122,14 @@ interface CardProps {
   /** Suppression possible (fichier de l'utilisateur, salon ouvert) */
   canDelete: boolean;
   onDeleted: (attachment: ChatAttachment) => void;
+  /** Modération (7h) : retrait motivé par l'équipe, signalement par tout participant */
+  canRemove?: boolean;
+  onRemove?: (attachment: ChatAttachment) => void;
+  onReport?: (attachment: ChatAttachment) => void;
 }
 
 /** Pièce jointe d'un message, selon son statut serveur (rien n'est chargé hors `available`). */
-export const AttachmentCard = ({ attachment, canDelete, onDeleted }: CardProps) => {
+export const AttachmentCard = ({ attachment, canDelete, onDeleted, canRemove, onRemove, onReport }: CardProps) => {
   const [preview, setPreview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -139,6 +165,21 @@ export const AttachmentCard = ({ attachment, canDelete, onDeleted }: CardProps) 
     <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirm(true)} aria-label={`Supprimer ${attachment.name}`}>
       Supprimer
     </Button>
+  );
+
+  const moderationButtons = (
+    <>
+      {canRemove && onRemove && (
+        <Button size="sm" variant="ghost" icon={<ShieldX className="h-3.5 w-3.5" />} onClick={() => onRemove(attachment)} aria-label={`Retirer ${attachment.name}`}>
+          Retirer
+        </Button>
+      )}
+      {onReport && (
+        <Button size="sm" variant="ghost" icon={<Flag className="h-3.5 w-3.5" />} onClick={() => onReport(attachment)} aria-label={`Signaler ${attachment.name}`}>
+          Signaler
+        </Button>
+      )}
+    </>
   );
 
   const body = (() => {
@@ -185,6 +226,7 @@ export const AttachmentCard = ({ attachment, canDelete, onDeleted }: CardProps) 
             <span className="max-w-40 truncate">{attachment.name}</span>
             <span>· {formatSize(attachment.size)}</span>
             {deleteButton}
+            {moderationButtons}
           </div>
         </div>
       );
@@ -212,6 +254,7 @@ export const AttachmentCard = ({ attachment, canDelete, onDeleted }: CardProps) 
             Télécharger
           </Button>
           {deleteButton}
+          {moderationButtons}
         </div>
       </div>
     );
@@ -246,11 +289,17 @@ export const MessageAttachments = ({
   userId,
   canDelete,
   onDeleted,
+  canRemove,
+  onRemove,
+  onReport,
 }: {
   attachments: ChatAttachment[];
   userId: number | null;
   canDelete: boolean;
   onDeleted: (attachment: ChatAttachment) => void;
+  canRemove?: (attachment: ChatAttachment) => boolean;
+  onRemove?: (attachment: ChatAttachment) => void;
+  onReport?: (attachment: ChatAttachment) => void;
 }) => (
   <ul className="mt-1 flex flex-wrap items-start gap-2" aria-label="Pièces jointes">
     {attachments.map((attachment) => (
@@ -259,6 +308,9 @@ export const MessageAttachments = ({
         attachment={attachment}
         canDelete={canDelete && userId !== null && attachment.uploaderId === userId && attachment.status !== "rejected"}
         onDeleted={onDeleted}
+        canRemove={attachment.status === "available" && !!canRemove?.(attachment)}
+        onRemove={onRemove}
+        onReport={attachment.status === "available" ? onReport : undefined}
       />
     ))}
   </ul>

@@ -37,10 +37,21 @@ export class SessionService {
 
     const account = await this.prismaService.user.findUnique({
       where: { id: payload.userId },
-      select: { role: true, refreshToken: true, email_verified_at: true },
+      select: {
+        role: true,
+        refreshToken: true,
+        email_verified_at: true,
+        suspended_at: true,
+      },
     });
 
-    if (!account || account.role !== payload.role || !account.refreshToken)
+    if (
+      !account ||
+      account.role !== payload.role ||
+      !account.refreshToken ||
+      // Lot 7i : compte suspendu par l'administration → aucune session valide
+      account.suspended_at
+    )
       return null;
     return { emailVerified: !!account.email_verified_at };
   }

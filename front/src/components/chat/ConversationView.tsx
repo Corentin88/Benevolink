@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -9,9 +9,11 @@ import {
   CheckCheck,
   Megaphone,
   Paperclip,
+  Flag,
   Pin,
   RefreshCw,
   Search,
+  ShieldCheck,
   Users,
   WifiOff,
 } from "lucide-react";
@@ -23,10 +25,11 @@ import Composer from "./Composer";
 import MessageItem from "./MessageItem";
 import { RoleBadge } from "./ChatIdentity";
 import { FilesPanel } from "./ChatFilesPanel";
+import { ModerationLogPanel, ReportsPanel } from "./ModerationPanels";
 import { AcksModal, AnnouncementForm, AnnouncementsPanel, ParticipantsPanel, PinsPanel, SearchPanel } from "./ConversationPanels";
 import { useConversation, type ScrollIntent } from "../../services/chat/use-conversation";
 import { chatSocket, type ConnectionStatus } from "../../services/chat/chat-socket";
-import { useMuteRoom } from "../../services/hooks/use-chat.service";
+import { useMuteRoom, useOpenReportCount } from "../../services/hooks/use-chat.service";
 import { ChatApi } from "../../services/api/Chat.api";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import type { ChatMessage, ChatRoomDetail } from "../../interfaces/Chat";
@@ -34,12 +37,13 @@ import {
   dateTimeLabel,
   dayKey,
   dayLabel,
+  missedMessagesLabel,
   ROOM_STATE_LABELS,
   timeLabel,
   typingLabel,
 } from "../../utils/chat";
 
-type Panel = "participants" | "pins" | "announcements" | "search" | "files" | "announce" | null;
+type Panel = "participants" | "pins" | "announcements" | "search" | "files" | "announce" | "moderation" | "reports" | null;
 
 function useSocketStatus(): ConnectionStatus {
   const [status, setStatus] = useState<ConnectionStatus>(chatSocket.status);
@@ -80,7 +84,20 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
   const status = useSocketStatus();
   const tabVisible = useTabVisible();
 
-  const [panel, setPanel] = useState<Panel>(null);
+  // Lien de notification « signalement reçu » : ?panneau=signalements (équipe habilitée seulement)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [panel, setPanelState] = useState<Panel>(() =>
+    searchParams.get("panneau") === "signalements" && room.permissions.moderate ? "reports" : null,
+  );
+  const setPanel = (next: Panel) => {
+    setPanelState(next);
+    if (next === null && searchParams.has("panneau")) {
+      const params = new URLSearchParams(searchParams);
+      params.delete("panneau");
+      setSearchParams(params, { replace: true });
+    }
+  };
+  const openReports = useOpenReportCount(room.id, room.permissions.moderate);
   const [acksFor, setAcksFor] = useState<ChatMessage | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [actionError, setActionError] = useState("");
@@ -266,6 +283,16 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
           <Button size="sm" variant="secondary" icon={<Search className="h-3.5 w-3.5" />} onClick={() => setPanel("search")}>
             Rechercher
           </Button>
+          {permissions.moderate && (
+            <>
+              <Button size="sm" variant="secondary" icon={<ShieldCheck className="h-3.5 w-3.5" />} onClick={() => setPanel("moderation")}>
+                Modération
+              </Button>
+              <Button size="sm" variant="secondary" icon={<Flag className="h-3.5 w-3.5" />} onClick={() => setPanel("reports")}>
+                Signalements{openReports.data ? ` (${openReports.data})` : ""}
+              </Button>
+            </>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -432,15 +459,20 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
           </div>
         )}
 
+        {convo.missedCount > 0 && (
+          <p role="status" className="sr-only">
+            {missedMessagesLabel(convo.missedCount)}
+          </p>
+        )}
         {state.phase === "ready" && (!atBottom || state.hasMoreAfter) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
             <Button
               size="sm"
-              className="pointer-events-auto shadow-card-hover"
+              className="pointer-events-auto max-w-[calc(100%-1.5rem)] whitespace-normal text-center shadow-card-hover"
               icon={<ArrowDown className="h-3.5 w-3.5" />}
               onClick={convo.jumpToLatest}
             >
-              Revenir aux derniers messages
+              {convo.missedCount > 0 ? `${missedMessagesLabel(convo.missedCount)} — revenir aux derniers messages` : "Revenir aux derniers messages"}
             </Button>
           </div>
         )}
@@ -470,7 +502,20 @@ const ConversationView = ({ room, userId, focusId, backTo, onAccessLost }: Conve
         />
       )}
 
-      {panel === "participants" && <ParticipantsPanel roomId={room.id} onClose={() => setPanel(null)} />}
+      {panel === "participants" && (
+        <ParticipantsPanel
+          roomId={room.id}
+          eventId={room.eventId}
+          userId={userId}
+          myRole={room.role}
+          permissions={permissions}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel === "moderation" && permissions.moderate && <ModerationLogPanel roomId={room.id} onClose={() => setPanel(null)} />}
+      {panel === "reports" && permissions.moderate && (
+        <ReportsPanel roomId={room.id} onClose={() => setPanel(null)} onJumpTo={convo.jumpTo} />
+      )}
       {panel === "pins" && <PinsPanel {...panelProps} />}
       {panel === "announcements" && <AnnouncementsPanel {...panelProps} />}
       {panel === "files" && (

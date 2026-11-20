@@ -11,10 +11,17 @@ import { ChatGateway } from './chat.gateway';
 import { ChatLifecycleService } from './chat-lifecycle.service';
 import { ChatAttachmentService } from './chat-attachment.service';
 import { SessionService } from 'src/auth/session.service';
+import { ChatModerationService } from './chat-moderation.service';
+import { ChatReportService } from './chat-report.service';
+import { ChatPurgeService } from './chat-purge.service';
+import {
+  ChatAdminController,
+  ChatModerationController,
+} from './chat-moderation.controller';
 
 @Module({
   imports: [ResourceAccessModule],
-  controllers: [ChatController],
+  controllers: [ChatController, ChatModerationController, ChatAdminController],
   providers: [
     ChatAccessService,
     ChatService,
@@ -26,6 +33,9 @@ import { SessionService } from 'src/auth/session.service';
     ChatLifecycleService,
     ChatAttachmentService,
     SessionService,
+    ChatModerationService,
+    ChatReportService,
+    ChatPurgeService,
   ],
   exports: [ChatAccessService],
 })

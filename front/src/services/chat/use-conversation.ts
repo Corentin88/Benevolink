@@ -8,7 +8,9 @@ import {
   dropConfirmed,
   hasMentions,
   mergeMessages,
+  missedMessageCount,
   normalizeIncoming,
+  registerMissedMessages,
   unreadSeparatorId,
   type PendingMessage,
 } from "../../utils/chat";
@@ -32,6 +34,8 @@ interface ConversationState {
   lastReadAtOpen: number;
   loadingOlder: boolean;
   loadingNewer: boolean;
+  /** Messages reçus pendant la lecture d'un ancien segment (non insérés : le défilement ne bouge pas) */
+  missed: number[];
   intent: ScrollIntent | null;
 }
 
@@ -45,6 +49,7 @@ const INITIAL: ConversationState = {
   lastReadAtOpen: 0,
   loadingOlder: false,
   loadingNewer: false,
+  missed: [],
   intent: null,
 };
 
@@ -120,7 +125,9 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
         const known = new Set(s.items.map((m) => m.id));
         // Hors fenêtre finale (lecture d'anciens messages) : un nouveau message ne s'insère pas, il sera chargé par la suite
         const accepted = incoming.filter((m) => known.has(m.id) || !s.hasMoreAfter);
-        return accepted.length === 0 ? s : { ...s, items: mergeMessages(s.items, accepted) };
+        const missed = registerMissedMessages(s.missed, incoming, known, s.hasMoreAfter);
+        if (accepted.length === 0) return missed === s.missed ? s : { ...s, missed };
+        return { ...s, missed, items: mergeMessages(s.items, accepted) };
       });
       setPending((p) => dropConfirmed(p, incoming));
       setTyping((current) => {
@@ -227,6 +234,7 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
           hasMoreAfter: page.hasMoreAfter,
           loadingOlder: false,
           loadingNewer: false,
+          missed: [],
           intent: intent(items),
         }));
         if (params.around) flash(params.around);
@@ -345,8 +353,11 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
           const { items } = await ChatApi.messagesByIds(roomId, ids.slice(i, i + 50));
           apply(items);
         }
-      } catch {
-        /* le prochain passage (polling, reconnexion) rattrape */
+      } catch (error) {
+        // Exclusion ou perte de droits pendant la coupure : le salon n'est plus accessible
+        const status = getApiErrorStatus(error);
+        if (status === 403 || status === 404) onLostRef.current();
+        /* sinon le prochain passage (polling, reconnexion) rattrape */
       }
     };
 
@@ -371,8 +382,16 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
         if (p.roomId !== roomId) return;
         // Rechargement de l'état réel : droits réduits (lecture seule) ou perdus
         ChatApi.room(roomId)
-          .then((room) => queryClient.setQueryData(["chat", "room", userId, roomId], room))
-          .catch(() => onLostRef.current());
+          .then((room) => {
+            if (room.state === "expired") onLostRef.current();
+            else queryClient.setQueryData(["chat", "room", userId, roomId], room);
+          })
+          .catch((error: unknown) => {
+            const status = getApiErrorStatus(error);
+            // Accès retiré (exclusion, perte de rôle) : fermeture propre ; autre erreur : relecture au prochain passage
+            if (status === 403 || status === 404) onLostRef.current();
+            else void queryClient.invalidateQueries({ queryKey: ["chat", "room"] });
+          });
       }),
       chatSocket.on<number[]>("resync", (rooms) => void resync(rooms)),
     ];
@@ -396,6 +415,8 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
     return () => clearInterval(timer);
   }, [hasTyping]);
 
+  const missedCount = missedMessageCount(state.missed, new Set(state.items.map((m) => m.id)), state.hasMoreAfter);
+
   const typingNames = useMemo(() => Object.values(typing).map((entry) => entry.name), [typing]);
 
   return {
@@ -403,6 +424,7 @@ export function useConversation({ roomId, focusId, userId, onAccessLost }: Optio
     pending,
     highlightId,
     typingNames,
+    missedCount,
     apply,
     reload,
     loadOlder,

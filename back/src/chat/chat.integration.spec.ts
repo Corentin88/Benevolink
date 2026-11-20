@@ -323,6 +323,8 @@ describe('Chat événementiel — socle (intégration)', () => {
       realizedEvents: 0,
       badges: [],
       presence: 'offline',
+      // Lot 7h : droits du lecteur (bénévole) sur ce participant
+      moderation: { warn: false, exclude: false },
     });
     expect(JSON.stringify(list)).not.toMatch(/Secret|0600000000|@test\.fr/);
   });

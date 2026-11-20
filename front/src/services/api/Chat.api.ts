@@ -8,11 +8,19 @@ import type {
   ChatPreferences,
   ChatRoomDetail,
   CoOrganizersResponse,
+  CreateReportInput,
+  CursorPage,
+  Exclusion,
   FeaturedBadgesResponse,
   MentionTargets,
   MessagePage,
+  ModerationAction,
+  MyDecision,
+  MyReport,
   ParticipantsResponse,
+  PdfPreview,
   PendingTransfer,
+  TeamReport,
   RoomFilter,
   RoomPage,
   TransferHistory,
@@ -189,6 +197,73 @@ export class ChatApi {
   }
   static async deleteAttachment(id: number): Promise<void> {
     await api.delete(`chat/attachments/${id}`, quiet);
+  }
+  /** Aperçu PDF (7j) : URL absolue sur l'origine de l'API, valable 60 s, à mettre dans une iframe. */
+  static async previewAttachment(id: number): Promise<PdfPreview> {
+    const { data } = await api.post(`chat/attachments/${id}/preview`, undefined, quiet);
+    return data;
+  }
+
+  // ── Modération (7h) ──
+  static async moderationRemoveMessage(messageId: number, reason: string): Promise<ChatMessage> {
+    const { data } = await api.post(`chat/messages/${messageId}/remove`, { reason }, quiet);
+    return data;
+  }
+  static async moderationRemoveAttachment(attachmentId: number, reason: string): Promise<{ id: number; status: "removed" }> {
+    const { data } = await api.post(`chat/attachments/${attachmentId}/remove`, { reason }, quiet);
+    return data;
+  }
+  static async warn(roomId: number, body: { userId: number; reason: string; messageId?: number }): Promise<ModerationAction> {
+    const { data } = await api.post(`chat/rooms/${roomId}/warnings`, body, quiet);
+    return data;
+  }
+  static async moderationLog(roomId: number, cursor?: number): Promise<CursorPage<ModerationAction>> {
+    const { data } = await api.get(`chat/rooms/${roomId}/moderation`, { params: { cursor, limit: 20 }, ...quiet });
+    return data;
+  }
+  static async exclude(eventId: number, body: { userId: number; reason: string }): Promise<{ exclusion: Exclusion; cancelledAssignments: number }> {
+    const { data } = await api.post(`event/${eventId}/exclusions`, body, quiet);
+    return data;
+  }
+  static async exclusions(eventId: number): Promise<Exclusion[]> {
+    const { data } = await api.get(`event/${eventId}/exclusions`, quiet);
+    return data;
+  }
+
+  // ── Côté personne concernée (7h-7i) ──
+  static async myDecisions(cursor?: number): Promise<CursorPage<MyDecision>> {
+    const { data } = await api.get("chat/moderation/mine", { params: { cursor }, ...quiet });
+    return data;
+  }
+  static async myReports(cursor?: number): Promise<CursorPage<MyReport>> {
+    const { data } = await api.get("chat/reports/mine", { params: { cursor }, ...quiet });
+    return data;
+  }
+  static async createReport(body: CreateReportInput): Promise<{ id: number; route: "team" | "admin"; status: "open" }> {
+    const { data } = await api.post("chat/reports", body, quiet);
+    return data;
+  }
+  static async escalateMine(reportId: number): Promise<MyReport> {
+    const { data } = await api.post(`chat/reports/${reportId}/escalate`, {}, quiet);
+    return data;
+  }
+
+  // ── File d'équipe (7i) ──
+  static async roomReports(
+    roomId: number,
+    status: "open" | "closed",
+    cursor?: number,
+  ): Promise<CursorPage<TeamReport> & { openCount: number }> {
+    const { data } = await api.get(`chat/rooms/${roomId}/reports`, { params: { status, cursor }, ...quiet });
+    return data;
+  }
+  static async decideReport(reportId: number, body: { decision: "upheld" | "rejected"; note: string; remove?: boolean; warn?: boolean }): Promise<TeamReport> {
+    const { data } = await api.post(`chat/reports/${reportId}/decision`, body, quiet);
+    return data;
+  }
+  static async escalateTeam(reportId: number): Promise<TeamReport> {
+    const { data } = await api.post(`chat/reports/${reportId}/escalate`, {}, quiet);
+    return data;
   }
 
   // ── Lecture, silencieux ──

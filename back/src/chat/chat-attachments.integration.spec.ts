@@ -21,6 +21,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { AntivirusService } from 'src/antivirus/antivirus.service';
+import { previewToken } from './chat-preview';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { JustificationScanService } from 'src/antivirus/justification-scan.service';
 import { assertScanned } from 'src/antivirus/scan-access';
@@ -563,6 +564,108 @@ describe('Chat — pièces jointes et antivirus (intégration)', () => {
       ).status,
     ).toBe('expired');
     expect(() => storage.path('files', '../../etc/passwd')).toThrow();
+  });
+
+  it('aperçu PDF par jeton : chaque lecture revérifie compte, droits, contenu et échéance du salon', async () => {
+    process.env.SECRET_KEY = process.env.SECRET_KEY ?? 'test-secret';
+    const e = await makeEvent();
+    const pdfIn = async () => {
+      const key = storage.newKey();
+      await storage.write('files', key, PDF_OK);
+      const m = await prisma.chat_message.create({
+        data: {
+          room_id: e.roomId,
+          author_id: users.owner.userId,
+          author_role: 'principal',
+          body: 'Plan',
+          attachment_count: 1,
+        },
+      });
+      const a = await prisma.chat_attachment.create({
+        data: {
+          room_id: e.roomId,
+          message_id: m.id,
+          uploader_id: users.owner.userId,
+          uploader_team: true,
+          storage_key: key,
+          original_name: 'plan.pdf',
+          extension: 'pdf',
+          mime: 'application/pdf',
+          kind: 'pdf',
+          size_bytes: PDF_OK.length,
+          status: 'available',
+        },
+      });
+      return { attachmentId: a.id, messageId: m.id };
+    };
+    const ok = async (id: number, user: AuthUser) => {
+      const f = await files.openPreview(
+        id,
+        previewToken(id, user.userId).token,
+      );
+      f.stream.destroy();
+      return true;
+    };
+    const denied = async (id: number, token: string) =>
+      codeOf(await fail(files.openPreview(id, token)));
+
+    const a = await pdfIn();
+    const t1 = previewToken(a.attachmentId, users.v1.userId).token;
+    const t2 = previewToken(a.attachmentId, users.v2.userId).token;
+    expect(await ok(a.attachmentId, users.v1)).toBe(true);
+    // Jeton d'un autre fichier, falsifié, ou d'un tiers sans droit sur le salon
+    expect(await denied(a.attachmentId + 1, t1)).toBe('PREVIEW_EXPIRED');
+    expect(await denied(a.attachmentId, t1.replace(/.$/, 'x'))).toBe(
+      'PREVIEW_EXPIRED',
+    );
+    expect(
+      await denied(
+        a.attachmentId,
+        previewToken(a.attachmentId, users.outsider.userId).token,
+      ),
+    ).toBe('PREVIEW_EXPIRED');
+    // Perte d'affectation (même jeton encore valide) : refus immédiat
+    await prisma.task_assign.updateMany({
+      where: { user_id: users.v1.userId, task: { event_id: e.id } },
+      data: {
+        status: assignment_status.cancelled,
+        active_slot_id: null,
+        cancelled_at: new Date(),
+      },
+    });
+    expect(await denied(a.attachmentId, t1)).toBe('PREVIEW_EXPIRED');
+    // Suspension (même jeton) : refus immédiat
+    await prisma.user.update({
+      where: { id: users.v2.userId },
+      data: { suspended_at: new Date() },
+    });
+    expect(await denied(a.attachmentId, t2)).toBe('PREVIEW_EXPIRED');
+    await prisma.user.update({
+      where: { id: users.v2.userId },
+      data: { suspended_at: null },
+    });
+    // Contenu retiré par la modération : refus
+    const b = await pdfIn();
+    const tb = previewToken(b.attachmentId, users.v2.userId).token;
+    await prisma.chat_message.update({
+      where: { id: b.messageId },
+      data: { removed_at: new Date(), body: null },
+    });
+    expect(await denied(b.attachmentId, tb)).toBe('PREVIEW_EXPIRED');
+    // Salon expiré (clos depuis 8 jours) : refus même pour l'organisateur principal
+    const c = await pdfIn();
+    const to = previewToken(c.attachmentId, users.owner.userId).token;
+    expect(await ok(c.attachmentId, users.owner)).toBe(true);
+    const past = new Date(Date.now() - 8 * 24 * H);
+    await prisma.event.update({
+      where: { id: e.id },
+      data: { status: event_status.end, end: past, closed_at: past },
+    });
+    await prisma.task_slot.updateMany({
+      where: { task: { event_id: e.id } },
+      data: { start: new Date(past.getTime() - H), end: past },
+    });
+    expect(await denied(c.attachmentId, to)).toBe('PREVIEW_EXPIRED');
   });
 
   it('justificatifs : quarantaine, verdict sain ou suppression, anciens dépôts inchangés', async () => {

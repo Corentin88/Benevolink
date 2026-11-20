@@ -61,6 +61,8 @@ export const IN_APP_ONLY_KINDS: ReadonlySet<notification_kind> = new Set([
   'chat_messages',
   // Lot 7g : fichier refusé par l'antivirus (information interne du déposant)
   'attachment_rejected',
+  // Lot 7i : signalement à examiner par l'équipe (interne seule)
+  'chat_report_received',
 ] as notification_kind[]);
 
 /**

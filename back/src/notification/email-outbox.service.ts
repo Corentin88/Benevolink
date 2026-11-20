@@ -108,13 +108,15 @@ const MAIL_ACTIONS: Record<
     label: 'Voir l’événement',
     needsAction: false,
   },
-  // Réservés aux lots 7h-7i
+  // Lots 7h-7i : modération, signalements, suspension
   chat_content_removed: { label: 'Voir la décision', needsAction: false },
   chat_warning: { label: 'Voir l’avertissement', needsAction: false },
   chat_exclusion: { label: 'Voir la décision', needsAction: false },
   chat_report_decision: { label: 'Voir la décision', needsAction: false },
   // Lot 7g : interne seule (IN_APP_ONLY_KINDS)
   attachment_rejected: { label: 'Voir', needsAction: false },
+  chat_report_received: { label: 'Examiner le signalement', needsAction: true },
+  account_suspension: { label: 'En savoir plus', needsAction: false },
 };
 
 export const OUTBOX = {

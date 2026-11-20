@@ -1,3 +1,4 @@
+import { outranks } from './chat-moderation-rules';
 import {
   BadRequestException,
   ForbiddenException,
@@ -239,6 +240,21 @@ export class ChatService {
           missions: members.missions.get(identity.userId) ?? [],
           ...profiles.get(identity.userId)!,
           presence: presence.get(identity.userId) ?? 'offline',
+          // Lot 7h : droits du lecteur sur CE participant (hiérarchie, principal seul exclut)
+          moderation: {
+            warn:
+              c.access.permissions.moderate &&
+              outranks(
+                c.access.role,
+                user.userId,
+                identity.userId,
+                members.roles.get(identity.userId),
+              ),
+            exclude:
+              c.access.permissions.exclude &&
+              identity.userId !== user.userId &&
+              members.roles.get(identity.userId) === 'volunteer',
+          },
         }))
         .sort(
           (a, b) =>
@@ -267,6 +283,16 @@ export class ChatService {
         code: 'CHAT_PARTICIPANT_NOT_FOUND',
       });
     return found;
+  }
+
+  /** Lot 7j : compte d'un jeton d'aperçu, seulement s'il est actif (ni supprimé ni suspendu). */
+  async previewAccount(userId: number) {
+    const u = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, deleted_at: true, suspended_at: true },
+    });
+    if (!u || u.deleted_at || u.suspended_at) return null;
+    return { userId: u.id, role: u.role };
   }
 
   /** Identités minimales, comptes supprimés exclus. */

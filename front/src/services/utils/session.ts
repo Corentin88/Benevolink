@@ -25,7 +25,10 @@ export function refreshSession(): Promise<AuthResponse> {
         const store = useAuthStore.getState();
         // 401 : session réellement invalide (cookie absent, expiré, révoqué) → fermée.
         // Autre échec (réseau, 429) : la session n'est pas déclarée invalide.
-        if (axios.isAxiosError(error) && error.response?.status === 401) store.clearAuth();
+        // 403 ACCOUNT_SUSPENDED (compte suspendu) : session fermée aussi
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        const code = axios.isAxiosError(error) ? (error.response?.data as { code?: unknown } | undefined)?.code : undefined;
+        if (status === 401 || (status === 403 && code === "ACCOUNT_SUSPENDED")) store.clearAuth();
         else store.setSessionChecked(true);
         throw error;
       })

@@ -37,6 +37,7 @@ import {
   sanitizeMentions,
 } from './chat-message-rules';
 import { TEAM_ROLES } from './chat-rules';
+import { outranks } from './chat-moderation-rules';
 import { ChatRealtimeService } from './chat-realtime.service';
 import { ChatService, PublicIdentity } from './chat.service';
 import { unreadByRoom } from './chat-unread';
@@ -1234,6 +1235,11 @@ export class ChatMessageService {
       await this.realtime.toRoom(eventId, roomId, 'message:updated', view);
   }
 
+  /** Vue d'un message pour le lecteur (après une action de modération). */
+  view(messageId: number, user: AuthUser) {
+    return this.single(messageId, user);
+  }
+
   private async single(messageId: number, user: AuthUser) {
     const row = await this.prisma.chat_message.findUniqueOrThrow({
       where: { id: messageId },
@@ -1308,6 +1314,11 @@ export class ChatMessageService {
     const taskName = new Map(tasks.map((t) => [t.id, t.name]));
     const acked = new Set(mine.map((a) => a.message_id));
     const team = !!c?.access.role && TEAM_ROLES.includes(c.access.role);
+    // Lot 7h : retrait possible par le lecteur (équipe, hiérarchie, jamais son propre message)
+    const roles =
+      c && viewerId !== null && c.access.permissions.moderate
+        ? ((await this.access.roomMembers(c.eventId))?.roles ?? null)
+        : null;
     return rows.map((r) => {
       const gone = isGone(this.state(r));
       const m = gone ? EMPTY_MENTIONS : storedMentions(r.mentions);
@@ -1375,6 +1386,17 @@ export class ChatMessageService {
         attachmentCount: gone ? 0 : r.attachment_count,
         attachments: gone ? [] : (files.get(r.id) ?? []),
         mine: viewerId !== null ? r.author_id === viewerId : undefined,
+        moderatable:
+          roles && c && viewerId !== null
+            ? !gone &&
+              outranks(
+                c.access.role,
+                viewerId,
+                r.author_id,
+                r.author_id !== null ? roles.get(r.author_id) : null,
+                r.author_role,
+              )
+            : undefined,
       };
     });
   }

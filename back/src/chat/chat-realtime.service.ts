@@ -63,13 +63,22 @@ export class ChatRealtimeService {
     if (byUser.size === 0) return new Set();
     const rows = await this.prisma.user.findMany({
       where: { id: { in: [...byUser.keys()] } },
-      select: { id: true, role: true, refreshToken: true, deleted_at: true },
+      select: {
+        id: true,
+        role: true,
+        refreshToken: true,
+        deleted_at: true,
+        suspended_at: true,
+      },
     });
     const ok = new Set(
       rows
         .filter(
           (u) =>
-            !u.deleted_at && !!u.refreshToken && u.role === byUser.get(u.id),
+            !u.deleted_at &&
+            !u.suspended_at &&
+            !!u.refreshToken &&
+            u.role === byUser.get(u.id),
         )
         .map((u) => u.id),
     );
@@ -80,6 +89,19 @@ export class ChatRealtimeService {
   kick(socket: Socket, reason: 'auth:expired' | 'auth:revoked') {
     socket.emit(reason);
     socket.disconnect(true);
+  }
+
+  /** Lot 7i : suspension — tous les sockets du compte fermés immédiatement. */
+  disconnectUser(userId: number) {
+    for (const s of this.socketsOf(userChannel(userId)))
+      this.kick(s, 'auth:revoked');
+  }
+
+  /** Lot 7h : exclusion — le compte quitte immédiatement le canal du salon. */
+  revokeUserFromRoom(userId: number, roomId: number) {
+    for (const s of this.socketsOf(userChannel(userId)))
+      if ((s.data as ChatSocketData).rooms.has(roomId))
+        this.revokeRoom(s, roomId);
   }
 
   revokeRoom(socket: Socket, roomId: number) {

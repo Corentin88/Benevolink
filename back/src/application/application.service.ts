@@ -1,3 +1,4 @@
+import { assertNotExcluded } from 'src/chat/exclusion';
 import { createHash } from 'node:crypto';
 import { assertScanned } from 'src/antivirus/scan-access';
 import {
@@ -153,6 +154,8 @@ export class ApplicationService {
       const id = await readCommitted(this.prisma, async (tx) => {
         await this.lockSlot(tx, slot.task.id, slotId, 'share');
         await this.lockUser(tx, user.userId);
+        // Lot 7h : exclusion sous verrou de la tâche (sérialisée avec l'exclusion)
+        await assertNotExcluded(tx, slot.task.event.id, user.userId);
         await this.assertNoDuplicate(tx, slotId, user.userId);
         await this.assertNoOverlap(tx, user.userId, slot);
 
@@ -1477,6 +1480,7 @@ export class ApplicationService {
       );
     const slot = await this.loadSlot(slotId, tx);
     this.assertSlotActive(slot);
+    await assertNotExcluded(tx, slot.task.event.id, volunteerId);
     const existing = await tx.task_assign.findFirst({
       where: {
         slot_id: slotId,

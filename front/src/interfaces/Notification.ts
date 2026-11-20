@@ -43,6 +43,8 @@ export type NotificationKind =
     | "chat_warning"
     | "chat_exclusion"
     | "chat_report_decision"
+    | "chat_report_received"
+    | "account_suspension"
     // Lot 7g : pièce jointe refusée par l'analyse antivirus
     | "attachment_rejected";
 

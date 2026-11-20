@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { ArrowLeft, Megaphone, PinOff } from "lucide-react";
+import { ArrowLeft, Flag, Megaphone, PinOff, ShieldAlert, TriangleAlert } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import Alert from "../ui/Alert";
 import Badge from "../ui/Badge";
@@ -22,6 +22,9 @@ import {
 import { newClientId } from "../../services/chat/use-conversation";
 import { useAttachmentUploads } from "../../services/chat/use-attachment-uploads";
 import { AttachmentButton, AttachmentTray } from "./AttachmentUploader";
+import ReportModal from "./ReportModal";
+import { ExcludeDialog, WarnDialog } from "./ModerationDialogs";
+import { participantModeration } from "../../utils/chat-moderation";
 import { ChatApi } from "../../services/api/Chat.api";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import {
@@ -104,7 +107,16 @@ export const QueryState = ({
 
 // ── Participants ──
 
-export const ParticipantsPanel = ({ roomId, onClose }: PanelProps) => {
+export const ParticipantsPanel = ({
+  roomId,
+  eventId,
+  userId,
+  myRole,
+  permissions,
+  onClose,
+}: PanelProps & { eventId: number; userId: number | null; myRole: ChatRole | null; permissions: ChatPermissions }) => {
+  const [dialog, setDialog] = useState<"warn" | "exclude" | "report" | null>(null);
+  const [notice, setNotice] = useState("");
   const [taskId, setTaskId] = useState<number | undefined>(undefined);
   const [detail, setDetail] = useState<ChatParticipant | null>(null);
   const selectId = useId();
@@ -156,12 +168,48 @@ export const ParticipantsPanel = ({ roomId, onClose }: PanelProps) => {
             </dd>
           </div>
         </dl>
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {(() => {
+          const rights = participantModeration(detail, myRole, userId, permissions.moderate, !!permissions.exclude);
+          const canReport = permissions.report && detail.userId !== userId;
+          if (!rights.warn && !rights.exclude && !canReport) return null;
+          return (
+            <div className="flex flex-wrap gap-2 border-t border-line pt-3" role="group" aria-label="Actions sur ce participant">
+              {rights.warn && (
+                <Button size="sm" variant="secondary" icon={<TriangleAlert className="h-3.5 w-3.5" />} onClick={() => setDialog("warn")}>
+                  Avertir
+                </Button>
+              )}
+              {rights.exclude && (
+                <Button size="sm" variant="danger-soft" icon={<ShieldAlert className="h-3.5 w-3.5" />} onClick={() => setDialog("exclude")}>
+                  Exclure de l'événement
+                </Button>
+              )}
+              {canReport && (
+                <Button size="sm" variant="ghost" icon={<Flag className="h-3.5 w-3.5" />} onClick={() => setDialog("report")}>
+                  Signaler ce comportement
+                </Button>
+              )}
+            </div>
+          );
+        })()}
+        {dialog === "warn" && <WarnDialog roomId={roomId} person={detail} onClose={() => setDialog(null)} onDone={setNotice} />}
+        {dialog === "exclude" && <ExcludeDialog eventId={eventId} person={detail} onClose={() => setDialog(null)} onDone={(text) => { setNotice(text); setDetail(null); }} />}
+        {dialog === "report" && (
+          <ReportModal
+            target={{ roomId, targetType: "behavior", userId: detail.userId }}
+            title="Signaler ce comportement"
+            subtitle={displayName(detail)}
+            onClose={() => setDialog(null)}
+          />
+        )}
       </PanelShell>
     );
   }
 
   return (
     <PanelShell title="Participants" subtitle={query.data ? `${participants.length} affiché${participants.length > 1 ? "s" : ""}` : undefined} onClose={onClose}>
+      {notice && <Alert tone="success">{notice}</Alert>}
       {(query.data?.tasks.length ?? 0) > 0 && (
         <div>
           <label htmlFor={selectId} className="mb-1 block text-xs font-medium text-ink-muted">

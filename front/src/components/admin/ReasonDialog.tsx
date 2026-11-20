@@ -12,6 +12,9 @@ interface ReasonDialogProps {
   tone?: "primary" | "danger";
   /** Libellé du champ obligatoire */
   reasonLabel?: string;
+  /** Bornes du motif (défaut : 1 à 1000 caractères) */
+  minLength?: number;
+  maxLength?: number;
   loading: boolean;
   error?: string | null;
   onConfirm: (reason: string) => void;
@@ -28,6 +31,8 @@ export default function ReasonDialog({
   confirmLabel,
   tone = "primary",
   reasonLabel = "Motif (obligatoire, conservé dans l'historique)",
+  minLength = 1,
+  maxLength = 1000,
   loading,
   error,
   onConfirm,
@@ -38,7 +43,7 @@ export default function ReasonDialog({
   const [reason, setReason] = useState("");
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (reason.trim()) onConfirm(reason.trim());
+    if (reason.trim().length >= minLength) onConfirm(reason.trim());
   };
   return (
     <Modal isOpen onClose={onClose} labelledBy={titleId} dismissible={!loading} size="lg" flush>
@@ -54,7 +59,7 @@ export default function ReasonDialog({
               id={fieldId}
               rows={3}
               required
-              maxLength={1000}
+              maxLength={maxLength}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               className="w-full rounded-xl border border-line-strong bg-surface p-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
@@ -67,7 +72,7 @@ export default function ReasonDialog({
           <Button variant="secondary" onClick={onClose} disabled={loading} fullWidth>
             Annuler
           </Button>
-          <Button type="submit" variant={tone} loading={loading} disabled={!reason.trim()} fullWidth>
+          <Button type="submit" variant={tone} loading={loading} disabled={reason.trim().length < minLength} fullWidth>
             {confirmLabel}
           </Button>
         </ModalFooter>

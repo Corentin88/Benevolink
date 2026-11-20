@@ -131,6 +131,8 @@ export interface ChatPermissions {
   manageCoOrganizers: boolean;
   /** Transfert de la responsabilité principale : principal seul */
   transferPrincipal: boolean;
+  /** Exclusion événementielle d'un bénévole (lot 7h) : principal seul, salon non expiré */
+  exclude: boolean;
   viewParticipants: boolean;
 }
 
@@ -149,6 +151,7 @@ const NONE: ChatPermissions = {
   moderate: false,
   manageCoOrganizers: false,
   transferPrincipal: false,
+  exclude: false,
   viewParticipants: false,
 };
 
@@ -197,6 +200,7 @@ export function resolveChatAccess(input: ChatAccessInput): ChatAccess {
       moderate: leads,
       manageCoOrganizers: role === 'principal',
       transferPrincipal: role === 'principal',
+      exclude: role === 'principal',
       viewParticipants: true,
     },
   };

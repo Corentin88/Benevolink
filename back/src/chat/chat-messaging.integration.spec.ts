@@ -28,6 +28,7 @@ import {
   type ChatSocketData,
 } from './chat-realtime.service';
 import { ChatLifecycleService } from './chat-lifecycle.service';
+import { ChatPurgeService } from './chat-purge.service';
 import { chatEmailSkip } from './chat-outbox-check';
 import { anonymizeChatRoles } from './chat-anonymize';
 import { CHAT_LIMITS } from './chat-message-rules';
@@ -242,6 +243,7 @@ describe('Chat événementiel — messages et notifications (intégration)', () 
         ChatRealtimeService,
         ChatMessageService,
         ChatLifecycleService,
+        ChatPurgeService,
         FileStorageService,
       ],
     }).compile();

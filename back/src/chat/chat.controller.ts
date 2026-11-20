@@ -1,8 +1,10 @@
 import {
   Body,
   Controller,
+  ConflictException,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Patch,
@@ -48,6 +50,10 @@ import {
   RemoveCoOrganizerDto,
 } from './dto/co-organizer.dto';
 import { ChatService } from './chat.service';
+import { previewToken } from './chat-preview';
+import { PreviewQueryDto } from './dto/moderation.dto';
+import { Public } from 'src/utils/decorators/public-decorators';
+import { corsOrigins } from 'src/utils/cors-origins';
 import { PrincipalTransferService } from './principal-transfer.service';
 
 /**
@@ -198,6 +204,58 @@ export class ChatController {
       'Cache-Control': 'private, no-store',
       'Referrer-Policy': 'no-referrer',
       'Cross-Origin-Resource-Policy': 'same-site',
+    });
+    return new StreamableFile(file.stream);
+  }
+
+  /** Lot 7j : URL d'aperçu courte durée sur l'origine de l'API (PDF et images disponibles). */
+  @Post('chat/attachments/:id/preview')
+  @HttpCode(200)
+  async preview(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const file = await this.attachments.open(id, req.user);
+    file.stream.destroy();
+    if (!file.inlineAllowed)
+      throw new ConflictException({
+        statusCode: 409,
+        message: 'Aperçu indisponible pour ce format : téléchargez le fichier.',
+        code: 'PREVIEW_UNAVAILABLE',
+      });
+    const { token, expiresAt } = previewToken(id, req.user.userId);
+    const origin = `${req.protocol}://${req.get('host')}`;
+    return {
+      url: `${origin}/chat/attachments/${id}/preview?token=${encodeURIComponent(token)}`,
+      expiresAt,
+    };
+  }
+
+  /**
+   * Aperçu servi dans une iframe du front : jeton signé (60 s, compte + fichier), droits du
+   * salon REVÉRIFIÉS (compte supprimé, suspendu, exclu ou salon expiré = 404). Origine distincte
+   * du front, contenu déjà contrôlé (PDF sans JavaScript, action ni fichier incorporé), aucun
+   * script autorisé hors lecteur intégré du navigateur, intégration limitée au front.
+   */
+  @Public()
+  @Get('chat/attachments/:id/preview')
+  async previewContent(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: PreviewQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.attachments.openPreview(id, query.token);
+    const ancestors =
+      corsOrigins(process.env.FRONTEND_URL).join(' ') || "'none'";
+    res.set({
+      'Content-Type': file.mime,
+      'Content-Length': String(file.size),
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors ${ancestors}`,
+      'Cache-Control': 'private, no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     });
     return new StreamableFile(file.stream);
   }

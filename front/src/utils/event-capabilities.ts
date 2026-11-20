@@ -16,3 +16,9 @@ const MANAGEMENT_CAPABILITIES: EventCapability[] = ["tasks", "applications", "at
 /** Panneau de gestion : membre de l'association, ou délégué avec au moins une capacité de gestion. */
 export const canSeeManagement = (event: CapabilityHolder | null | undefined): boolean =>
   !!event && (!!event.canManage || MANAGEMENT_CAPABILITIES.some((c) => hasCapability(event, c)));
+
+/** Garde d'une page de gestion (lot 7j) : « allowed » seulement si la capacité est connue ; jamais d'appel de gestion sans elle. */
+export const capabilityAccess = (
+  event: CapabilityHolder | null | undefined,
+  capability: EventCapability,
+): "unknown" | "allowed" | "denied" => (!event ? "unknown" : hasCapability(event, capability) ? "allowed" : "denied");
