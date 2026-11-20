@@ -525,10 +525,13 @@ describe('Chat événementiel — messages et notifications (intégration)', () 
     expect(v1).toHaveLength(1);
     expect(v1[0].email).not.toBeNull();
     expect(await notes(users.v2, 'chat_mention')).toHaveLength(0);
-    // Pas de notification « nouveaux messages » en plus de la mention pour ce message
+    // Pas de notification « nouveaux messages » en plus de la mention pour ce message.
+    // Filtre par événement : `created_at` est à la seconde, une comparaison temporelle capterait
+    // les notifications d'autres salons créées par les tests précédents dans la même seconde.
+    expect(v1[0].event_id).toBe(e.id);
     expect(
       (await notes(users.v1, 'chat_messages')).filter(
-        (n) => n.created_at >= v1[0].created_at,
+        (n) => n.event_id === e.id,
       ),
     ).toHaveLength(0);
     // Édition : mention déjà notifiée = rien ; nouvelle mention = notifiée une fois

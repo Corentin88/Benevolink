@@ -71,7 +71,8 @@ const ReportModal = ({ target, title = "Signaler", subtitle, onClose, onDone }: 
 
   return (
     <Modal isOpen onClose={onClose} labelledBy={titleId} size="lg" flush dismissible={!busy}>
-      <form onSubmit={submit} className="flex max-h-[90vh] flex-col">
+      {/* Formulaire = colonne flex rétrécissable : en-tête et pied fixes, seul le corps défile */}
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
         <ModalHeader titleId={titleId} title={title} subtitle={subtitle} onClose={onClose} />
         <ModalBody className="flex flex-col gap-4">
           {sent ? (
@@ -135,11 +136,16 @@ const ReportModal = ({ target, title = "Signaler", subtitle, onClose, onDone }: 
                   </span>
                 </label>
               )}
-              <p className="text-xs text-ink-muted">Votre identité n'est jamais communiquée à la personne signalée.</p>
               {error && <Alert>{error}</Alert>}
             </>
           )}
         </ModalBody>
+        {/* Garantie de confidentialité toujours visible au moment d'envoyer (hors zone défilante) */}
+        {!sent && (
+          <p className="shrink-0 px-5 pb-3 text-xs text-ink-muted sm:px-6">
+            Votre identité n'est jamais communiquée à la personne signalée.
+          </p>
+        )}
         <ModalFooter>
           {sent ? (
             <Button fullWidth onClick={onClose}>
