@@ -215,7 +215,7 @@ jobs:
         run: |
           npx vite preview --port 5173 --strictPort > "$RUNNER_TEMP/vite-preview.log" 2>&1 &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://localhost:5173/ > /dev/null
-          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts
+          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts,cypress/e2e/ChatModeration.cy.ts
 
       - name: Captures Cypress en cas d'échec
         if: failure()

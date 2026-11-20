@@ -659,6 +659,14 @@ describe('Suivi des participations (intégration)', () => {
       { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
       users.v1,
     );
+    // Lot 7g : quarantaine jusqu'au verdict antivirus, puis analyse saine
+    await expect(
+      attendance.getClaimAttachment(claim.id, users.manager),
+    ).rejects.toThrow('Analyse antivirus');
+    await prisma.withdrawal_attachment.updateMany({
+      where: { claim_id: claim.id },
+      data: { scan_status: 'clean' },
+    });
     expect(
       (
         await attendance.getClaimAttachment(claim.id, users.manager)

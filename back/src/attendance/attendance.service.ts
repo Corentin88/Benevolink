@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { assertScanned } from 'src/antivirus/scan-access';
 import {
   BadRequestException,
   GoneException,
@@ -96,6 +97,7 @@ const CLAIM_SELECT = {
   resolved_by: PERSON,
   attachment: {
     select: {
+      scan_status: true,
       file_name: true,
       mime_type: true,
       size: true,
@@ -166,7 +168,7 @@ export class AttendanceService {
 
   /** Vue de suivi d'un événement : créneaux, bénévoles affectés, pointages, demandes. */
   async eventAttendance(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(eventId, user, 'attendance');
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, name: true, status: true, timezone: true },
@@ -258,7 +260,11 @@ export class AttendanceService {
    */
   async record(assignmentId: number, dto: RecordAttendanceDto, user: AuthUser) {
     const head = await this.assignmentHead(assignmentId);
-    await this.resourceAccess.assertCanManageEvent(head.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      head.task.event_id,
+      user,
+      'attendance',
+    );
     if (head.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas pointer votre propre participation.',
@@ -420,7 +426,11 @@ export class AttendanceService {
     });
     if (!claim) throw new NotFoundException('Demande introuvable');
     const a = claim.record.assignment;
-    await this.resourceAccess.assertCanManageEvent(a.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      a.task.event_id,
+      user,
+      'attendance',
+    );
     if (claim.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas traiter votre propre demande.',
@@ -560,20 +570,22 @@ export class AttendanceService {
       if (ctx)
         await notify(
           tx,
-          (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-            userId,
-            kind: 'attendance_claim_received' as const,
-            title:
-              dto.kind === attendance_claim_kind.justification
-                ? 'Justification d’absence à examiner'
-                : 'Demande de correction de pointage',
-            body: `Un bénévole conteste ou justifie son pointage : ${describeSlot(ctx)}.`,
-            link: `/event/${ctx.eventId}/presences`,
-            resourceType: 'attendance_claim',
-            resourceId: created.id,
-            eventId: ctx.eventId,
-            dedupeKey: `claim:${created.id}:received`,
-          })),
+          (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+            (userId) => ({
+              userId,
+              kind: 'attendance_claim_received' as const,
+              title:
+                dto.kind === attendance_claim_kind.justification
+                  ? 'Justification d’absence à examiner'
+                  : 'Demande de correction de pointage',
+              body: `Un bénévole conteste ou justifie son pointage : ${describeSlot(ctx)}.`,
+              link: `/event/${ctx.eventId}/presences`,
+              resourceType: 'attendance_claim',
+              resourceId: created.id,
+              eventId: ctx.eventId,
+              dedupeKey: `claim:${created.id}:received`,
+            }),
+          ),
           user.userId,
         );
       return created.id;
@@ -617,6 +629,11 @@ export class AttendanceService {
       created_at: now,
       purge_after: attachmentPurgeDate(now, ATTACHMENT_RETENTION_DAYS),
       purged_at: null,
+      // Lot 7g : quarantaine jusqu'au verdict antivirus
+      scan_status: 'pending' as const,
+      scan_attempts: 0,
+      next_scan_at: null,
+      scanned_at: null,
     };
     await this.prisma.withdrawal_attachment.upsert({
       where: { claim_id: claimId },
@@ -639,6 +656,7 @@ export class AttendanceService {
         },
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             data: true,
@@ -652,6 +670,7 @@ export class AttendanceService {
       await this.resourceAccess.assertCanManageEvent(
         claim.record.assignment.task.event_id,
         user,
+        'attendance',
       );
     if (!claim.attachment)
       throw new NotFoundException('Justificatif introuvable');
@@ -659,6 +678,7 @@ export class AttendanceService {
       throw new GoneException(
         'Ce justificatif a été supprimé (durée de conservation écoulée).',
       );
+    assertScanned(claim.attachment.scan_status);
     return {
       fileName: claim.attachment.file_name,
       mimeType: claim.attachment.mime_type,

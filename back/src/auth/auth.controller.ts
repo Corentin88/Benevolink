@@ -3,6 +3,7 @@ import {
   Post,
   Body,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
   ConflictException,
   Req,
@@ -24,6 +25,14 @@ import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { assertSelfAssignableRole } from './signup-role.policy';
 import type { AuthenticatedRequest } from './authenticated-request';
 import type { AccessTokenPayload } from './session.service';
+
+const accountSuspended = () =>
+  new ForbiddenException({
+    statusCode: 403,
+    message:
+      'Votre compte est suspendu par l’administration. Contactez le support pour plus d’informations.',
+    code: 'ACCOUNT_SUSPENDED',
+  });
 import {
   AccountSecurityService,
   FORGOT_PASSWORD_MESSAGE,
@@ -111,6 +120,8 @@ export class AuthController {
 
       if (!(await this.authService.compare(user.password, body.password)))
         throw new Error();
+      // Lot 7i : suspension individuelle — révélée seulement après un mot de passe correct
+      if (user.suspended_at) throw accountSuspended();
 
       const payload = { userId: user.id, role: user.role };
 
@@ -119,7 +130,8 @@ export class AuthController {
 
       this.authService.insertCookie('refresh_token', refreshToken, response);
       return { accessToken, user: toSessionUser(user) };
-    } catch {
+    } catch (e) {
+      if (e instanceof ForbiddenException) throw e;
       throw new BadRequestException('Invalid credentials');
     }
   }
@@ -157,6 +169,7 @@ export class AuthController {
       const user = await this.userService.findOne(payloadRefresh.userId);
       if (!user) throw new NotFoundException('User not found');
       if (!user.refreshToken) throw new Error('No refresh token in user'); // gérer le null
+      if (user.suspended_at) throw new Error('Account suspended');
       // compare the token with the hashed refreshToken in DB for this user.id
       if (
         !(await this.authService.compare(user.refreshToken, refreshTokenCookie))

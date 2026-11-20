@@ -3,6 +3,7 @@ import { Outlet } from "react-router"; // Outlet = là où React Router affiche 
 import NavigationBar from "../components/navigation/NavigationBar";
 import SkipLink from "../components/navigation/SkipLink";
 import EmailVerificationBanner from "../components/EmailVerificationBanner";
+import ChatRealtimeBridge from "../components/chat/ChatRealtimeBridge";
 import { useScrollStore } from "../store/scroll.store";
 
 interface AppLayoutProps {
@@ -26,6 +27,7 @@ const AppLayout = ({ hideEmailBanner = false }: AppLayoutProps) => {
   return (
     <div className="h-screen flex flex-col bg-canvas text-ink">
       <SkipLink />
+      <ChatRealtimeBridge />
       <NavigationBar />
 
       <main

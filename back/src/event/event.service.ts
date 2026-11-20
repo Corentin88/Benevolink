@@ -42,6 +42,7 @@ import {
 } from 'src/task/task-view';
 import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
 import { notify } from 'src/notification/notify';
+import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import {
   ACTIVE_PUBLISHED_STATUSES,
   EDITABLE_EVENT_STATUSES,
@@ -204,6 +205,9 @@ export class EventService {
         end: EndDate,
         status: event_status.draft,
         timezone: timezone ?? undefined,
+        // Lot 7a : créateur = organisateur principal, salon unique créé avec l'événement
+        principal_organizer_id: user.userId,
+        chat_room: { create: {} },
         organization: organization_id
           ? { connect: { id: organization_id } }
           : undefined,
@@ -593,7 +597,13 @@ export class EventService {
       select: { status: true, end: true },
     });
     const now = new Date();
-    const issue = closeIssue(event.status, event.end, now);
+    // Lot 7a : fin effective (dernière mission non annulée comprise)
+    const last = (await lastSlotEnds(this.prismaService, [id])).get(id);
+    const issue = closeIssue(
+      event.status,
+      effectiveEventEnd(event.end, last ?? null),
+      now,
+    );
     if (issue) throw conflict(issue, 'EVENT_NOT_CLOSABLE');
 
     await this.transition(id, ACTIVE_PUBLISHED_STATUSES, event_status.end, {
@@ -822,8 +832,13 @@ export class EventService {
     const managed = ResourceAccessService.managedOrganizationsWhere(
       user.userId,
     );
+    // Lot 7f : événements délégués (co-organisateur, principal délégué) inclus, sans les autres
+    // événements de leur association
     const baseWhere: Prisma.eventWhereInput = {
-      organization: managed,
+      OR: [
+        { organization: managed },
+        ResourceAccessService.delegatedEventsWhere(user.userId),
+      ],
       ...(query.organizationId
         ? { organization_id: query.organizationId }
         : {}),
@@ -851,11 +866,28 @@ export class EventService {
         _count: { _all: true },
       }),
       this.prismaService.organization.findMany({
-        where: managed,
+        where: {
+          OR: [
+            managed,
+            {
+              event: {
+                some: ResourceAccessService.delegatedEventsWhere(user.userId),
+              },
+            },
+          ],
+        },
         select: { id: true, name: true, status: true },
         orderBy: { name: 'asc' },
       }),
     ]);
+    const memberOrgs = new Set(
+      (
+        await this.prismaService.organization.findMany({
+          where: managed,
+          select: { id: true },
+        })
+      ).map((o) => o.id),
+    );
 
     const counts = Object.fromEntries(
       Object.values(event_status).map((status) => [status, 0]),
@@ -867,6 +899,11 @@ export class EventService {
       events: events.map((e) => ({
         ...withVolunteerCounts(e),
         applicationCounts: pending.get(e.id) ?? emptyApplicationCounts(),
+        // Membre de l'association (gestion complète) ou délégué de cet événement seulement
+        access:
+          e.organization_id !== null && memberOrgs.has(e.organization_id)
+            ? 'member'
+            : 'delegate',
       })),
       counts,
       organizations,
@@ -1021,6 +1058,8 @@ export class EventService {
         organization,
       }),
       canManage,
+      // Lot 7f : capacités événementielles du compte (navigation ; l'API revérifie chaque action)
+      capabilities: await this.resourceAccess.eventCapabilitiesFor(id, user),
       ...management,
     };
   }

@@ -169,7 +169,7 @@ export class TaskService {
   // ---------------------------------------------------------------------------------------------
 
   async createTask(eventId: number, dto: CreateTaskDto, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(eventId, user, 'tasks');
     const event = await this.loadEditableEvent(eventId);
     const skills = await this.resolveSkills(dto.skills ?? []);
     const category = dto.category
@@ -569,7 +569,11 @@ export class TaskService {
       select: { id: true, event_id: true, type: true },
     });
     if (!task) throw new NotFoundException('Tâche introuvable');
-    await this.resourceAccess.assertCanManageEvent(task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      task.event_id,
+      user,
+      'tasks',
+    );
     const event = await this.loadEditableEvent(task.event_id);
     return { task, event };
   }

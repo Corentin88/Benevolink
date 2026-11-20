@@ -62,6 +62,10 @@ import ClubReputationOverviewPage from "./pages/club-reputation/ClubReputationOv
 import ClubBadgesPage from "./pages/club-reputation/ClubBadgesPage";
 import ClubKarmaPage from "./pages/club-reputation/ClubKarmaPage";
 import ClubReviewsPage from "./pages/club-reputation/ClubReviewsPage";
+import ChatPage from "./pages/chat/ChatPage";
+import ModerationPage from "./pages/moderation/ModerationPage";
+import ChatReportsAdminPage from "./pages/admin/chat/ChatReportsAdminPage";
+import EventCapabilityGuard from "./components/events/EventCapabilityGuard";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -82,6 +86,7 @@ const App = () => {
                 <Route path="badges" element={<BadgesAdminPage />} />
                 <Route path="categories" element={<MissionCategoriesAdminPage />} />
                 <Route path="modeles" element={<TaskPresetsAdminPage />} />
+                <Route path="signalements-chat" element={<ChatReportsAdminPage />} />
               </Route>
             </Route>
 
@@ -125,6 +130,10 @@ const App = () => {
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
                 <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
                 <Route path="/mes-notifications" element={<MyNotificationsPage />} />
+                {/* Conversations des événements : droits d'accès revérifiés par l'API à chaque appel */}
+                <Route path="/mes-conversations/:roomId?" element={<ChatPage />} />
+                {/* Décisions de modération du compte et signalements déposés (sans accès au salon requis) */}
+                <Route path="/moderation" element={<ModerationPage />} />
                 <Route path="/mon-engagement" element={<EngagementLayout />}>
                   <Route index element={<EngagementOverviewPage />} />
                   <Route path="badges" element={<MyBadgesPage />} />
@@ -149,8 +158,13 @@ const App = () => {
                   <Route path="/event/create" element={<EventFormPage />} />
                   <Route path="/event/:id/edit" element={<EventFormPage />} />
                   <Route path="/event/:id/taches" element={<EventTasksPage />} />
-                  <Route path="/event/:id/candidatures" element={<EventApplicationsPage />} />
-                  <Route path="/event/:id/presences" element={<EventAttendancePage />} />
+                  {/* Gardes par capacité (7j) : aucune requête de gestion sans la capacité ; l'API reste l'autorité */}
+                  <Route element={<EventCapabilityGuard capability="applications" />}>
+                    <Route path="/event/:id/candidatures" element={<EventApplicationsPage />} />
+                  </Route>
+                  <Route element={<EventCapabilityGuard capability="attendance" />}>
+                    <Route path="/event/:id/presences" element={<EventAttendancePage />} />
+                  </Route>
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/feedback/:eventId" element={<FeedbackPage />} />
                 </Route>

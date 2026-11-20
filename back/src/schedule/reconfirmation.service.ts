@@ -209,7 +209,7 @@ export class ReconfirmationService {
     if (!ctx) return;
     await notify(
       tx,
-      (await eventTeam(tx, ctx.eventId)).map((userId) => ({
+      (await eventTeam(tx, ctx.eventId, { delegates: true })).map((userId) => ({
         userId,
         kind: 'reconfirmation_answered' as const,
         title: accepted

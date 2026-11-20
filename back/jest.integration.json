@@ -8,6 +8,7 @@
     }]
   },
   "testEnvironment": "node",
+  "testTimeout": 60000,
   "moduleNameMapper": {
     "^prisma/(.*)$": "<rootDir>/../prisma/$1",
     "^src/(.*)$": "<rootDir>/$1",

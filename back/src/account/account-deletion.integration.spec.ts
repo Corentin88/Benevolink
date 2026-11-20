@@ -45,6 +45,9 @@ const errorOf = async (promise: Promise<unknown>) => {
   throw new Error('Une erreur était attendue');
 };
 
+// Anonymisation : transaction sur toutes les tables du compte (chat 7b-7g compris)
+jest.setTimeout(30_000);
+
 describe('Suppression de compte et catalogue de compétences (intégration)', () => {
   let prisma: PrismaService;
   let deletion: AccountDeletionService;

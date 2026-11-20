@@ -19,6 +19,7 @@ import { useLogout } from "../../services/hooks/use-auth.service";
 import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
 import DeleteAccountSection from "./DeleteAccountSection";
 import NotificationPreferencesSection from "./NotificationPreferencesSection";
+import ChatPreferencesSection from "./ChatPreferencesSection";
 
 const inputClass = "input input-bordered w-full bg-surface text-ink";
 
@@ -272,6 +273,7 @@ const SettingsPage = () => (
     <EmailSection />
     <PasswordSection />
     <NotificationPreferencesSection />
+    <ChatPreferencesSection />
     <SessionSection />
     <DeleteAccountSection />
   </div>

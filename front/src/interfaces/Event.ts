@@ -1,6 +1,7 @@
 import type { Address } from "./Address";
 import type { Image } from "./Image";
 import type { Task } from "./Task";
+import type { EventCapability } from "./Chat";
 
 /** Cycle de vie d'un événement (BL-EVT-06) */
 export type EventStatus = "draft" | "published" | "in_progress" | "end" | "cancelled";
@@ -38,6 +39,8 @@ export interface IEvent{
     task ?: Task[]
     /** Détail : le compte courant gère l'association de l'événement (ou est admin) */
     canManage ?: boolean;
+    /** Détail : capacités du compte sur cet événement (membre, co-organisateur, principal délégué) */
+    capabilities ?: EventCapability[];
     /** Détail, équipe uniquement : manques empêchant la publication d'un brouillon */
     publishIssues ?: string[];
     /** Détail, équipe uniquement : inscrits et candidatures actives */
@@ -60,6 +63,8 @@ export interface ApplicationCounts {
 }
 
 export type ManagedEvent = IEvent & {
+    /** member : membre de l'association ; delegate : co-organisateur ou principal délégué */
+    access?: "member" | "delegate";
     organization: { id: number; name: string; status: string } | null;
     applicationCounts: ApplicationCounts;
 };

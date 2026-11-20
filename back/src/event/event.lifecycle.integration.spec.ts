@@ -604,6 +604,11 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
         where: { id },
         data: { status: event_status.published, start, end },
       });
+      // Créneaux dans la période publique (fixture cohérente avec la fin effective, lot 7a)
+      await prisma.task_slot.updateMany({
+        where: { task: { event_id: id } },
+        data: { start, end },
+      });
       return id;
     };
 
@@ -643,6 +648,92 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       await expect(
         events.update(running, { EndDate: inDays(0, 5) }, users.owner),
       ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('fin effective (lot 7a)', () => {
+    const seed = async (start: Date, end: Date) => {
+      const { id } = await createDraft({}, users.owner);
+      await prisma.event.update({
+        where: { id },
+        data: { status: event_status.in_progress, start, end },
+      });
+      await prisma.task_slot.updateMany({
+        where: { task: { event_id: id } },
+        data: { start, end },
+      });
+      return id;
+    };
+    const read = (id: number) =>
+      prisma.event.findUniqueOrThrow({ where: { id } });
+
+    /** Mission « after » ajoutée en base sur l'événement, créneau [start, end]. */
+    const addAfterSlot = async (eventId: number, start: Date, end: Date) => {
+      const task = await prisma.task.findFirstOrThrow({
+        where: { event_id: eventId },
+      });
+      const after = await prisma.task.create({
+        data: {
+          name: 'Rangement',
+          description: 'Rangement après l’événement',
+          status: task.status,
+          type: task_type.after,
+          number_of_volunteer: 2,
+          start,
+          end,
+          event_id: eventId,
+          slot_task: [],
+        },
+      });
+      return prisma.task_slot.create({
+        data: { task_id: after.id, start, end, capacity: 2 },
+      });
+    };
+
+    it('mission after après la date publique : l’événement reste en cours, puis clôture à la fin de la mission', async () => {
+      const id = await seed(inDays(-1), inDays(0, -3));
+      const publicEnd = (await read(id)).end!;
+      const slot = await addAfterSlot(id, inDays(0, -2), inDays(0, 2));
+      await lifecycle.syncTimeBasedStatuses();
+      expect((await read(id)).status).toBe(event_status.in_progress);
+      // Clôture manuelle refusée avant la fin de la dernière mission
+      await expect(events.close(id, users.owner)).rejects.toThrow(
+        ConflictException,
+      );
+      const updated = await prisma.task_slot.update({
+        where: { id: slot.id },
+        data: { end: inDays(0, -1) },
+      });
+      await lifecycle.syncTimeBasedStatuses();
+      const closed = await read(id);
+      expect(closed.status).toBe(event_status.end);
+      // Fin opérationnelle enregistrée ; dates publiques inchangées
+      expect(closed.closed_at).toEqual(updated.end);
+      expect(closed.end).toEqual(publicEnd);
+    });
+
+    it('mission after annulée : ignorée, clôture à la fin publique', async () => {
+      const id = await seed(inDays(-1), inDays(0, -3));
+      const slot = await addAfterSlot(id, inDays(0, -2), inDays(0, 5));
+      await prisma.task_slot.update({
+        where: { id: slot.id },
+        data: { status: 'cancelled' },
+      });
+      await lifecycle.syncTimeBasedStatuses();
+      expect((await read(id)).status).toBe(event_status.end);
+    });
+
+    it('événement déjà terminé avant le lot 7a : jamais rouvert par une mission after postérieure', async () => {
+      const id = await seed(inDays(-3), inDays(-2));
+      const before = await prisma.event.update({
+        where: { id },
+        data: { status: event_status.end, closed_at: inDays(-2) },
+      });
+      await addAfterSlot(id, inDays(-2), inDays(0, 4));
+      await lifecycle.syncTimeBasedStatuses();
+      const e = await read(id);
+      expect(e.status).toBe(event_status.end);
+      expect(e.closed_at).toEqual(before.closed_at);
     });
   });
 

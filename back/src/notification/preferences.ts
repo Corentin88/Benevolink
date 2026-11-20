@@ -57,6 +57,26 @@ export const IN_APP_ONLY_KINDS: ReadonlySet<notification_kind> = new Set([
   'review_published',
   'review_response_received',
   'review_moderation',
+  // Lot 7f : messages ordinaires regroupés par salon (e-mail = récapitulatif dédié)
+  'chat_messages',
+  // Lot 7g : fichier refusé par l'antivirus (information interne du déposant)
+  'attachment_rejected',
+  // Lot 7i : signalement à examiner par l'équipe (interne seule)
+  'chat_report_received',
+] as notification_kind[]);
+
+/**
+ * Lot 7f : notifications du chat dont le canal e-mail est décidé par le chat (préférences de
+ * chat, silencieux, rôle de l'auteur) et revérifié à l'envoi (`chat-outbox-check.ts`).
+ */
+export const CHAT_KINDS: ReadonlySet<notification_kind> = new Set([
+  'chat_messages',
+  'chat_mention',
+  'chat_reply',
+  'chat_announcement',
+  'chat_pinned',
+  'chat_digest',
+  'chat_expiry_warning',
 ] as notification_kind[]);
 
 /** Rappels automatiques : validité métier revérifiée juste avant l'envoi de l'e-mail. */

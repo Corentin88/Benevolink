@@ -135,6 +135,8 @@ describe("Réputation dans les candidatures (rendu, API simulées)", () => {
       },
     });
     cy.intercept("GET", "**/event/9/withdrawals", { body: [] });
+    // Garde par capacité (7j) : la page de gestion exige la capacité « applications » sur GET /Event/9
+    cy.intercept("GET", new RegExp("/Event/9$", "i"), { body: { id: 9, event_domain: [], capabilities: ["applications"], canManage: true } });
     // Espace organisateur : membre d'une association (déduit de GET /account)
     cy.intercept("GET", "**/account", { body: { id: 1, isOrganizer: true } });
     cy.visit(`${APP}/event/9/candidatures`);

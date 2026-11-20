@@ -1,5 +1,6 @@
 import { Link } from "react-router";
-import { ArrowRight, Building2, Flag, Tags, Users } from "lucide-react";
+import { ArrowRight, Building2, Flag, ShieldAlert, Tags, Users } from "lucide-react";
+import { useChatReportSummary } from "../../services/hooks/use-chat-admin.service";
 import { useOpenReportCount } from "../../services/hooks/use-admin-reputation.service";
 import SectionHeader from "../../components/ui/SectionHeader";
 import StatCard from "../../components/ui/StatCard";
@@ -25,6 +26,7 @@ const AdminDashboardPage = () => {
   const domains = useGetDomain();
   // Lot 6d.4 : dossiers de modération en attente (aucun e-mail aux admins)
   const reports = useOpenReportCount();
+  const chatReports = useChatReportSummary();
 
   const userList = users.data ?? [];
   const clubList = clubs.data ?? [];
@@ -80,6 +82,9 @@ const AdminDashboardPage = () => {
             value={reports.data?.open}
             detail={reports.data && `${reports.data.reviews} contestation(s) · ${reports.data.responses} réponse(s) signalée(s)`}
           />
+        </Link>
+        <Link to="/admin/signalements-chat" className="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <StatCard label="Signalements du chat" icon={ShieldAlert} value={chatReports.data?.open} detail="En attente d'examen par l'administration" />
         </Link>
       </section>
 

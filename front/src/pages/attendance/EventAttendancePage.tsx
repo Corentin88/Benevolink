@@ -28,6 +28,8 @@ import type {
 import { AttendanceApi } from "../../services/api/Attendance.api";
 import { useAttendanceActions, useEventAttendance } from "../../services/hooks/use-attendance.service";
 import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
+import ScanStatusBadge from "../../components/attachments/ScanStatusBadge";
+import { SCANNING_MESSAGE, scanStatusMeta } from "../../utils/chat-files";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
 
 type Filter = "todo" | "finished" | "in_progress" | "upcoming" | "claims" | "all";
@@ -101,9 +103,13 @@ const EventAttendancePage = () => {
       await AttendanceApi.downloadClaimAttachment(claim.id, claim.attachment!.file_name);
     } catch (e) {
       notify(
-        getApiErrorStatus(e) === 410
-          ? "Ce justificatif a été supprimé (durée de conservation écoulée)."
-          : "Le justificatif n'a pas pu être téléchargé.",
+        getApiErrorStatus(e) === 409
+          ? SCANNING_MESSAGE
+          : getApiErrorStatus(e) === 410
+            ? getApiErrorCode(e) === "ATTACHMENT_INFECTED" || getApiErrorCode(e) === "ATTACHMENT_SCAN_FAILED"
+              ? getApiErrorMessage(e, "Ce justificatif a été refusé par l'analyse antivirus.")
+              : "Ce justificatif a été supprimé (durée de conservation écoulée)."
+            : "Le justificatif n'a pas pu être téléchargé.",
         "error",
       );
     } finally {
@@ -280,15 +286,19 @@ const EventAttendancePage = () => {
                                   {a.openClaim.attachment.purged_at ? (
                                     <span className="text-xs text-ink-muted">supprimé</span>
                                   ) : (
+                                    <>
+                                    <ScanStatusBadge status={a.openClaim.attachment.scan_status} />
                                     <Button
                                       size="sm"
                                       variant="secondary"
                                       icon={<Download className="w-4 h-4" />}
+                                      disabled={!!scanStatusMeta(a.openClaim.attachment.scan_status)?.blocked}
                                       loading={downloading === a.openClaim.id}
                                       onClick={() => download(a.openClaim!)}
                                     >
                                       Télécharger
                                     </Button>
+                                    </>
                                   )}
                                 </div>
                               )}

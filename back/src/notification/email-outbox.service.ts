@@ -12,7 +12,13 @@ import {
 } from 'prisma/generated/prisma/enums';
 import { MailDeliveryError, MailService } from 'src/mail/mail.service';
 import { notificationMail } from 'src/mail/templates';
-import { REMINDER_KINDS, toPreferences, wantsEmail } from './preferences';
+import {
+  CHAT_KINDS,
+  REMINDER_KINDS,
+  toPreferences,
+  wantsEmail,
+} from './preferences';
+import { chatEmailSkip } from 'src/chat/chat-outbox-check';
 import { reminderStillValid } from './reminder.service';
 import { ACTION_KINDS, openActionIds } from './action-state';
 
@@ -81,6 +87,36 @@ const MAIL_ACTIONS: Record<
   review_published: { label: 'Voir l’évaluation', needsAction: false },
   review_response_received: { label: 'Voir la réponse', needsAction: false },
   review_moderation: { label: 'Voir la décision', needsAction: false },
+  // Lot 7f : chat (jamais de contenu de message dans l'e-mail, lien protégé seulement)
+  chat_messages: { label: 'Ouvrir la conversation', needsAction: false },
+  chat_mention: { label: 'Voir le message', needsAction: false },
+  chat_reply: { label: 'Voir la réponse', needsAction: false },
+  chat_announcement: { label: 'Lire l’annonce', needsAction: false },
+  chat_pinned: { label: 'Voir le message épinglé', needsAction: false },
+  chat_digest: { label: 'Ouvrir mes conversations', needsAction: false },
+  chat_expiry_warning: { label: 'Ouvrir la conversation', needsAction: false },
+  event_co_organizer_designated: {
+    label: 'Voir l’événement',
+    needsAction: false,
+  },
+  event_co_organizer_removed: { label: 'Voir l’événement', needsAction: false },
+  principal_transfer_requested: {
+    label: 'Répondre à la demande',
+    needsAction: true,
+  },
+  principal_transfer_answered: {
+    label: 'Voir l’événement',
+    needsAction: false,
+  },
+  // Lots 7h-7i : modération, signalements, suspension
+  chat_content_removed: { label: 'Voir la décision', needsAction: false },
+  chat_warning: { label: 'Voir l’avertissement', needsAction: false },
+  chat_exclusion: { label: 'Voir la décision', needsAction: false },
+  chat_report_decision: { label: 'Voir la décision', needsAction: false },
+  // Lot 7g : interne seule (IN_APP_ONLY_KINDS)
+  attachment_rejected: { label: 'Voir', needsAction: false },
+  chat_report_received: { label: 'Examiner le signalement', needsAction: true },
+  account_suspension: { label: 'En savoir plus', needsAction: false },
 };
 
 export const OUTBOX = {
@@ -228,7 +264,9 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
         notification: {
           select: {
             id: true,
+            user_id: true,
             kind: true,
+            resource_type: true,
             resource_id: true,
             dedupe_key: true,
             title: true,
@@ -274,7 +312,10 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
                   ACTION_KINDS.has(n.kind) &&
                     !(await openActionIds(this.prisma, [n], now)).has(n.id)
                   ? 'OBSOLETE'
-                  : null;
+                  : // Lot 7f : droits, contenu et préférences de chat revérifiés
+                    CHAT_KINDS.has(n.kind)
+                    ? await chatEmailSkip(this.prisma, n, now)
+                    : null;
       if (skip) {
         await this.finish(row.id, token, {
           status: email_outbox_status.skipped,

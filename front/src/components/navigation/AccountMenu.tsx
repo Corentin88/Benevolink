@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router";
 import { ChevronDown, CircleUser } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
 import { getNavSections, getUserSpaces, SPACE_LABELS } from "../../config/navigation";
-import { useIsOrganizer } from "../../services/hooks/use-account.service";
+import { useIsOrganizationMember, useIsOrganizer } from "../../services/hooks/use-account.service";
 import { useDismiss } from "../../services/hooks/use-dismiss";
 import LogoutButton from "./LogoutButton";
 import { navRowClasses } from "./navLinkClasses";
@@ -16,6 +16,7 @@ import { navRowClasses } from "./navLinkClasses";
 const AccountMenu = () => {
   const user = useAuthStore((state) => state.user);
   const isOrganizer = useIsOrganizer();
+  const isMember = useIsOrganizationMember();
   const location = useLocation();
   // Le menu est lié à la page où il a été ouvert : il se ferme à la navigation
   const [openAt, setOpenAt] = useState<string | null>(null);
@@ -27,7 +28,7 @@ const AccountMenu = () => {
   useDismiss(containerRef, open, () => setOpenAt(null), buttonRef);
 
   if (!user) return null;
-  const sections = getNavSections(user, isOrganizer);
+  const sections = getNavSections(user, isOrganizer, isMember);
   // Activités cumulées, ex. « Espace bénévole · Espace organisateur »
   const activities = getUserSpaces(user, isOrganizer)
     .map((space) => SPACE_LABELS[space])

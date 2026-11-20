@@ -271,6 +271,11 @@ export class ReviewService {
     const items: NotificationInput[] = [];
     const team = async () =>
       (await eventTeam(tx, w.event_id)).filter((id) => id !== w.volunteer_id);
+    // Lot 7f : évaluation des bénévoles confiée aussi aux délégués de l'événement
+    const evaluators = async () =>
+      (await eventTeam(tx, w.event_id, { delegates: true })).filter(
+        (id) => id !== w.volunteer_id,
+      );
     const base = {
       resourceType: 'review_window',
       resourceId: w.id,
@@ -292,7 +297,7 @@ export class ReviewService {
           link: REVIEW_LINKS.volunteer,
           dedupeKey: `review-available:${w.id}`,
         });
-      for (const userId of await team())
+      for (const userId of await evaluators())
         items.push({
           ...base,
           userId,
@@ -451,13 +456,28 @@ export class ReviewService {
    */
   async partyOf(
     db: Db,
-    w: { organization_id: number; volunteer_id: number | null },
+    w: {
+      organization_id: number;
+      volunteer_id: number | null;
+      event_id?: number;
+    },
     user: AuthUser,
+    /** Lot 7a : évaluation d'un bénévole, le principal et les co-organisateurs de l'événement
+     * agissent pour l'association (jamais pour répondre ou signaler au nom de l'association) */
+    delegated = false,
   ): Promise<Party | null> {
     if (w.volunteer_id === user.userId) return 'volunteer';
-    return (await this.isMember(db, w.organization_id, user.userId))
-      ? 'organization'
-      : null;
+    if (await this.isMember(db, w.organization_id, user.userId))
+      return 'organization';
+    if (delegated && w.event_id !== undefined) {
+      const role = await this.resourceAccess.eventRole(
+        w.event_id,
+        user.userId,
+        db,
+      );
+      if (role?.capabilities.has('reviews')) return 'organization';
+    }
+    return null;
   }
 
   /** Équipe actuelle de l'association de l'événement (admin non membre refusé). */
@@ -475,7 +495,14 @@ export class ReviewService {
       },
     });
     if (!event) throw new NotFoundException('Événement introuvable');
-    if (!this.resourceAccess.isOrganizationManager(event.organization, user))
+    // Membre actuel, ou principal / co-organisateur de l'événement (lot 7a) ; admin non membre refusé
+    const role = this.resourceAccess.isOrganizationManager(
+      event.organization,
+      user,
+    )
+      ? null
+      : await this.resourceAccess.eventRole(eventId, user.userId);
+    if (role !== null && !role?.capabilities.has('reviews'))
       throw new ForbiddenException(
         "Cet événement n'appartient pas à l'une de vos associations",
       );
@@ -536,6 +563,7 @@ export class ReviewService {
         where: { id: window.id },
         select: {
           id: true,
+          event_id: true,
           organization_id: true,
           volunteer_id: true,
           eligible: true,
@@ -544,7 +572,12 @@ export class ReviewService {
         },
       });
       // Droits relus sous verrou (gestionnaire retiré entre-temps)
-      const party = await this.partyOf(tx, w, user);
+      const party = await this.partyOf(
+        tx,
+        w,
+        user,
+        direction === 'volunteer_review',
+      );
       if (direction === 'volunteer_review' && party !== 'organization')
         throw new ForbiddenException(
           "Cet événement n'appartient pas à l'une de vos associations",
@@ -645,6 +678,7 @@ export class ReviewService {
           ...REVIEW_SELECT,
           window: {
             select: {
+              event_id: true,
               organization_id: true,
               volunteer_id: true,
               eligible: true,
@@ -653,7 +687,12 @@ export class ReviewService {
           },
         },
       });
-      const party = await this.partyOf(tx, r.window, user);
+      const party = await this.partyOf(
+        tx,
+        r.window,
+        user,
+        r.direction === 'volunteer_review',
+      );
       if (party !== authorParty(r.direction))
         throw new NotFoundException('Évaluation introuvable');
       this.assertOpen(r.window, now);
@@ -785,6 +824,7 @@ export class ReviewService {
         ...REVIEW_SELECT,
         window: {
           select: {
+            event_id: true,
             organization_id: true,
             volunteer_id: true,
             deadline_at: true,
@@ -794,7 +834,12 @@ export class ReviewService {
       },
     });
     if (!r) throw new NotFoundException('Évaluation introuvable');
-    const party = await this.partyOf(this.prisma, r.window, user);
+    const party = await this.partyOf(
+      this.prisma,
+      r.window,
+      user,
+      r.direction === 'volunteer_review',
+    );
     if (party === null) throw new NotFoundException('Évaluation introuvable');
     if (party === authorParty(r.direction)) return this.authorView(r);
     const view = this.recipientView(r);
@@ -815,9 +860,16 @@ export class ReviewService {
     const since = new Date(now.getTime() - ORGANIZER_HISTORY_DAYS * 86_400_000);
     const windows = await this.prisma.review_window.findMany({
       where: {
-        organization: ResourceAccessService.managedOrganizationsWhere(
-          user.userId,
-        ),
+        // Lot 7f : événements des associations gérées ET événements délégués (co-organisateur
+        // actif, principal délégué), sans droit sur le reste de l'association
+        OR: [
+          {
+            organization: ResourceAccessService.managedOrganizationsWhere(
+              user.userId,
+            ),
+          },
+          { event: ResourceAccessService.delegatedEventsWhere(user.userId) },
+        ],
         eligible: true,
         deadline_at: { gt: since },
         volunteer_id: { not: null },
@@ -1170,7 +1222,11 @@ export class ReviewService {
     user: AuthUser,
     query: ReviewListQueryDto,
   ) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const [application, assignment, account] = await Promise.all([
       this.prisma.user_apply_task.findFirst({
         where: { user_id: volunteerId, task: { event_id: eventId } },

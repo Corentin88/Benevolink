@@ -4,6 +4,7 @@ import { Check, ClipboardList, LogOut, Paperclip, Undo2, X } from "lucide-react"
 import PageHeader from "../../components/Header";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
+import ScanStatusBadge from "../../components/attachments/ScanStatusBadge";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
@@ -24,6 +25,7 @@ import {
 import type { MissionSlot, MyApplication, MyAssignment } from "../../interfaces/Application";
 import { useApplicationActions, useMyApplications } from "../../services/hooks/use-application.service";
 import { useMyAttendance } from "../../services/hooks/use-attendance.service";
+import EventConversationLink from "../../components/chat/EventConversationLink";
 import MissionAttendance from "../../components/attendance/MissionAttendance";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
@@ -40,6 +42,7 @@ const SlotLine = ({ slot }: { slot: MissionSlot }) => (
     <p className="text-sm text-ink-muted">
       {slot.task.name} · {formatSlot(slot.start, slot.end, slot.event.timezone)}
     </p>
+    <EventConversationLink eventId={slot.event.id} className="mt-1.5" />
   </div>
 );
 
@@ -262,6 +265,7 @@ const MyApplicationsPage = () => {
                                 <span className="inline-flex items-center gap-1">
                                   <Paperclip className="w-3 h-3" aria-hidden="true" />
                                   {m.withdrawal.attachment.purged_at ? "Justificatif supprimé (conservation écoulée)" : m.withdrawal.attachment.file_name}
+                                  <ScanStatusBadge status={m.withdrawal.attachment.scan_status} />
                                 </span>
                               )}
                               {m.withdrawal.review_note && <span>· « {m.withdrawal.review_note} »</span>}

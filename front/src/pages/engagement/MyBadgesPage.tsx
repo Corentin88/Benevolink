@@ -1,3 +1,4 @@
+import FeaturedBadgesSection from "../../components/chat/FeaturedBadgesSection";
 import BadgeCollection from "../../components/engagement/BadgeCollection";
 import Alert from "../../components/ui/Alert";
 import LoadingState from "../../components/ui/LoadingState";
@@ -13,6 +14,7 @@ export default function MyBadgesPage() {
   if (error) return <Alert>{getApiErrorMessage(error, "Impossible de charger vos badges.")}</Alert>;
 
   return (
+    <div className="flex flex-col gap-6">
     <BadgeCollection
       title="Mes badges"
       description="Les badges récompensent des participations validées par les associations, jamais le temps passé. Une pénalité de karma ne retire aucun badge."
@@ -26,5 +28,7 @@ export default function MyBadgesPage() {
       }}
       archivedDescription="Ces badges ne sont plus attribués, mais vous les avez obtenus : ils restent à vous."
     />
+    <FeaturedBadgesSection earned={data.earned} />
+    </div>
   );
 }

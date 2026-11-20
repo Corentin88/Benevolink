@@ -1,4 +1,6 @@
+import { assertNotExcluded } from 'src/chat/exclusion';
 import { createHash } from 'node:crypto';
+import { assertScanned } from 'src/antivirus/scan-access';
 import {
   BadRequestException,
   GoneException,
@@ -152,6 +154,8 @@ export class ApplicationService {
       const id = await readCommitted(this.prisma, async (tx) => {
         await this.lockSlot(tx, slot.task.id, slotId, 'share');
         await this.lockUser(tx, user.userId);
+        // Lot 7h : exclusion sous verrou de la tâche (sérialisée avec l'exclusion)
+        await assertNotExcluded(tx, slot.task.event.id, user.userId);
         await this.assertNoDuplicate(tx, slotId, user.userId);
         await this.assertNoOverlap(tx, user.userId, slot);
 
@@ -183,17 +187,19 @@ export class ApplicationService {
           if (ctx)
             await notify(
               tx,
-              (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-                userId,
-                kind: 'application_received',
-                title: 'Nouvelle candidature',
-                body: `Une candidature attend votre décision : ${describeSlot(ctx)}.`,
-                link: `/event/${ctx.eventId}/candidatures`,
-                resourceType: 'application',
-                resourceId: created.id,
-                eventId: ctx.eventId,
-                dedupeKey: `application:${created.id}:received`,
-              })),
+              (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+                (userId) => ({
+                  userId,
+                  kind: 'application_received',
+                  title: 'Nouvelle candidature',
+                  body: `Une candidature attend votre décision : ${describeSlot(ctx)}.`,
+                  link: `/event/${ctx.eventId}/candidatures`,
+                  resourceType: 'application',
+                  resourceId: created.id,
+                  eventId: ctx.eventId,
+                  dedupeKey: `application:${created.id}:received`,
+                }),
+              ),
               user.userId,
             );
         }
@@ -364,17 +370,19 @@ export class ApplicationService {
         if (ctx)
           await notify(
             tx,
-            (await eventTeam(tx, ctx.eventId)).map((userId) => ({
-              userId,
-              kind: 'late_withdrawal_review' as const,
-              title: 'Désistement tardif à examiner',
-              body: `Un bénévole s’est désisté à 48 h ou moins du début : ${describeSlot(ctx)}. La place est libérée.`,
-              link: `/event/${ctx.eventId}/candidatures`,
-              resourceType: 'withdrawal',
-              resourceId: withdrawal.id,
-              eventId: ctx.eventId,
-              dedupeKey: `withdrawal:${withdrawal.id}`,
-            })),
+            (await eventTeam(tx, ctx.eventId, { delegates: true })).map(
+              (userId) => ({
+                userId,
+                kind: 'late_withdrawal_review' as const,
+                title: 'Désistement tardif à examiner',
+                body: `Un bénévole s’est désisté à 48 h ou moins du début : ${describeSlot(ctx)}. La place est libérée.`,
+                link: `/event/${ctx.eventId}/candidatures`,
+                resourceType: 'withdrawal',
+                resourceId: withdrawal.id,
+                eventId: ctx.eventId,
+                dedupeKey: `withdrawal:${withdrawal.id}`,
+              }),
+            ),
             user.userId,
           );
       }
@@ -448,6 +456,11 @@ export class ApplicationService {
       created_at: now,
       purge_after: attachmentPurgeDate(now, ATTACHMENT_RETENTION_DAYS),
       purged_at: null,
+      // Lot 7g : quarantaine jusqu'au verdict antivirus
+      scan_status: 'pending' as const,
+      scan_attempts: 0,
+      next_scan_at: null,
+      scanned_at: null,
     };
     await this.prisma.withdrawal_attachment.upsert({
       where: { withdrawal_id: withdrawalId },
@@ -466,6 +479,7 @@ export class ApplicationService {
         slot: { select: { task: { select: { event_id: true } } } },
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             data: true,
@@ -479,12 +493,14 @@ export class ApplicationService {
       await this.resourceAccess.assertCanManageEvent(
         w.slot.task.event_id,
         user,
+        'applications',
       );
     if (!w.attachment) throw new NotFoundException('Justificatif introuvable');
     if (w.attachment.purged_at || !w.attachment.data)
       throw new GoneException(
         'Ce justificatif a été supprimé (durée de conservation écoulée).',
       );
+    assertScanned(w.attachment.scan_status);
     return {
       fileName: w.attachment.file_name,
       mimeType: w.attachment.mime_type,
@@ -505,7 +521,11 @@ export class ApplicationService {
       },
     });
     if (!w) throw new NotFoundException('Désistement introuvable');
-    await this.resourceAccess.assertCanManageEvent(w.slot.task.event_id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      w.slot.task.event_id,
+      user,
+      'applications',
+    );
     if (w.user_id === user.userId)
       throw conflict(
         'Vous ne pouvez pas examiner votre propre désistement.',
@@ -568,7 +588,11 @@ export class ApplicationService {
   /** Liste d'attente ordonnée d'un créneau (équipe de l'événement). */
   async waitlist(slotId: number, user: AuthUser) {
     const slot = await this.loadSlot(slotId);
-    await this.resourceAccess.assertCanManageEvent(slot.task.event.id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      slot.task.event.id,
+      user,
+      'applications',
+    );
     const [seats, rows] = await Promise.all([
       this.seats(this.prisma, slotId, slot.capacity),
       this.prisma.user_apply_task.findMany({
@@ -618,7 +642,11 @@ export class ApplicationService {
    */
   async offerSeat(slotId: number, dto: OfferSeatDto, user: AuthUser) {
     const slot = await this.loadSlot(slotId);
-    await this.resourceAccess.assertCanManageEvent(slot.task.event.id, user);
+    await this.resourceAccess.assertCanManageEvent(
+      slot.task.event.id,
+      user,
+      'applications',
+    );
     this.assertSlotActive(slot);
     const now = new Date();
     const offerId = await readCommitted(this.prisma, async (tx) => {
@@ -663,6 +691,12 @@ export class ApplicationService {
             ? 'Cette candidature n’est pas en liste d’attente sur ce créneau.'
             : 'Aucun bénévole en attente à qui proposer la place.',
           'NO_WAITLIST_CANDIDATE',
+        );
+      // Lot 7a : un co-organisateur en liste d'attente ne se propose jamais une place
+      if (target.user_id === user.userId)
+        throw conflict(
+          'Vous ne pouvez pas vous proposer une place : un autre membre de l’équipe doit le faire.',
+          'SELF_DECISION',
         );
       if (target.offers.length > 0)
         throw conflict(
@@ -837,6 +871,7 @@ export class ApplicationService {
     await this.resourceAccess.assertCanManageEvent(
       head.slot.task.event_id,
       user,
+      'applications',
     );
     const now = new Date();
     await readCommitted(this.prisma, async (tx) => {
@@ -888,6 +923,7 @@ export class ApplicationService {
     await this.resourceAccess.assertCanManageEvent(
       head.slot.task.event_id,
       user,
+      'applications',
     );
     if (head.user_id === user.userId)
       throw conflict(
@@ -1039,7 +1075,11 @@ export class ApplicationService {
    * la décision est toujours recontrôlée sous verrou).
    */
   async eventApplications(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, name: true, status: true, timezone: true },
@@ -1349,7 +1389,11 @@ export class ApplicationService {
 
   /** Désistements des créneaux d'un événement (équipe) : motifs, justificatif (métadonnées), décision. */
   async eventWithdrawals(eventId: number, user: AuthUser) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const rows = await this.prisma.assignment_withdrawal.findMany({
       where: { slot: { task: { event_id: eventId } } },
       orderBy: [{ withdrawn_at: 'desc' }, { id: 'desc' }],
@@ -1387,6 +1431,7 @@ export class ApplicationService {
         },
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             size: true,
@@ -1435,6 +1480,7 @@ export class ApplicationService {
       );
     const slot = await this.loadSlot(slotId, tx);
     this.assertSlotActive(slot);
+    await assertNotExcluded(tx, slot.task.event.id, volunteerId);
     const existing = await tx.task_assign.findFirst({
       where: {
         slot_id: slotId,
@@ -1855,6 +1901,7 @@ export class ApplicationService {
         penalty_applicable: true,
         attachment: {
           select: {
+            scan_status: true,
             file_name: true,
             mime_type: true,
             size: true,

@@ -16,6 +16,9 @@ import Button from "../../../../components/ui/Button";
 import LoadingState from "../../../../components/ui/LoadingState";
 import FilterChips from "../../../../components/ui/FilterChips";
 import { ROLE_LABELS, ROLE_TONES, ROLES } from "../../../../config/roles";
+import ReasonDialog from "../../../../components/admin/ReasonDialog";
+import { useAccountSuspension, useLiftSuspension } from "../../../../services/hooks/use-chat-admin.service";
+import { REASON_MAX, REASON_MIN } from "../../../../utils/chat-moderation";
 
 type ItemFilter = "events" | "feedbacks" | "organisations";
 
@@ -48,6 +51,10 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
   const { mutate: updateRole, isPending: isUpdatingRole } = useUpdateUserRole();
   const { mutate: deleteUser, isPending: isDeleting, error: deleteError, reset: resetDelete } = useDeleteUser();
   const titleId = useId();
+  // Suspension de compte (7i) : état et levée motivée
+  const suspension = useAccountSuspension(userId);
+  const lift = useLiftSuspension();
+  const [liftOpen, setLiftOpen] = useState(false);
 
   const [itemFilter, setItemFilter] = useState<ItemFilter>("events");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -63,13 +70,13 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
 
   // Échap ferme le panneau (sauf si une modale est ouverte par-dessus)
   useEffect(() => {
-    if (!isOpen || isEditModalOpen || isDeleteModalOpen) return;
+    if (!isOpen || isEditModalOpen || isDeleteModalOpen || liftOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, isEditModalOpen, isDeleteModalOpen, onClose]);
+  }, [isOpen, isEditModalOpen, isDeleteModalOpen, liftOpen, onClose]);
 
   // Événements créés par un organisateur : à plat, toutes associations confondues
   const createdEvents = (user?.organization ?? []).flatMap((org) =>
@@ -222,6 +229,23 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                 />
               </section>
 
+              {suspension.data?.suspended && (
+                <>
+                  <hr className="border-line" />
+                  <section aria-label="Suspension du compte" className="space-y-2">
+                    <SubTitle>Suspension</SubTitle>
+                    <Badge tone="danger">Suspendu</Badge>
+                    <p className="text-xs text-ink-subtle">
+                      {suspension.data.since ? `Depuis le ${formatDate(suspension.data.since)}` : "Suspension en cours"}
+                      {suspension.data.reason ? ` · ${suspension.data.reason}` : ""}
+                    </p>
+                    <Button variant="secondary" size="sm" onClick={() => { lift.reset(); setLiftOpen(true); }}>
+                      Lever la suspension
+                    </Button>
+                  </section>
+                </>
+              )}
+
               <hr className="border-line" />
 
               {/* ── Activité ── */}
@@ -359,6 +383,21 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
             setIsEditModalOpen(false);
             refetch(); // recharge les données après modification
           }}
+        />
+      )}
+
+      {liftOpen && user && (
+        <ReasonDialog
+          title="Lever la suspension du compte"
+          message="Le compte pourra de nouveau se connecter. Le motif est conservé au journal d'administration."
+          confirmLabel="Lever la suspension"
+          reasonLabel={`Motif (obligatoire, ${REASON_MIN} à ${REASON_MAX} caractères)`}
+          minLength={REASON_MIN}
+          maxLength={REASON_MAX}
+          loading={lift.isPending}
+          error={lift.error ? getApiErrorMessage(lift.error, "La levée a échoué.") : null}
+          onConfirm={(reason) => lift.mutate({ userId: user.id, reason }, { onSuccess: () => setLiftOpen(false) })}
+          onClose={() => setLiftOpen(false)}
         />
       )}
 

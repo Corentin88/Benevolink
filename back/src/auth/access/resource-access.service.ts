@@ -5,6 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import type { Prisma } from 'prisma/generated/prisma/client';
+import {
+  EventCapability,
+  MEMBER_CAPABILITIES,
+  effectivePrincipalId,
+  eventCapabilities,
+} from './event-roles';
 import {
   event_status,
   organization_status,
@@ -102,6 +109,39 @@ export class ResourceAccessService {
   }
 
   /** Filtre Prisma : associations dont l'utilisateur est propriétaire OU gestionnaire. */
+  /**
+   * Lot 7f : événements délégués à un compte (co-organisateur actif, ou principal délégué par
+   * transfert) : coordination de CET événement seulement.
+   */
+  static delegatedEventsWhere(userId: number) {
+    return {
+      OR: [
+        { co_organizers: { some: { active_user_id: userId } } },
+        { principal_organizer_id: userId, principal_delegated: true },
+      ],
+    };
+  }
+
+  /** Compte délégué d'au moins un événement (affichage de l'espace organisateur seulement). */
+  async hasEventDelegation(userId: number): Promise<boolean> {
+    const count = await this.prismaService.event.count({
+      where: ResourceAccessService.delegatedEventsWhere(userId),
+    });
+    return count > 0;
+  }
+
+  /** Capacités affichées au client (l'API revérifie chaque action). Admin : capacités membre hors évaluations. */
+  async eventCapabilitiesFor(eventId: number, user: AuthUser | undefined) {
+    if (!user?.userId) return [] as EventCapability[];
+    const role = await this.eventRole(eventId, user.userId);
+    const caps = new Set(role?.capabilities ?? []);
+    if (this.isAdmin(user))
+      MEMBER_CAPABILITIES.filter((c) => c !== 'reviews').forEach((c) =>
+        caps.add(c),
+      );
+    return [...caps];
+  }
+
   static managedOrganizationsWhere(userId: number) {
     return {
       OR: [
@@ -275,32 +315,108 @@ export class ResourceAccessService {
   }
 
   /**
-   * Vérifie que l'utilisateur peut gérer l'événement (via l'association qui le porte).
-   * Un événement sans association n'est gérable que par un admin.
+   * Rôle événementiel réel d'un compte (lot 7a) : appartenance à l'association, principal
+   * effectif, co-organisateur actif et capacités qui en découlent (`event-roles.ts`). Null si
+   * l'événement n'existe pas. Aucune capacité d'admin ici : voir `assertCanManageEvent`.
    */
-  async assertCanManageEvent(eventId: number, user: AuthUser | undefined) {
-    if (!user?.userId) throw new ForbiddenException('Authentification requise');
-    if (!Number.isInteger(eventId))
-      throw new NotFoundException('Événement introuvable');
-
-    const event = await this.prismaService.event.findUnique({
+  async eventRole(
+    eventId: number,
+    userId: number,
+    db: Prisma.TransactionClient | PrismaService = this.prismaService,
+  ) {
+    if (!Number.isInteger(eventId)) return null;
+    const event = await db.event.findUnique({
       where: { id: eventId },
       select: {
         id: true,
         organization_id: true,
+        principal_organizer_id: true,
+        principal_delegated: true,
         organization: {
-          select: ResourceAccessService.organizationAccessSelect(user),
+          select: {
+            user_id: true,
+            status: true,
+            organization_manager: {
+              where: { user_id: userId },
+              select: { user_id: true },
+            },
+          },
+        },
+        co_organizers: {
+          where: { active_user_id: userId },
+          select: { id: true },
         },
       },
     });
-    if (!event) throw new NotFoundException('Événement introuvable');
+    if (!event) return null;
+    const org = event.organization;
+    const ownerId = org?.user_id ?? null;
+    const stored = event.principal_organizer_id ?? null;
+    const managerIds = (org?.organization_manager ?? []).map((m) => m.user_id);
+    // Principal membre autre que le compte courant : appartenance relue
+    if (
+      org &&
+      stored !== null &&
+      stored !== ownerId &&
+      stored !== userId &&
+      !event.principal_delegated &&
+      (await db.organization_manager.count({
+        where: { organization_id: event.organization_id!, user_id: stored },
+      })) > 0
+    )
+      managerIds.push(stored);
+    const principalId = effectivePrincipalId(
+      stored,
+      !!event.principal_delegated,
+      ownerId,
+      managerIds,
+    );
+    const isMember =
+      !!org && (ownerId === userId || managerIds.includes(userId));
+    const isCoOrganizer = (event.co_organizers ?? []).length > 0;
+    return {
+      event,
+      ownerId,
+      principalId,
+      isMember,
+      isCoOrganizer,
+      capabilities: eventCapabilities({
+        userId,
+        isMember,
+        isCoOrganizer,
+        principalId,
+      }),
+    };
+  }
 
-    if (!this.canManage(event.organization, user)) {
+  /**
+   * Vérifie une capacité sur l'événement (point d'entrée unique des services métier).
+   * `edit` (défaut) : propriétaire, gestionnaire ou admin, comme avant le lot 7a. Capacités de
+   * coordination (`tasks`, `applications`, `attendance`, `reviews`) : aussi le principal et les
+   * co-organisateurs actifs de CET événement. Capacités du principal : principal effectif seul.
+   * Un événement sans association n'est gérable que par un admin.
+   */
+  async assertCanManageEvent(
+    eventId: number,
+    user: AuthUser | undefined,
+    capability: EventCapability = 'edit',
+  ) {
+    if (!user?.userId) throw new ForbiddenException('Authentification requise');
+    const role = await this.eventRole(eventId, user.userId);
+    if (!role) throw new NotFoundException('Événement introuvable');
+    const adminAllowed =
+      this.isAdmin(user) &&
+      MEMBER_CAPABILITIES.includes(capability) &&
+      capability !== 'reviews';
+    if (!adminAllowed && !role.capabilities.has(capability)) {
       throw new ForbiddenException(
-        "Cet événement n'appartient pas à l'une de vos associations",
+        role.isMember || role.isCoOrganizer
+          ? "Action réservée à l'organisateur principal de l'événement"
+          : "Cet événement n'appartient pas à l'une de vos associations",
       );
     }
-    return event;
+    const { event, ...rest } = role;
+    return { ...event, ...rest };
   }
 
   /**

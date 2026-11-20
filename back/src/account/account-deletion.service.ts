@@ -1,4 +1,5 @@
 import { anonymizeReviews } from 'src/review/review-anonymize';
+import { anonymizeChatRoles } from 'src/chat/chat-anonymize';
 import {
   ConflictException,
   ForbiddenException,
@@ -329,6 +330,8 @@ export class AccountDeletionService {
       });
       // Évaluations (lot 6c) : reçues supprimées, données sur les associations sans auteur
       await anonymizeReviews(tx, userId);
+      // Chat (lot 7a) : désignations closes, principal désigné effacé
+      await anonymizeChatRoles(tx, userId);
       await tx.user.update({
         where: { id: userId },
         data: {

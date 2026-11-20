@@ -48,7 +48,7 @@ export interface EvalSummary {
   changes: AwardChange[];
 }
 
-const DEFINITION_SELECT = {
+export const DEFINITION_SELECT = {
   id: true,
   code: true,
   name: true,
@@ -61,7 +61,7 @@ const DEFINITION_SELECT = {
   tier: true,
   status: true,
 } as const;
-type Definition = Prisma.badge_definitionGetPayload<{
+export type Definition = Prisma.badge_definitionGetPayload<{
   select: typeof DEFINITION_SELECT;
 }>;
 
@@ -103,7 +103,7 @@ export function displayRef(
   };
 }
 
-const presentDefinition = (d: Definition, labels?: CategoryLabels) => ({
+export const presentDefinition = (d: Definition, labels?: CategoryLabels) => ({
   code: d.code,
   ...displayRef(d, labels),
   description: d.description,
@@ -890,7 +890,11 @@ export class BadgeService {
     volunteerId: number,
     user: AuthUser,
   ) {
-    await this.resourceAccess.assertCanManageEvent(eventId, user);
+    await this.resourceAccess.assertCanManageEvent(
+      eventId,
+      user,
+      'applications',
+    );
     const [application, assignment, account] = await Promise.all([
       this.prisma.user_apply_task.findFirst({
         where: { user_id: volunteerId, task: { event_id: eventId } },

@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { CalendarDays, CalendarPlus, ClipboardCheck, MapPin, Pencil, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, ClipboardCheck, MapPin, MessageCircle, Pencil, Users } from "lucide-react";
+import PendingTransfersSection from "../../components/chat/PendingTransfersSection";
+import { useIsOrganizationMember } from "../../services/hooks/use-account.service";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import Badge from "../../components/ui/Badge";
@@ -29,7 +31,9 @@ const fieldClasses =
   "bg-surface border border-line-strong rounded-xl px-3 py-2 text-sm text-ink focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30";
 
 const EventRow = ({ event }: { event: ManagedEvent }) => {
-  const editable = ["draft", "published", "in_progress"].includes(event.status);
+  // Délégué (co-organisateur) : pas de modification ni de publication, réservées aux membres
+  const delegate = event.access === "delegate";
+  const editable = !delegate && ["draft", "published", "in_progress"].includes(event.status);
   const cover = event.media_association[0]?.url;
   const c = event.applicationCounts;
   const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
@@ -47,6 +51,7 @@ const EventRow = ({ event }: { event: ManagedEvent }) => {
       <div className="flex-1 p-4 sm:p-5 flex flex-col gap-2 min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <EventStatusBadge status={event.status} />
+          {delegate && <Badge tone="info">Délégué</Badge>}
           {event.organization && <span className="text-xs text-ink-subtle">{event.organization.name}</span>}
         </div>
         <h2 className="text-base font-semibold text-ink truncate">{event.name || "Brouillon sans titre"}</h2>
@@ -94,6 +99,10 @@ const EventRow = ({ event }: { event: ManagedEvent }) => {
               Gérer les candidatures
             </Link>
           )}
+          <Link to={`/mes-conversations?event=${event.id}`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
+            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+            Conversation
+          </Link>
           {editable && (
             <Link to={`/event/${event.id}/edit`} className={buttonClasses({ variant: "ghost", size: "sm" })}>
               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
@@ -109,6 +118,7 @@ const EventRow = ({ event }: { event: ManagedEvent }) => {
 /** « Mes événements » : événements des associations possédées ou gérées, tous statuts. */
 const MyEventsPage = () => {
   const [status, setStatus] = useState<StatusFilter>("all");
+  const isMember = useIsOrganizationMember();
   const [organizationId, setOrganizationId] = useState<number | undefined>(undefined);
   const { data, isLoading, isError } = useManagedEvents({
     status: status === "all" ? undefined : status,
@@ -129,15 +139,21 @@ const MyEventsPage = () => {
         subtitle="Brouillons, événements publiés et historique de vos associations"
         maxWidth="max-w-5xl"
         backButton={{ fallbackTo: "/", label: "Retour" }}
-        action={{
-          label: "Créer un événement",
-          to: "/event/create",
-          className: buttonClasses({ variant: "primary", size: "lg", className: "mt-3 sm:mt-0 shadow-card" }),
-          icon: <CalendarPlus className="w-5 h-5" aria-hidden="true" />,
-        }}
+        action={
+          isMember
+            ? {
+                label: "Créer un événement",
+                to: "/event/create",
+                className: buttonClasses({ variant: "primary", size: "lg", className: "mt-3 sm:mt-0 shadow-card" }),
+                icon: <CalendarPlus className="w-5 h-5" aria-hidden="true" />,
+              }
+            : undefined
+        }
       />
 
       <section aria-label="Liste de mes événements" className="max-w-5xl mx-auto px-4 py-6 sm:px-6 flex flex-col gap-5">
+        <PendingTransfersSection />
+
         <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:justify-between">
           <FilterChips label="Filtrer par statut" options={options} value={status} onChange={setStatus} />
           {(data?.organizations.length ?? 0) > 1 && (
@@ -172,7 +188,7 @@ const MyEventsPage = () => {
                 ? "Créez un premier brouillon : il restera privé jusqu'à sa publication."
                 : "Changez de filtre pour retrouver vos autres événements."
             }
-            action={status === "all" ? { label: "Créer un événement", to: "/event/create" } : undefined}
+            action={status === "all" && isMember ? { label: "Créer un événement", to: "/event/create" } : undefined}
           />
         ) : (
           <ul className="flex flex-col gap-4">

@@ -11,6 +11,8 @@ import {
   ClipboardList,
   UserCheck,
   ListChecks,
+  MessageCircle,
+  Star,
   MapPin,
   Pencil,
   Send,
@@ -43,6 +45,9 @@ import {
 import { useTaskOneEventVolunteer } from "../../services/hooks/use-task.service";
 import { getApiErrorData, getApiErrorMessage } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
+import EventResponsibilitiesPanel from "../../components/chat/EventResponsibilitiesPanel";
+import { useRoomOfEvent } from "../../services/hooks/use-chat.service";
+import { canSeeManagement, hasCapability } from "../../utils/event-capabilities";
 import { formatEventRange, formatEventTime, formatSlot } from "../../utils/event-time";
 
 type Dialog = "publish" | "delete" | "close" | "cancel" | null;
@@ -62,6 +67,8 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
   const remove = useDeleteEvent();
 
   const status = event.status;
+  const can = (capability: Parameters<typeof hasCapability>[1]) => hasCapability(event, capability);
+  const room = useRoomOfEvent(event.id);
   const publishIssues = issues ?? event.publishIssues ?? [];
   const isActive = status === "published" || status === "in_progress";
   // Instant de référence figé au montage (rendu pur)
@@ -99,29 +106,43 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
-          {(status === "draft" || isActive) && (
+          {can("edit") && (status === "draft" || isActive) && (
             <Link to={`/event/${event.id}/edit`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
               Modifier
             </Link>
           )}
-          <Link to={`/event/${event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-            <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
-            Tâches et créneaux
-          </Link>
-          {status !== "draft" && (
+          {can("tasks") && (
+            <Link to={`/event/${event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+              Tâches et créneaux
+            </Link>
+          )}
+          {can("applications") && status !== "draft" && (
             <Link to={`/event/${event.id}/candidatures`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
               <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
               Candidatures
             </Link>
           )}
-          {(status === "in_progress" || status === "end" || status === "cancelled") && (
+          {can("attendance") && (status === "in_progress" || status === "end" || status === "cancelled") && (
             <Link to={`/event/${event.id}/presences`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
               <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
               Participations
             </Link>
           )}
-          {status === "draft" && (
+          {can("reviews") && status === "end" && (
+            <Link to={`/feedback/${event.id}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <Star className="w-3.5 h-3.5" aria-hidden="true" />
+              Évaluations
+            </Link>
+          )}
+          {room.data && (
+            <Link to={`/mes-conversations/${room.data.id}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              Conversation
+            </Link>
+          )}
+          {can("edit") && status === "draft" && (
             <>
               <Button
                 size="sm"
@@ -143,12 +164,12 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
               </Button>
             </>
           )}
-          {isActive && endReached && (
+          {can("edit") && isActive && endReached && (
             <Button size="sm" icon={<Flag className="w-3.5 h-3.5" />} onClick={() => setDialog("close")} disabled={busy}>
               Clôturer
             </Button>
           )}
-          {isActive && (
+          {can("edit") && isActive && (
             <Button
               size="sm"
               variant="danger-soft"
@@ -168,7 +189,7 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
       {notice && <Alert tone="success">{notice}</Alert>}
       {actionError && <Alert>{actionError}</Alert>}
 
-      {status === "draft" &&
+      {can("edit") && status === "draft" &&
         (publishIssues.length > 0 ? (
           <Alert tone="warning" title="À compléter avant publication">
             <ul className="list-disc pl-4 mt-1 space-y-0.5">
@@ -203,6 +224,8 @@ const OrganizerPanel = ({ event }: { event: IEvent }) => {
           La clôture devient possible après l'heure de fin prévue ; elle est aussi automatique à cette heure.
         </p>
       )}
+
+      <EventResponsibilitiesPanel eventId={event.id} />
 
       {(event.status_history?.length ?? 0) > 0 && (
         <details className="text-sm">
@@ -332,6 +355,7 @@ const EventDetailPage = () => {
   const { data: event, isLoading, isError } = useOneEvent(validId ? eventId : 0);
   const { data: myTasks = [] } = useTaskOneEventVolunteer(validId && user ? eventId : 0);
   const { data: mine } = useMyApplications(validId ? eventId : undefined, validId && !!user);
+  const roomOfEvent = useRoomOfEvent(validId ? eventId : null, validId && !!user);
   const justSaved = (location.state as { saved?: boolean } | null)?.saved;
 
   if (!validId || isError) {
@@ -361,11 +385,24 @@ const EventDetailPage = () => {
     <div className="px-4 py-6 sm:py-8">
       <div className="max-w-5xl mx-auto flex flex-col gap-6">
         <div className="flex">
-          <BackButton fallbackTo={event.canManage ? "/mes-evenements" : "/"} />
+          <BackButton fallbackTo={canSeeManagement(event) ? "/mes-evenements" : "/"} />
         </div>
 
         {justSaved && event.canManage && <Alert tone="success">Modifications enregistrées.</Alert>}
-        {event.canManage && <OrganizerPanel event={event} />}
+        {canSeeManagement(event) && <OrganizerPanel event={event} />}
+
+        {/* Bénévole ou participant sans panneau de gestion : accès à la conversation si elle est accessible */}
+        {!canSeeManagement(event) && roomOfEvent.data && (
+          <div>
+            <Link
+              to={`/mes-conversations/${roomOfEvent.data.id}`}
+              className={buttonClasses({ variant: "secondary" })}
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
+              Conversation
+            </Link>
+          </div>
+        )}
 
         {event.status === "cancelled" && (
           <Alert tone="error" title="Événement annulé">

@@ -31,9 +31,12 @@ export const ModalHeader = ({
   </div>
 );
 
-/** Corps défilant d'une modale `flush`. */
+/**
+ * Corps défilant d'une modale `flush`. `min-h-0` : enfant flex autorisé à rétrécir sous la hauteur de
+ * son contenu, sinon il déborde sous le pied (au lieu de défiler) quand la modale atteint sa hauteur max.
+ */
 export const ModalBody = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
-  <div className={`overflow-y-auto flex-1 px-5 sm:px-6 py-5 ${className}`}>{children}</div>
+  <div className={`min-h-0 overflow-y-auto flex-1 px-5 sm:px-6 py-5 ${className}`}>{children}</div>
 );
 
 /** Pied d'une modale `flush` (actions). */

@@ -47,35 +47,49 @@ model domain_organization {
 }
 
 model event {
-  id                  Int                    @id @default(autoincrement())
-  name                String?                @db.VarChar(100)
-  description         String?                @db.MediumText
+  id                     Int                        @id @default(autoincrement())
+  name                   String?                    @db.VarChar(100)
+  description            String?                    @db.MediumText
   /// Instants stockés en UTC ; affichage dans le fuseau IANA `timezone` (BL-EVT-07)
-  start               DateTime?              @db.DateTime(0)
-  end                 DateTime?              @db.DateTime(0)
-  address_id          Int
+  start                  DateTime?                  @db.DateTime(0)
+  end                    DateTime?                  @db.DateTime(0)
+  address_id             Int
   /// Cycle de vie (BL-EVT-06) : draft → published → in_progress → end ; cancelled terminal
-  status              event_status           @default(draft)
-  timezone            String                 @default("Europe/Paris") @db.VarChar(64)
-  published_at        DateTime?              @db.DateTime(0)
-  cancelled_at        DateTime?              @db.DateTime(0)
-  cancellation_reason String?                @db.Text
-  closed_at           DateTime?              @db.DateTime(0)
-  created_at          DateTime               @default(now()) @db.DateTime(0)
-  updated_at          DateTime               @updatedAt @db.DateTime(0)
-  organization_id     Int?
-  organization        organization?          @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
-  address             address                @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
-  event_domain        event_domain[]
-  media_association   media_association[]
-  task                task[]
-  status_history      event_status_history[]
-  karma_entries       karma_entry[]
-  schedule_changes    schedule_change[]
-  notifications       notification[]
-  review_windows      review_window[]
+  status                 event_status               @default(draft)
+  timezone               String                     @default("Europe/Paris") @db.VarChar(64)
+  published_at           DateTime?                  @db.DateTime(0)
+  cancelled_at           DateTime?                  @db.DateTime(0)
+  cancellation_reason    String?                    @db.Text
+  closed_at              DateTime?                  @db.DateTime(0)
+  created_at             DateTime                   @default(now()) @db.DateTime(0)
+  updated_at             DateTime                   @updatedAt @db.DateTime(0)
+  organization_id        Int?
+  /// Organisateur principal désigné (lot 7a) : créateur de l'événement. Sans clé étrangère vers
+  /// `user` (aucun verrou parent). Effectif seulement s'il est encore membre de l'association,
+  /// sinon le propriétaire de l'association en tient lieu (`resolveEventRoles`).
+  principal_organizer_id Int?
+  /// Principal devenu tel par transfert sans être membre de l'association (co-organisateur) :
+  /// reste principal sans condition d'appartenance ; sinon repli sur le propriétaire s'il quitte
+  /// l'association.
+  principal_delegated    Boolean                    @default(false)
+  organization           organization?              @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  address                address                    @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
+  event_domain           event_domain[]
+  media_association      media_association[]
+  task                   task[]
+  status_history         event_status_history[]
+  karma_entries          karma_entry[]
+  schedule_changes       schedule_change[]
+  notifications          notification[]
+  review_windows         review_window[]
+  chat_room              chat_room?
+  exclusions             event_exclusion[]
+  chat_reports           chat_report[]
+  co_organizers          event_co_organizer[]
+  principal_transfers    event_principal_transfer[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
+  @@index([principal_organizer_id])
   @@index([address_id], map: "address_id")
   @@index([organization_id], map: "organization_id")
 }
@@ -510,8 +524,22 @@ model assignment_withdrawal {
 /// Justificatif d'un désistement tardif : stocké en base (jamais servi publiquement), lisible
 /// par le bénévole et l'équipe de l'événement uniquement ; contenu effacé (`data` NULL) après
 /// `purge_after`, métadonnées conservées pour l'historique.
+/// Lot 7g : état antivirus d'un justificatif. legacy = déposé avant le 7g (jamais analysé
+/// rétroactivement, règles d'accès antérieures) ; pending = en quarantaine, inaccessible.
+enum attachment_scan_status {
+  legacy
+  pending
+  clean
+  infected
+  failed
+}
+
 model withdrawal_attachment {
   id            Int                    @id @default(autoincrement())
+  scan_status   attachment_scan_status @default(pending)
+  scan_attempts Int                    @default(0) @db.TinyInt
+  next_scan_at  DateTime?              @db.DateTime(0)
+  scanned_at    DateTime?              @db.DateTime(0)
   /// Rattachement : un désistement (4a) OU une demande sur un pointage (4c), jamais les deux
   withdrawal_id Int?                   @unique
   claim_id      Int?                   @unique
@@ -527,6 +555,7 @@ model withdrawal_attachment {
   withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([purge_after, purged_at])
+  @@index([scan_status, next_scan_at])
 }
 
 /// Faits métier du karma (lot 4a) : traçables, sans points. Le moteur (lot 6a, `src/karma/`)
@@ -805,6 +834,9 @@ model user {
   /// Compte supprimé à la demande (BL-IDENT-04) : données personnelles anonymisées, ligne conservée
   /// pour l'historique (missions, évaluations) et comme preuve de traitement.
   deleted_at                      DateTime?                         @db.DateTime(0)
+  /// Lot 7i : suspension individuelle prononcée par l'administration (connexion, sessions, API et
+  /// sockets refusés tant qu'elle est en vigueur ; historique dans `account_suspension`)
+  suspended_at                    DateTime?                         @db.DateTime(0)
   created_at                      DateTime                          @default(now()) @db.DateTime(0)
   updated_at                      DateTime                          @updatedAt @db.DateTime(0)
   feedback_organization           feedback_organization[]
@@ -1192,6 +1224,30 @@ enum notification_kind {
   review_published
   review_response_received
   review_moderation
+  /// Lot 7f : chat (messages regroupés par salon, mentions, réponses, annonces, épinglage,
+  /// récapitulatif e-mail, avertissement de suppression)
+  chat_messages
+  chat_mention
+  chat_reply
+  chat_announcement
+  chat_pinned
+  chat_digest
+  chat_expiry_warning
+  /// Lot 7f : responsabilités événementielles
+  event_co_organizer_designated
+  event_co_organizer_removed
+  principal_transfer_requested
+  principal_transfer_answered
+  /// Réservés aux lots 7h-7i (modération du chat) : aucune émission avant
+  chat_content_removed
+  chat_warning
+  chat_exclusion
+  chat_report_decision
+  /// Lot 7g : fichier refusé par l'antivirus ou non analysable (information du déposant)
+  attachment_rejected
+  /// Lot 7i : nouveau signalement à traiter par l'équipe ; suspension de compte
+  chat_report_received
+  account_suspension
 }
 
 /// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
@@ -1605,4 +1661,488 @@ model admin_action_log {
 
   @@index([entity, entity_key])
   @@index([created_at])
+}
+
+/// Salon de discussion unique d'un événement (lot 7a). État, échéances de lecture seule et
+/// d'expiration CALCULÉS à partir de l'événement et de ses créneaux (`chat-rules.ts`) : aucune
+/// date stockée à désynchroniser lors d'un report, d'une clôture ou d'une réouverture.
+model chat_room {
+  id                Int               @id @default(autoincrement())
+  event_id          Int               @unique
+  created_at        DateTime          @default(now()) @db.DateTime(0)
+  /// Lot 7b : dernière activité (tri de « Mes conversations »), mise à jour sous verrou du salon
+  last_message_id   Int?
+  last_message_at   DateTime?         @db.DateTime(3)
+  /// Lot 7f : échéance d'expiration pour laquelle l'avertissement a été envoyé (recalcul si report)
+  expiry_notice_for DateTime?         @db.DateTime(0)
+  /// Lot 7i : dernière purge complète (J+7) ; contenu postérieur (réouverture) purgé à l'échéance suivante
+  purged_at         DateTime?         @db.DateTime(0)
+  event             event             @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages          chat_message[]
+  pins              chat_pin[]
+  attachments       chat_attachment[]
+
+  @@index([last_message_at])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7b-7f — messages, réactions, mentions, annonces, épinglage, lecture, préférences.
+// Comptes sans clé étrangère (aucun verrou sur `user`, nettoyage explicite à l'anonymisation).
+// -------------------------------------------------------------------------------------------------
+
+/// Rôle événementiel figé à l'envoi d'un message (règle 4 : ancien rôle conservé sur le message)
+enum chat_role {
+  principal
+  co_organizer
+  manager
+  volunteer
+}
+
+enum chat_message_kind {
+  message
+  announcement
+}
+
+/// Origine d'un destinataire résolu (identifiants structurés, jamais le texte)
+enum chat_mention_source {
+  user
+  task
+  all
+  reply
+}
+
+enum chat_digest_frequency {
+  never
+  hourly
+  daily
+  weekly
+}
+
+/// Message ou annonce. `body` NULL = supprimé par l'auteur (`deleted_at`) ou retiré par la
+/// modération (`removed_at`, lot 7h) : emplacement conservé, contenu inaccessible.
+/// `client_id` : identifiant d'envoi fourni par le client (déduplication d'un renvoi).
+/// `attachment_count` : réservé aux pièces jointes du lot 7g (aucun stockage avant).
+model chat_message {
+  id               Int                     @id @default(autoincrement())
+  room_id          Int
+  author_id        Int?
+  author_role      chat_role
+  kind             chat_message_kind       @default(message)
+  title            String?                 @db.VarChar(160)
+  body             String?                 @db.Text
+  client_id        String?                 @db.VarChar(36)
+  reply_to_id      Int?
+  /// Cibles structurées : { users: number[], tasks: number[], all: boolean }
+  mentions         Json?
+  requires_ack     Boolean                 @default(false)
+  attachment_count Int                     @default(0) @db.SmallInt
+  version          Int                     @default(0)
+  created_at       DateTime                @default(now()) @db.DateTime(3)
+  edited_at        DateTime?               @db.DateTime(3)
+  deleted_at       DateTime?               @db.DateTime(3)
+  removed_at       DateTime?               @db.DateTime(3)
+  removed_by_id    Int?
+  removal_reason   String?                 @db.VarChar(255)
+  /// Premier épinglage : notification unique (aucun renvoi au réépinglage)
+  first_pinned_at  DateTime?               @db.DateTime(3)
+  room             chat_room               @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reply_to         chat_message?           @relation("chat_reply", fields: [reply_to_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  replies          chat_message[]          @relation("chat_reply")
+  revisions        chat_message_revision[]
+  reactions        chat_reaction[]
+  mention_rows     chat_mention[]
+  pin              chat_pin?
+  acks             chat_announcement_ack[]
+  attachments      chat_attachment[]
+
+  @@unique([room_id, author_id, client_id])
+  @@index([room_id, id])
+  @@index([room_id, kind, id])
+  @@index([author_id])
+}
+
+/// Versions antérieures d'un message modifié (accès limité, purgées avec le salon)
+model chat_message_revision {
+  id          Int          @id @default(autoincrement())
+  message_id  Int
+  title       String?      @db.VarChar(160)
+  body        String       @db.Text
+  replaced_at DateTime     @default(now()) @db.DateTime(3)
+  message     chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([message_id])
+}
+
+model chat_reaction {
+  message_id Int
+  user_id    Int
+  emoji      String       @db.VarChar(16)
+  created_at DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id, emoji])
+  @@index([user_id])
+}
+
+/// Destinataire résolu d'une mention ou d'une réponse : une ligne par message et destinataire
+/// (déduplication ; une mention ajoutée à l'édition n'est notifiée qu'une fois)
+model chat_mention {
+  message_id Int
+  user_id    Int
+  source     chat_mention_source
+  created_at DateTime            @default(now()) @db.DateTime(3)
+  message    chat_message        @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// Épinglage en vigueur (10 par salon au plus, contrôlé sous verrou du salon)
+model chat_pin {
+  message_id   Int          @id
+  room_id      Int
+  pinned_by_id Int?
+  pinned_at    DateTime     @default(now()) @db.DateTime(3)
+  message      chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  room         chat_room    @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([room_id, pinned_at])
+}
+
+/// Confirmation explicite de lecture d'une annonce (aucun effet sur le karma)
+model chat_announcement_ack {
+  message_id Int
+  user_id    Int
+  acked_at   DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// État d'un compte dans un salon : lecture (monotone), silencieux, récapitulatif. Ligne absente =
+/// rien lu, non silencieux.
+model chat_member_state {
+  room_id              Int
+  user_id              Int
+  last_read_message_id Int      @default(0)
+  muted                Boolean  @default(false)
+  /// Dernier message couvert par un récapitulatif e-mail (aucun renvoi sans nouveauté)
+  digest_message_id    Int      @default(0)
+  updated_at           DateTime @updatedAt @db.DateTime(3)
+
+  @@id([room_id, user_id])
+  @@index([user_id])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7g — pièces jointes et antivirus. Octets sur un volume privé (jamais en base) ; MariaDB ne
+// contient que les métadonnées et les états. Comptes sans clé étrangère.
+// -------------------------------------------------------------------------------------------------
+
+/// Cycle d'un fichier : reserved (quota réservé, octets en cours d'écriture) → quarantined (sur
+/// disque, en attente d'analyse) → available (analysé sain) ; ou rejected (analyse impossible
+/// 24 h, contenu refusé, erreur de stockage), infected (détecté et supprimé), deleted (auteur,
+/// message supprimé, purge), expired (téléversement abandonné).
+enum chat_attachment_status {
+  reserved
+  quarantined
+  available
+  rejected
+  infected
+  deleted
+  expired
+}
+
+enum chat_attachment_kind {
+  image
+  pdf
+  document
+  spreadsheet
+  presentation
+  text
+}
+
+model chat_attachment {
+  id                Int                    @id @default(autoincrement())
+  room_id           Int
+  /// Message porteur ; NULL tant que le fichier n'est pas joint (abandon après 24 h)
+  message_id        Int?
+  uploader_id       Int?
+  /// Quota de l'équipe organisatrice (rôle au téléversement)
+  uploader_team     Boolean
+  /// Identifiant de stockage généré par le serveur (32 hex), seul lien avec le disque
+  storage_key       String                 @unique @db.Char(32)
+  original_name     String                 @db.VarChar(180)
+  extension         String                 @db.VarChar(8)
+  mime              String                 @db.VarChar(100)
+  kind              chat_attachment_kind
+  size_bytes        Int
+  sha256            String?                @db.Char(64)
+  width             Int?                   @db.SmallInt
+  height            Int?                   @db.SmallInt
+  status            chat_attachment_status @default(reserved)
+  /// Code technique du refus (jamais de détail du moteur ni de chemin)
+  reject_reason     String?                @db.VarChar(40)
+  scan_attempts     Int                    @default(0) @db.TinyInt
+  next_scan_at      DateTime?              @db.DateTime(0)
+  scan_claim        String?                @db.VarChar(36)
+  scan_locked_until DateTime?              @db.DateTime(0)
+  scanned_at        DateTime?              @db.DateTime(0)
+  created_at        DateTime               @default(now()) @db.DateTime(3)
+  available_at      DateTime?              @db.DateTime(0)
+  deleted_at        DateTime?              @db.DateTime(0)
+  /// Fichier conservé comme preuve d'un signalement (lot 7h) : exclu de la purge du salon
+  evidence_hold     Boolean                @default(false)
+  room              chat_room              @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  message           chat_message?          @relation(fields: [message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([room_id, status, id])
+  @@index([message_id])
+  @@index([uploader_id, created_at])
+  @@index([status, next_scan_at])
+}
+
+/// Copie isolée d'un contenu conservé comme preuve (lot 7h-7i) : hors salon, hors purge J+7,
+/// conservée jusqu'à `release_after`. Préparée au 7g, aucune écriture avant le lot 7h.
+model chat_evidence {
+  id                 Int        @id @default(autoincrement())
+  event_id           Int?
+  message_id         Int?
+  attachment_id      Int?
+  storage_key        String?    @unique @db.Char(32)
+  sha256             String?    @db.Char(64)
+  mime               String?    @db.VarChar(100)
+  size_bytes         Int?
+  /// Texte du message au moment de la conservation
+  body               String?    @db.Text
+  reason             String     @db.VarChar(60)
+  created_at         DateTime   @default(now()) @db.DateTime(0)
+  /// NULL = conservée tant qu'un dossier lié est ouvert (sinon purge avec le salon)
+  release_after      DateTime?  @db.DateTime(0)
+  released_at        DateTime?  @db.DateTime(0)
+  /// Lot 7h-7i : dossier ou action de modération justifiant la conservation
+  report_id          Int?
+  moderation_id      Int?
+  /// Auteur et rôle figés du contenu conservé, titre d'annonce, nom affiché du fichier
+  author_id          Int?
+  author_role        chat_role?
+  title              String?    @db.VarChar(160)
+  original_name      String?    @db.VarChar(180)
+  message_created_at DateTime?  @db.DateTime(3)
+  /// Messages précédents figés au signalement : [{ id, authorId, authorRole, body, createdAt }]
+  context            Json?
+
+  @@index([release_after, released_at])
+  @@index([report_id])
+  @@index([moderation_id])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lots 7h-7i — modération événementielle, exclusions, signalements, suspension de compte.
+// Comptes sans clé étrangère (aucun verrou parent, nettoyage explicite à l'anonymisation).
+// -------------------------------------------------------------------------------------------------
+
+enum chat_moderation_kind {
+  message_removed
+  attachment_removed
+  warning
+  exclusion
+  message_restored
+  attachment_restored
+  exclusion_lifted
+}
+
+/// Journal de modération (ajout seul) : auteur, rôle, date, motif, cible. Retraits et
+/// avertissements purgés avec le salon sauf dossier lié ; exclusions conservées (fait métier).
+model chat_moderation {
+  id             Int                  @id @default(autoincrement())
+  event_id       Int
+  room_id        Int?
+  kind           chat_moderation_kind
+  actor_id       Int?
+  /// principal | co_organizer | manager | admin
+  actor_role     String               @db.VarChar(20)
+  target_user_id Int?
+  message_id     Int?
+  attachment_id  Int?
+  exclusion_id   Int?
+  report_id      Int?
+  reason         String               @db.VarChar(1000)
+  created_at     DateTime             @default(now()) @db.DateTime(3)
+
+  @@index([event_id, id])
+  @@index([target_user_id, id])
+  @@index([report_id])
+  @@index([message_id])
+}
+
+/// Exclusion événementielle d'un bénévole par le principal. `active_user_id` = user_id tant
+/// qu'elle est en vigueur (unicité SQL d'une exclusion active par événement et compte).
+model event_exclusion {
+  id                    Int       @id @default(autoincrement())
+  event_id              Int
+  user_id               Int
+  active_user_id        Int?
+  excluded_by_id        Int?
+  reason                String    @db.VarChar(500)
+  cancelled_assignments Int       @default(0) @db.SmallInt
+  created_at            DateTime  @default(now()) @db.DateTime(3)
+  lifted_at             DateTime? @db.DateTime(3)
+  lifted_by_id          Int?
+  lift_reason           String?   @db.VarChar(1000)
+  lift_report_id        Int?
+  event                 event     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, active_user_id])
+  @@index([user_id])
+}
+
+enum chat_report_target {
+  message
+  attachment
+  announcement
+  behavior
+  moderation
+}
+
+enum chat_report_reason {
+  harassment
+  discrimination
+  threat
+  spam
+  personal_data
+  inappropriate
+  abuse_of_power
+  other
+}
+
+enum chat_report_route {
+  team
+  admin
+}
+
+enum chat_report_status {
+  open
+  upheld
+  rejected
+}
+
+/// Signalement ou contestation. Déclarant jamais communiqué à la personne visée ni à l'équipe.
+/// `open_key` = déclarant × cible tant que le dossier est ouvert (un seul dossier ouvert).
+/// Résolu : preuves et décision conservées jusqu'à `purge_after` (résolution + 3 mois).
+model chat_report {
+  id             Int                @id @default(autoincrement())
+  event_id       Int
+  room_id        Int?
+  reporter_id    Int?
+  target_type    chat_report_target
+  message_id     Int?
+  attachment_id  Int?
+  target_user_id Int?
+  target_role    chat_role?
+  moderation_id  Int?
+  reason         chat_report_reason
+  details        String?            @db.VarChar(1000)
+  route          chat_report_route
+  /// direct | grave | team_member | contest | team_escalated | unresolved
+  route_reason   String?            @db.VarChar(20)
+  escalated_at   DateTime?          @db.DateTime(3)
+  status         chat_report_status @default(open)
+  decided_by_id  Int?
+  /// principal | co_organizer | manager | admin
+  decided_role   String?            @db.VarChar(20)
+  decision_note  String?            @db.VarChar(1000)
+  decided_at     DateTime?          @db.DateTime(3)
+  purge_after    DateTime?          @db.DateTime(0)
+  open_key       String?            @unique @db.VarChar(80)
+  version        Int                @default(0)
+  created_at     DateTime           @default(now()) @db.DateTime(3)
+  event          event              @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, route, status, id])
+  @@index([route, status, id])
+  @@index([reporter_id, id])
+  @@index([moderation_id])
+  @@index([purge_after])
+}
+
+/// Suspension individuelle de compte (administration, lot 7i) : historique, une seule active.
+model account_suspension {
+  id             Int       @id @default(autoincrement())
+  user_id        Int
+  active_user_id Int?      @unique
+  reason         String    @db.VarChar(1000)
+  report_id      Int?
+  suspended_by   Int?
+  created_at     DateTime  @default(now()) @db.DateTime(0)
+  lifted_at      DateTime? @db.DateTime(0)
+  lifted_by      Int?
+  lift_reason    String?   @db.VarChar(500)
+
+  @@index([user_id])
+}
+
+/// Préférences de chat d'un compte. Ligne absente = valeurs par défaut.
+model chat_preference {
+  user_id         Int                   @id
+  hide_presence   Boolean               @default(false)
+  /// E-mail pour une mention par un bénévole (mentions par l'équipe : systématiques)
+  mention_email   Boolean               @default(true)
+  reply_email     Boolean               @default(false)
+  digest          chat_digest_frequency @default(daily)
+  digest_sent_at  DateTime?             @db.DateTime(0)
+  /// Jusqu'à trois `badge_definition.id` choisis dans Mon engagement ; NULL = sélection automatique
+  featured_badges Json?
+  updated_at      DateTime              @updatedAt @db.DateTime(0)
+}
+
+/// Co-organisateur désigné d'un événement (lot 7a). Une ligne par désignation, jamais supprimée :
+/// le retrait renseigne `removed_*` (historique des actions). `active_user_id` = user_id tant que
+/// la désignation est en vigueur, sinon NULL : unicité SQL d'une désignation active par compte.
+/// Comptes sans clé étrangère (aucun verrou parent, nettoyage explicite à l'anonymisation).
+model event_co_organizer {
+  id               Int       @id @default(autoincrement())
+  event_id         Int
+  user_id          Int
+  active_user_id   Int?
+  designated_by_id Int?
+  created_at       DateTime  @default(now()) @db.DateTime(0)
+  removed_at       DateTime? @db.DateTime(0)
+  /// NULL avec removed_at : retrait automatique (compte supprimé)
+  removed_by_id    Int?
+  removal_reason   String?   @db.VarChar(255)
+  event            event     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, active_user_id])
+  @@index([user_id, removed_at])
+  @@index([event_id, created_at])
+}
+
+enum principal_transfer_status {
+  pending
+  accepted
+  declined
+  cancelled
+  /// Devenu sans objet : l'expéditeur n'est plus principal ou le destinataire plus éligible
+  superseded
+}
+
+/// Transfert de la responsabilité d'organisateur principal (lot 7a) : proposé par le principal,
+/// accepté explicitement par le destinataire. Ligne jamais supprimée (historique) ;
+/// `open_event_id` = event_id tant que la demande est en attente : une seule par événement.
+/// Comptes sans clé étrangère (NULL après anonymisation).
+model event_principal_transfer {
+  id            Int                       @id @default(autoincrement())
+  event_id      Int
+  from_user_id  Int?
+  to_user_id    Int?
+  status        principal_transfer_status @default(pending)
+  open_event_id Int?                      @unique
+  created_at    DateTime                  @default(now()) @db.DateTime(0)
+  responded_at  DateTime?                 @db.DateTime(0)
+  event         event                     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, created_at])
+  @@index([to_user_id, status])
 }

@@ -1,3 +1,4 @@
+import type { ScanStatus } from "../utils/chat-files";
 import type { BadgeHighlight, ReputationSummary } from "./Engagement";
 /** Lot 4a : candidatures, liste d'attente, désistements (contrat de l'API). */
 
@@ -53,7 +54,7 @@ export interface Withdrawal {
     reason: string | null;
     review_note: string | null;
     withdrawn_at: string;
-    attachment: { file_name: string; size: number; purged_at: string | null } | null;
+    attachment: { file_name: string; size: number; purged_at: string | null; scan_status?: ScanStatus } | null;
 }
 
 export interface MyAssignment {
@@ -162,5 +163,6 @@ export interface ManagedWithdrawal {
         created_at: string;
         purge_after: string;
         purged_at: string | null;
+        scan_status?: ScanStatus;
     } | null;
 }
