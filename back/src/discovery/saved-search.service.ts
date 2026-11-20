@@ -218,9 +218,17 @@ export class SavedSearchService {
   }
 
   async seen(userId: number, id: number) {
+    // Tout résultat connu à cet instant devient vu, même horodaté à la seconde suivante
+    // (`matchedAfterSeen`).
+    const last = await this.prisma.saved_search_hit.aggregate({
+      where: { search_id: id, search: { user_id: userId } },
+      _max: { matched_at: true },
+    });
+    const now = new Date();
+    const latest = last._max.matched_at;
     const { count } = await this.prisma.saved_search.updateMany({
       where: { id, user_id: userId },
-      data: { seen_at: new Date() },
+      data: { seen_at: latest && latest > now ? latest : now },
     });
     if (!count) throw new NotFoundException('Recherche introuvable');
   }
@@ -285,7 +293,7 @@ export class SavedSearchService {
       const candidates = await this.loader.load({}, now);
       for (const search of due) {
         try {
-          await this.refresh(search.id, search.criteria, candidates, now);
+          await this.refresh(search, candidates, now);
           evaluated++;
         } catch {
           this.logger.warn(`Recherche ${search.id} : évaluation interrompue`);
@@ -301,12 +309,15 @@ export class SavedSearchService {
   }
 
   private async refresh(
-    searchId: number,
-    criteria: unknown,
+    search: { id: number; criteria: unknown; seen_at: Date },
     candidates: Candidate[],
     now: Date,
   ) {
-    const keys = await this.matches(criteria, candidates, now);
+    const searchId = search.id;
+    const keys = await this.matches(search.criteria, candidates, now);
+    // Colonnes à la seconde : un résultat apparu dans la seconde de la dernière consultation
+    // serait compté comme déjà vu (`matched_at > seen_at` faux). Horodatage strictement après.
+    const matchedAt = matchedAfterSeen(now, search.seen_at);
     const existing = await this.prisma.saved_search_hit.findMany({
       where: { search_id: searchId },
       select: { result_key: true, active: true },
@@ -322,13 +333,13 @@ export class SavedSearchService {
         data: fresh.map((k) => ({
           search_id: searchId,
           result_key: k,
-          matched_at: now,
+          matched_at: matchedAt,
         })),
         skipDuplicates: true,
       }),
       this.prisma.saved_search_hit.updateMany({
         where: { search_id: searchId, result_key: { in: back } },
-        data: { active: true, matched_at: now, notified_at: null },
+        data: { active: true, matched_at: matchedAt, notified_at: null },
       }),
       this.prisma.saved_search_hit.updateMany({
         where: { search_id: searchId, result_key: { in: gone } },
@@ -423,4 +434,15 @@ export class SavedSearchService {
     }
     return sent;
   }
+}
+
+/**
+ * Horodatage d'un nouveau résultat : seconde entière (précision des colonnes DATETIME(0),
+ * indépendante de l'arrondi ou de la troncature du serveur), au moins une seconde après
+ * la dernière consultation.
+ */
+export function matchedAfterSeen(now: Date, seenAt: Date): Date {
+  const sec = Math.floor(now.getTime() / 1000) * 1000;
+  const afterSeen = (Math.floor(seenAt.getTime() / 1000) + 1) * 1000;
+  return new Date(Math.max(sec, afterSeen));
 }

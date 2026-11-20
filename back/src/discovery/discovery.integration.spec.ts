@@ -606,11 +606,14 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
     ).toBe(0); // base
 
     await makeEvent('newcollect', { name: `Collecte bis ${TAG}` });
+    // Pire cas, indépendant de la vitesse : nouveau résultat trouvé dans la seconde même de la
+    // dernière consultation (colonnes à la seconde) — il doit rester « nouveau ».
+    const sameSecond = new Date();
     await prisma.saved_search.updateMany({
       where: { user_id: users.v1.userId },
-      data: { next_check_at: new Date(0) },
+      data: { next_check_at: new Date(0), seen_at: sameSecond },
     });
-    await searches.processDue(new Date());
+    await searches.processDue(sameSecond);
     const alerts = await prisma.notification.findMany({
       where: { user_id: users.v1.userId, kind: 'saved_search_alert' },
     });
@@ -628,6 +631,12 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
     ).toBe(1);
     const list = await searches.list(users.v1.userId);
     expect(list.find((s) => s.id === a.id)!.newCount).toBe(1);
+    // Consulter marque vu, même un résultat horodaté à la seconde suivante
+    await searches.seen(users.v1.userId, a.id);
+    expect(
+      (await searches.list(users.v1.userId)).find((s) => s.id === a.id)!
+        .newCount,
+    ).toBe(0);
 
     // Place libérée : « disponible » devient compatible → nouvelle alerte
     await searches.create(users.v2.userId, {
@@ -676,7 +685,12 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
     await favorites.setFollow(users.v1.userId, org, false);
     expect(await discoveryEmailSkip(prisma, pub)).toBe('PREFERENCE_OFF');
     await favorites.setFollow(users.v1.userId, org, true);
-    // Place libérée : créneau redevenu complet → sans objet
+    // Place libérée : créneau redevenu complet → sans objet. État de départ posé ici (place
+    // libre), sans dépendre de l'issue du test précédent.
+    await prisma.task_assign.updateMany({
+      where: { slot_id: slots['full.0.0'] },
+      data: { status: assignment_status.cancelled, active_slot_id: null },
+    });
     const fake = {
       user_id: users.v1.userId,
       kind: 'favorite_seat_available' as const,
