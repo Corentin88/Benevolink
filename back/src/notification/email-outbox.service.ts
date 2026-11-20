@@ -19,6 +19,10 @@ import {
   wantsEmail,
 } from './preferences';
 import { chatEmailSkip } from 'src/chat/chat-outbox-check';
+import {
+  DISCOVERY_OUTBOX_KINDS,
+  discoveryEmailSkip,
+} from 'src/discovery/discovery-outbox-check';
 import { reminderStillValid } from './reminder.service';
 import { ACTION_KINDS, openActionIds } from './action-state';
 
@@ -117,6 +121,16 @@ const MAIL_ACTIONS: Record<
   attachment_rejected: { label: 'Voir', needsAction: false },
   chat_report_received: { label: 'Examiner le signalement', needsAction: true },
   account_suspension: { label: 'En savoir plus', needsAction: false },
+  // Lot 8 : favoris, suivis, recherches enregistrées (informations facultatives)
+  followed_organization_event: {
+    label: "Voir l'événement",
+    needsAction: false,
+  },
+  favorite_seat_available: { label: 'Voir la mission', needsAction: false },
+  favorite_event_changed: { label: "Voir l'événement", needsAction: false },
+  favorite_event_cancelled: { label: "Voir l'événement", needsAction: false },
+  favorite_reminder: { label: "Voir l'événement", needsAction: false },
+  saved_search_alert: { label: 'Voir mes recherches', needsAction: false },
 };
 
 export const OUTBOX = {
@@ -315,7 +329,10 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
                   : // Lot 7f : droits, contenu et préférences de chat revérifiés
                     CHAT_KINDS.has(n.kind)
                     ? await chatEmailSkip(this.prisma, n, now)
-                    : null;
+                    : // Lot 8 : favoris, suivis, alertes de recherche revérifiés à l'envoi
+                      DISCOVERY_OUTBOX_KINDS.has(n.kind)
+                      ? await discoveryEmailSkip(this.prisma, n, now)
+                      : null;
       if (skip) {
         await this.finish(row.id, token, {
           status: email_outbox_status.skipped,

@@ -1,3 +1,14 @@
+import type { PracticalInfo } from "./Discovery";
+
+/** Adresse spécifique d'une mission (null : adresse de l'événement) */
+export interface TaskAddress {
+    num?: string;
+    street?: string;
+    city: string;
+    postal_code: string;
+    country: string;
+}
+
 export type TaskPhase = "before" | "during" | "after";
 export type SlotStatus = "open" | "closed" | "cancelled";
 /** Disponibilité calculée par l'API depuis les affectations réelles */
@@ -40,6 +51,8 @@ export interface Task {
     /** Toutes les catégories de la mission (historique : parfois plusieurs) */
     categories: string[];
     slots: TaskSlot[];
+    practicalInfo?: PracticalInfo;
+    address?: TaskAddress | null;
 }
 
 /** Affectation du bénévole connecté (GET /Task/Event/:id/user/) */
@@ -66,4 +79,7 @@ export interface TaskInput {
     skills: string[];
     /** Catégorie de mission ; omise : inchangée */
     category?: string;
+    practicalInfo?: PracticalInfo;
+    /** null : adresse de l'événement */
+    address?: TaskAddress | null;
 }

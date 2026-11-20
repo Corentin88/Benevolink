@@ -1,3 +1,4 @@
+import { readPractical } from 'src/discovery/practical-info';
 import { presentCategories } from './task-category';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import {
@@ -80,6 +81,19 @@ export const TASK_INCLUDE = {
       orderBy: { skill_name: 'asc' },
     },
     task_skill_category: { select: { skill_CATEGORY_NAME: true } },
+    /** Lot 8 : adresse spécifique facultative de la mission */
+    address: {
+      select: {
+        id: true,
+        num: true,
+        street: true,
+        city: true,
+        postal_code: true,
+        country: true,
+        latitude: true,
+        longitude: true,
+      },
+    },
   },
   omit: {
     event_id: true,
@@ -132,9 +146,14 @@ type RawTask = {
  */
 export function presentTask<T extends RawTask>(task: T, now = new Date()) {
   type Slot = T['slots'][number];
-  const { task_skill, task_skill_category, slots, ...rest } = task;
+  const { task_skill, task_skill_category, slots, ...withRaw } = task;
+  // Lot 8 : informations pratiques exposées sous forme validée
+  const { practical_info, ...rest } = withRaw as typeof withRaw & {
+    practical_info?: unknown;
+  };
   return {
     ...rest,
+    practicalInfo: readPractical(practical_info),
     skills: task_skill.map((s) => s.skill_name),
     ...presentCategories(
       task_skill_category.map((c) => ({ name: c.skill_CATEGORY_NAME })),

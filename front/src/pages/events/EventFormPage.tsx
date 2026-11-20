@@ -1,20 +1,22 @@
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { Eye, ImagePlus, ListChecks, Lock, Save, Trash2 } from "lucide-react";
+import { Eye, ListChecks, Lock, Save } from "lucide-react";
 import PageHeader from "../../components/Header";
 import AddressForm, { Address_Rules } from "../../components/AddressForm";
-import AddImageModal from "../../components/AddImageModal";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import Button from "../../components/ui/Button";
 import Alert from "../../components/ui/Alert";
 import LoadingState from "../../components/ui/LoadingState";
 import UiEmptyState from "../../components/ui/EmptyState";
 import { buttonClasses } from "../../components/ui/button.styles";
+import EventGalleryManager from "../../components/discovery/EventGalleryManager";
+import PracticalInfoFields from "../../components/discovery/PracticalInfoFields";
+import type { PracticalInfo } from "../../interfaces/Discovery";
+import { cleanPracticalInfo } from "../../utils/practical-info";
 import type { Address } from "../../interfaces/Address";
 import type { IEvent } from "../../interfaces/Event";
 import type { MyClub } from "../../interfaces/Club";
-import type { Image } from "../../interfaces/Image";
 import type { EventPayload } from "../../services/api/Event.api";
 import { useCreateEvent, useOneEvent, usePatchEvent } from "../../services/hooks/use-event.service";
 import { useMyClubs } from "../../services/hooks/use-club.service";
@@ -64,10 +66,7 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
   const [domains, setDomains] = useState<string[]>(() =>
     event ? event.event_domain.filter((d) => d !== "Autre" || event.event_domain.length > 1) : [],
   );
-  const [images, setImages] = useState<Pick<Image, "title" | "url">[]>(() =>
-    (event?.media_association ?? []).map(({ title, url }) => ({ title, url })),
-  );
-  const [isImageModalOpen, setIsImageModalOpen] = useState(false);
+  const [practical, setPractical] = useState<PracticalInfo>(() => event?.practicalInfo ?? {});
   const [submitError, setSubmitError] = useState("");
 
   const timezone = event?.timezone ?? DEFAULT_EVENT_TIMEZONE;
@@ -116,7 +115,7 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
       description: values.description.trim() || undefined,
       address: addressPayload(values.address),
       Domain: domains,
-      Images: images,
+      practicalInfo: cleanPracticalInfo(practical) ?? {},
     };
     if (!datesLocked) {
       payload.StartDate = values.start ? zonedInputToIso(values.start, timezone) : undefined;
@@ -296,44 +295,14 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
 
         <AddressForm register={register} errors={errors} requireAddress={Address_Rules.clubOrEvent} />
 
-        <section aria-labelledby="evt-images" className={sectionClasses}>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-            <h2 id="evt-images" className="text-lg font-semibold text-ink">
-              Images
-            </h2>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<ImagePlus className="w-4 h-4" />}
-              onClick={() => setIsImageModalOpen(true)}
-              disabled={images.length >= 10}
-            >
-              Ajouter une image
-            </Button>
-          </div>
-          {images.length === 0 ? (
-            <p className="text-sm text-ink-muted">Aucune image : un visuel neutre sera affiché.</p>
-          ) : (
-            <ul className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {images.map((img, index) => (
-                <li key={`${img.url}-${index}`} className="relative rounded-xl overflow-hidden border border-line bg-gray-50">
-                  <img src={img.url} alt={img.title} className="w-full h-28 object-cover" />
-                  <div className="flex items-center justify-between gap-2 p-2">
-                    <span className="text-xs text-ink truncate">{img.title}</span>
-                    <button
-                      type="button"
-                      className="text-red-700 hover:text-red-800"
-                      aria-label={`Retirer l'image ${img.title}`}
-                      onClick={() => setImages((list) => list.filter((_, i) => i !== index))}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
+        <section aria-labelledby="evt-practical" className={sectionClasses}>
+          <h2 id="evt-practical" className="text-lg font-semibold text-ink border-b border-line pb-2">
+            Informations pratiques
+          </h2>
+          <PracticalInfoFields value={practical} onChange={setPractical} legend="Ce que les bénévoles doivent savoir (facultatif)" />
         </section>
+
+        {isEdit && eventId !== null && <EventGalleryManager eventId={eventId} />}
 
         <section aria-labelledby="evt-tasks" className={sectionClasses}>
           <h2 id="evt-tasks" className="text-lg font-semibold text-ink border-b border-line pb-2">
@@ -377,14 +346,6 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
           </Button>
         </div>
 
-        <AddImageModal
-          isOpen={isImageModalOpen}
-          onClose={() => setIsImageModalOpen(false)}
-          onAddImage={(image) => {
-            setImages((list) => [...list, { title: image.title, url: image.url }]);
-            setIsImageModalOpen(false);
-          }}
-        />
       </form>
   );
 };

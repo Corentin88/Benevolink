@@ -1,8 +1,9 @@
 import { Link, useParams } from "react-router";
-import { Building2, Info, MapPin, Settings2 } from "lucide-react";
+import { Building2, Check, Heart, Info, MapPin, Settings2, Users } from "lucide-react";
 import PageHeader from "../components/Header";
 import Card from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
+import Button from "../components/ui/Button";
 import LoadingState from "../components/ui/LoadingState";
 import SectionHeader from "../components/ui/SectionHeader";
 import { buttonClasses } from "../components/ui/button.styles";
@@ -10,7 +11,87 @@ import { ClubRoleBadge, ClubStatusBadge, ClubVerifiedBadge } from "../components
 import ClubReputationSection from "../components/club/ClubReputationSection";
 import { getDomainStyle } from "../config/DomainStyle";
 import { useClubId } from "../services/hooks/use-club.service";
+import { useFavoriteToggle } from "../services/hooks/use-favorites";
+import { useClubFollowers } from "../services/hooks/use-personal-space.service";
 import { useAuthStore } from "../store/auth.store";
+import EventCard from "../components/discovery/EventCard";
+import { useDiscoverySearch } from "../services/hooks/use-discovery.service";
+import type { EventCardData } from "../interfaces/Discovery";
+
+/**
+ * Événements à venir de l'association (6.10) : même recherche publique que la découverte
+ * (publiés ou en cours, association active), 6 premiers par date, lien vers tous les résultats.
+ * Aucune donnée supplémentaire sur l'association.
+ */
+const UpcomingEvents = ({ clubId, clubName }: { clubId: number; clubName: string }) => {
+  const search = useDiscoverySearch({ mode: "events", organizations: [clubId], sort: "date", limit: 6 });
+  const items = (search.data?.items ?? []) as EventCardData[];
+  return (
+    <Card elevated as="section" aria-label={`Événements à venir de ${clubName}`}>
+      <SectionHeader as="h2" title="Événements à venir" className="mb-3!" />
+      {search.isLoading ? (
+        <LoadingState label="Chargement des événements…" />
+      ) : items.length === 0 ? (
+        <p className="text-sm text-ink-subtle">Aucun événement à venir pour le moment.</p>
+      ) : (
+        <>
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-cy="club-upcoming-events">
+            {items.map((event) => (
+              <li key={event.id}>
+                <EventCard event={event} variant="compact" />
+              </li>
+            ))}
+          </ul>
+          {(search.data?.total ?? 0) > items.length && (
+            <Link
+              to={`/recherche?organizations=${clubId}`}
+              className="inline-block mt-3 text-sm font-medium text-brand-700 link link-hover"
+            >
+              Voir les {search.data?.total} événements
+            </Link>
+          )}
+        </>
+      )}
+    </Card>
+  );
+};
+
+/** Suivre / Suivi + compteur public d'abonnés (suivre n'est pas adhérer). Visiteur : redirigé vers la connexion. */
+const FollowBox = ({ clubId, clubName }: { clubId: number; clubName: string }) => {
+  const followers = useClubFollowers(clubId);
+  const { active, toggle, pending, error } = useFavoriteToggle("organization", clubId, followers.data?.following ?? false);
+  const count = followers.data?.followers;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-surface-muted p-3 sm:flex-row sm:items-center">
+      <div className="flex-1 min-w-0">
+        <p className="flex items-center gap-1.5 text-sm text-ink" data-cy="followers-count">
+          <Users className="w-4 h-4 text-ink-subtle" aria-hidden="true" />
+          {count === undefined ? "Abonnés" : `${count} abonné${count > 1 ? "s" : ""}`}
+        </p>
+        <p className="text-xs text-ink-muted mt-0.5">
+          Suivre n&apos;est pas adhérer : vous retrouvez ses événements et pouvez être notifié de ses publications.
+        </p>
+        {error && (
+          <p role="alert" className="text-xs text-red-700 mt-1">
+            Action impossible pour le moment. Réessayez.
+          </p>
+        )}
+      </div>
+      <Button
+        variant={active ? "secondary" : "primary"}
+        size="sm"
+        aria-pressed={active}
+        aria-label={active ? `Ne plus suivre ${clubName}` : `Suivre ${clubName}`}
+        loading={pending}
+        icon={active ? <Check className="w-4 h-4" aria-hidden="true" /> : <Heart className="w-4 h-4" aria-hidden="true" />}
+        onClick={toggle}
+        data-cy="follow-button"
+      >
+        {active ? "Suivi" : "Suivre"}
+      </Button>
+    </div>
+  );
+};
 
 /**
  * Fiche publique d'une association. Une association non active n'est renvoyée par
@@ -81,6 +162,8 @@ const ProfileClub = () => {
           </div>
 
           <div className="p-4 sm:p-6 space-y-4">
+            <FollowBox clubId={club.id} clubName={club.name} />
+
             {club.verification === "verified" && (
               <p className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
                 <ClubVerifiedBadge />
@@ -116,6 +199,8 @@ const ProfileClub = () => {
             <p className="text-sm text-ink-subtle">Aucune description.</p>
           )}
         </Card>
+
+        <UpcomingEvents clubId={club.id} clubName={club.name} />
 
         <ClubReputationSection clubId={club.id} clubName={club.name} />
       </div>

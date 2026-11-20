@@ -1,6 +1,6 @@
 import { api } from "../utils/axios-client";
+import type { PracticalInfo } from "../../interfaces/Discovery";
 import type { EventStatus, IEvent, ManagedEventsResponse } from "../../interfaces/Event";
-import type { Image } from "../../interfaces/Image";
 
 export interface HomePageResponse {
     Event: IEvent[]
@@ -23,7 +23,7 @@ export interface EventPayload {
     timezone?: string;
     address?: { num?: string; street?: string; city: string; postal_code: string; country: string };
     Domain?: string[];
-    Images?: Pick<Image, "title" | "url">[];
+    practicalInfo?: PracticalInfo;
 }
 
 // L'API renvoie les domaines sous forme de chaînes ou d'objets event_domain selon la route

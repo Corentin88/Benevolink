@@ -20,6 +20,9 @@ import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-
 import DeleteAccountSection from "./DeleteAccountSection";
 import NotificationPreferencesSection from "./NotificationPreferencesSection";
 import ChatPreferencesSection from "./ChatPreferencesSection";
+import HomePreferencesSection from "./HomePreferencesSection";
+import PrivacySection from "./PrivacySection";
+import PlacesSection from "../../components/places/PlacesSection";
 
 const inputClass = "input input-bordered w-full bg-surface text-ink";
 
@@ -258,7 +261,7 @@ const SessionSection = () => {
   );
 };
 
-/** Paramètres du compte : adresse e-mail, mot de passe, notifications, session, suppression (/parametres). */
+/** Paramètres du compte : adresse e-mail, mot de passe, notifications, lieux, accueil, confidentialité, session, suppression (/parametres). */
 const SettingsPage = () => (
   <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
     <SectionHeader
@@ -274,6 +277,9 @@ const SettingsPage = () => (
     <PasswordSection />
     <NotificationPreferencesSection />
     <ChatPreferencesSection />
+    <PlacesSection />
+    <HomePreferencesSection />
+    <PrivacySection />
     <SessionSection />
     <DeleteAccountSection />
   </div>

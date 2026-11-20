@@ -10,9 +10,22 @@ import { join, resolve } from 'node:path';
  * Écriture atomique (fichier temporaire puis renommage) : un arrêt brutal ne laisse jamais un
  * fichier partiel sous son nom final.
  */
-export type StorageArea = 'quarantine' | 'files' | 'evidence';
-const AREAS: readonly StorageArea[] = ['quarantine', 'files', 'evidence'];
-const KEY = /^[a-f0-9]{32}$/;
+/** Lot 8 : `media` / `media_quarantine` = galerie des événements, distincte des fichiers du chat
+ * (jamais touchée par les balayages ni la purge du chat). Variante d'image : `<clé>-w<largeur>`. */
+export type StorageArea =
+  | 'quarantine'
+  | 'files'
+  | 'evidence'
+  | 'media'
+  | 'media_quarantine';
+const AREAS: readonly StorageArea[] = [
+  'quarantine',
+  'files',
+  'evidence',
+  'media',
+  'media_quarantine',
+];
+const KEY = /^[a-f0-9]{32}(-w(400|800|1600|2560))?$/;
 
 export class StorageKeyError extends Error {}
 

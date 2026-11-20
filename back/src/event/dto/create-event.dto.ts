@@ -10,9 +10,9 @@ import {
   IsTimeZone,
   MaxLength,
   ValidateNested,
+  IsObject,
 } from 'class-validator';
 import { CreateAddressDto } from 'src/address/dto/create-address.dto';
-import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
 
 /**
  * Création d'un événement : toujours en brouillon (BL-EVT-02). La publication est une action
@@ -61,10 +61,12 @@ export class CreateEventDto {
   @IsString({ each: true })
   Domain?: string[];
 
+  // Lot 8 : plus d'images par URL externe (champ `Images` retiré : refusé par la validation,
+  // 400). Les photos passent par la galerie analysée (`POST /event/:id/media`) ; les anciennes
+  // images déjà enregistrées sont conservées telles quelles et ne sont plus modifiables ici.
+
+  /** Lot 8 : informations pratiques facultatives (validées par `sanitizePractical`) ; null efface */
   @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(10)
-  @ValidateNested({ each: true })
-  @Type(() => CreateMediaAssociationDto)
-  Images?: CreateMediaAssociationDto[];
+  @IsObject()
+  practicalInfo?: Record<string, unknown> | null;
 }

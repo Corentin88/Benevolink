@@ -206,7 +206,7 @@ export class SkillService {
           select: { id: true, level: true },
         });
         if (existing) {
-          if (row.level > existing.level) {
+          if ((row.level ?? 0) > (existing.level ?? 0)) {
             await tx.user_skill.update({
               where: { id: existing.id },
               data: { level: row.level },

@@ -135,3 +135,51 @@ export async function processImage(
     }
   });
 }
+
+/** Lot 8 : largeurs des variantes de la galerie des événements. */
+export const VARIANT_WIDTHS = [400, 800, 1600, 2560] as const;
+export type VariantWidth = (typeof VARIANT_WIDTHS)[number];
+
+export interface ImageVariants {
+  width: number;
+  height: number;
+  /** Largeur nominale → WebP (largeur réelle ≤ nominale, jamais d'agrandissement) */
+  files: Map<VariantWidth, Buffer>;
+}
+
+/**
+ * Variantes WebP 400 / 800 / 1600 / 2560 px d'une photo d'événement (6.15) : mêmes protections
+ * que `processImage` (en-tête lu d'abord, bornes, délai, file de traitement, aucune métadonnée,
+ * orientation appliquée). Aucune variante n'agrandit l'image : une photo de 1000 px produit 400,
+ * 800 et une variante « 1600 » à 1000 px.
+ */
+export async function processVariants(
+  input: Buffer,
+  format: ImageFormat,
+): Promise<ImageVariants> {
+  const base = await processImage(input, format);
+  return slot(async () => {
+    const files = new Map<VariantWidth, Buffer>();
+    const longest = Math.max(base.width, base.height);
+    for (const w of VARIANT_WIDTHS) {
+      const target = Math.min(w, longest);
+      try {
+        const data = await sharp(base.buffer, { failOn: 'error', pages: 1 })
+          .timeout({ seconds: IMAGE_LIMITS.timeoutSeconds })
+          .resize({
+            width: target,
+            height: target,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .webp({ quality: IMAGE_LIMITS.quality.webp })
+          .toBuffer();
+        files.set(w, data);
+      } catch {
+        return invalid();
+      }
+      if (w >= longest) break;
+    }
+    return { width: base.width, height: base.height, files };
+  });
+}

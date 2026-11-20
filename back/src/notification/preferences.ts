@@ -17,6 +17,13 @@ export interface NotificationPreferences {
   offerReminderEmail: boolean;
   infoEmail: boolean;
   infoInApp: boolean;
+  /** Lot 8 (6.8) : notifications internes facultatives des favoris et suivis */
+  followedPublication: boolean;
+  favoriteSeat: boolean;
+  favoriteChange: boolean;
+  favoriteReminder: boolean;
+  /** Lot 8 : e-mails des favoris et suivis (désactivés par défaut) */
+  discoveryEmail: boolean;
 }
 
 export const DEFAULT_PREFERENCES: Readonly<NotificationPreferences> = {
@@ -24,6 +31,11 @@ export const DEFAULT_PREFERENCES: Readonly<NotificationPreferences> = {
   offerReminderEmail: true,
   infoEmail: true,
   infoInApp: true,
+  followedPublication: true,
+  favoriteSeat: true,
+  favoriteChange: true,
+  favoriteReminder: false,
+  discoveryEmail: false,
 };
 
 /** Informations non indispensables : notification interne et e-mail désactivables. */
@@ -79,6 +91,21 @@ export const CHAT_KINDS: ReadonlySet<notification_kind> = new Set([
   'chat_expiry_warning',
 ] as notification_kind[]);
 
+/**
+ * Lot 8 (6.8) : favoris et suivis. Préférence interne propre à chaque type ; e-mail seulement si
+ * `discoveryEmail` (désactivé par défaut). Alertes de recherches enregistrées : canal e-mail
+ * décidé par la recherche (option `email` de `notify`), notification interne toujours créée.
+ */
+export const DISCOVERY_KINDS: Readonly<
+  Partial<Record<notification_kind, keyof NotificationPreferences>>
+> = {
+  followed_organization_event: 'followedPublication',
+  favorite_seat_available: 'favoriteSeat',
+  favorite_event_changed: 'favoriteChange',
+  favorite_event_cancelled: 'favoriteChange',
+  favorite_reminder: 'favoriteReminder',
+};
+
 /** Rappels automatiques : validité métier revérifiée juste avant l'envoi de l'e-mail. */
 export const REMINDER_KINDS: ReadonlySet<notification_kind> = new Set([
   'mission_reminder',
@@ -91,6 +118,8 @@ export function wantsEmail(
   prefs: NotificationPreferences,
 ): boolean {
   if (IN_APP_ONLY_KINDS.has(kind)) return false;
+  const discovery = DISCOVERY_KINDS[kind];
+  if (discovery) return prefs[discovery] && prefs.discoveryEmail;
   if (kind === 'mission_reminder') return prefs.missionReminderEmail;
   if (kind === 'waitlist_offer_reminder') return prefs.offerReminderEmail;
   if (INFO_KINDS.has(kind)) return prefs.infoInApp && prefs.infoEmail;
@@ -102,6 +131,8 @@ export function wantsInApp(
   kind: notification_kind,
   prefs: NotificationPreferences,
 ): boolean {
+  const discovery = DISCOVERY_KINDS[kind];
+  if (discovery) return prefs[discovery];
   return !INFO_KINDS.has(kind) || prefs.infoInApp;
 }
 
@@ -111,6 +142,11 @@ export function toPreferences(
     offer_reminder_email: boolean;
     info_email: boolean;
     info_in_app: boolean;
+    followed_publication?: boolean;
+    favorite_seat?: boolean;
+    favorite_change?: boolean;
+    favorite_reminder?: boolean;
+    discovery_email?: boolean;
   } | null,
 ): NotificationPreferences {
   if (!row) return { ...DEFAULT_PREFERENCES };
@@ -119,6 +155,11 @@ export function toPreferences(
     offerReminderEmail: row.offer_reminder_email,
     infoEmail: row.info_email,
     infoInApp: row.info_in_app,
+    followedPublication: row.followed_publication ?? true,
+    favoriteSeat: row.favorite_seat ?? true,
+    favoriteChange: row.favorite_change ?? true,
+    favoriteReminder: row.favorite_reminder ?? false,
+    discoveryEmail: row.discovery_email ?? false,
   };
 }
 

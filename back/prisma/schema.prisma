@@ -22,6 +22,8 @@ model address {
   event        event[]
   organization organization[]
   profil       profil[]
+  /// Lot 8 : adresse spécifique facultative d'une mission (sinon celle de l'événement)
+  task         task[]
 
   @@index([latitude, longitude, id], map: "ADDRESS_index_0")
 }
@@ -87,8 +89,15 @@ model event {
   chat_reports           chat_report[]
   co_organizers          event_co_organizer[]
   principal_transfers    event_principal_transfer[]
+  /// Lot 8 : informations pratiques facultatives (repas, parking, PMR…), voir `practical-info.ts`
+  practical_info         Json?
+  /// Lot 8 : galerie (couverture + 9 photos), favoris
+  media                  event_media[]
+  favorites              favorite_event[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
+  @@index([status, start])
+  @@index([status, published_at])
   @@index([principal_organizer_id])
   @@index([address_id], map: "address_id")
   @@index([organization_id], map: "organization_id")
@@ -179,6 +188,7 @@ model organization {
   karma_account                   karma_account?
   karma_entries                   karma_entry[]
   review_windows                  review_window[]
+  followers                       organization_follow[]
 
   @@index([name, user_id], map: "CLUB_index_0")
   @@index([address_id], map: "address_id")
@@ -340,8 +350,14 @@ model task {
   task_tracking         task_tracking[]
   user_apply_task       user_apply_task[]
   slots                 task_slot[]
+  /// Lot 8 : adresse spécifique facultative (null = adresse de l'événement)
+  address_id            Int?
+  address               address?                @relation(fields: [address_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Lot 8 : informations pratiques propres à la mission (priment sur celles de l'événement)
+  practical_info        Json?
 
   @@index([event_id, type], map: "TASK_index_0")
+  @@index([address_id])
 }
 
 /// Créneau de participation d'une tâche (BL-TASK-01..03) : horaires libres (UTC), capacité positive.
@@ -365,8 +381,10 @@ model task_slot {
   waitlist_offers  waitlist_offer[]
   withdrawals      assignment_withdrawal[]
   karma_events     karma_event[]
+  favorites        favorite_slot[]
 
   @@index([task_id, start])
+  @@index([status, start])
 }
 
 /// Affectation d'un bénévole à un créneau (BL-TASK-03, BL-CAND-05). Depuis 3c : clé technique `id`,
@@ -942,7 +960,9 @@ model user_skill {
   id         Int      @id @unique(map: "id") @default(autoincrement())
   user_id    Int
   skill_name String   @db.VarChar(100)
-  level      Int
+  /// Lot 8 : niveau déclaratif facultatif 1 débutant, 2 intermédiaire, 3 confirmé (null = non
+  /// précisé ; anciennes valeurs 4-5 lues comme « confirmé »). Aucune certification.
+  level      Int?
   created_at DateTime @default(now()) @db.DateTime(0)
   updated_at DateTime @updatedAt @db.DateTime(0)
   user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_skill_ibfk_1")
@@ -1248,6 +1268,13 @@ enum notification_kind {
   /// Lot 7i : nouveau signalement à traiter par l'équipe ; suspension de compte
   chat_report_received
   account_suspension
+  /// Lot 8 : favoris, associations suivies, recherches enregistrées
+  followed_organization_event
+  favorite_seat_available
+  favorite_event_changed
+  favorite_event_cancelled
+  favorite_reminder
+  saved_search_alert
 }
 
 /// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
@@ -1264,6 +1291,14 @@ model notification_preference {
   info_email             Boolean  @default(true)
   /// Notifications internes d'information (désactivées : ni notification ni e-mail)
   info_in_app            Boolean  @default(true)
+  /// Lot 8 (6.8) : notifications internes facultatives des favoris et suivis (activées par défaut)
+  followed_publication   Boolean  @default(true)
+  favorite_seat          Boolean  @default(true)
+  favorite_change        Boolean  @default(true)
+  /// Lot 8 : rappel avant un événement favori, désactivé par défaut
+  favorite_reminder      Boolean  @default(false)
+  /// Lot 8 : e-mails des favoris et suivis, désactivés par défaut
+  discovery_email        Boolean  @default(false)
   updated_at             DateTime @updatedAt @db.DateTime(0)
   user                   user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
@@ -2145,4 +2180,181 @@ model event_principal_transfer {
 
   @@index([event_id, created_at])
   @@index([to_user_id, status])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 8 — découverte, favoris, suivis, lieux, recherches, galerie (CDC §6)
+// Comptes sans clé étrangère vers `user` (aucun verrou parent pendant les transactions métier qui
+// verrouillent `user` FOR UPDATE) : nettoyage explicite à l'anonymisation (`discovery-anonymize.ts`).
+// Aucun résultat de recherche, recommandation, carrousel, urgence ni calendrier n'est persisté.
+// -------------------------------------------------------------------------------------------------
+
+/// Événement favori (6.8) : privé, sans limite fonctionnelle, jamais ajouté automatiquement.
+model favorite_event {
+  user_id    Int
+  event_id   Int
+  created_at DateTime @default(now()) @db.DateTime(0)
+  event      event    @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, event_id])
+  @@index([event_id])
+  @@index([user_id, created_at])
+}
+
+/// Mission favorite au niveau du créneau (6.8). `was_full` : état observé au dernier passage du
+/// traitement des favoris (détection idempotente d'une place libérée, sans toucher aux transactions
+/// de candidature).
+model favorite_slot {
+  user_id    Int
+  slot_id    Int
+  was_full   Boolean   @default(false)
+  checked_at DateTime? @db.DateTime(0)
+  created_at DateTime  @default(now()) @db.DateTime(0)
+  slot       task_slot @relation(fields: [slot_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, slot_id])
+  @@index([slot_id])
+  @@index([user_id, created_at])
+}
+
+/// Association suivie (6.8) : suivre n'est pas adhérer ; compteur public calculé (COUNT),
+/// identité des abonnés jamais exposée à l'association.
+model organization_follow {
+  user_id         Int
+  organization_id Int
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, organization_id])
+  @@index([organization_id])
+}
+
+/// Lieu préféré privé (6.5) : 5 maximum, position APPROXIMATIVE (arrondie ~1 km), jamais de GPS
+/// exact ni d'adresse personnelle obligatoire.
+model user_place {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  name       String   @db.VarChar(60)
+  /// Commune / code postal affichés
+  label      String   @db.VarChar(120)
+  latitude   Float    @db.Float
+  longitude  Float    @db.Float
+  radius_km  Int      @default(20) @db.SmallInt
+  is_primary Boolean  @default(false)
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+
+  @@index([user_id])
+}
+
+enum saved_search_alert {
+  off
+  immediate
+  daily
+  weekly
+}
+
+/// Recherche enregistrée (6.9) : 20 maximum, critères complets (JSON validé, sans GPS exact),
+/// périodes relatives réévaluées à chaque exécution.
+model saved_search {
+  id            Int                @id @default(autoincrement())
+  user_id       Int
+  name          String             @db.VarChar(80)
+  criteria      Json
+  alert         saved_search_alert @default(daily)
+  alert_email   Boolean            @default(false)
+  /// Dernière consultation des résultats (compteur « nouveaux »)
+  seen_at       DateTime           @default(now()) @db.DateTime(0)
+  /// Prochaine évaluation des alertes ; dernier envoi
+  next_check_at DateTime           @default(now()) @db.DateTime(0)
+  last_alert_at DateTime?          @db.DateTime(0)
+  version       Int                @default(0)
+  created_at    DateTime           @default(now()) @db.DateTime(0)
+  updated_at    DateTime           @updatedAt @db.DateTime(0)
+  hits          saved_search_hit[]
+
+  @@index([user_id])
+  @@index([alert, next_check_at])
+}
+
+/// État de déduplication des alertes (6.9) : un résultat (événement `e:<id>` ou créneau `s:<id>`)
+/// par recherche. `active` = compatible au dernier passage ; un retour à la compatibilité
+/// (place libérée) rouvre `matched_at`. `notified_at` nul = nouveau résultat à signaler. Ce n'est
+/// pas un cache de résultats : uniquement l'état nécessaire à l'idempotence des alertes.
+model saved_search_hit {
+  search_id   Int
+  result_key  String       @db.VarChar(24)
+  active      Boolean      @default(true)
+  matched_at  DateTime     @default(now()) @db.DateTime(0)
+  notified_at DateTime?    @db.DateTime(0)
+  search      saved_search @relation(fields: [search_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([search_id, result_key])
+  @@index([search_id, active, notified_at])
+}
+
+/// Historique des 10 dernières recherches textuelles d'un compte connecté (6.3), 90 jours au plus,
+/// désactivable. Texte et libellé de lieu seulement : jamais de coordonnées.
+model search_history {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  query      String   @db.VarChar(120)
+  /// Clé normalisée (casse/accents) : une ligne par recherche distincte
+  query_key  String   @db.VarChar(120)
+  created_at DateTime @default(now()) @db.DateTime(0)
+
+  @@unique([user_id, query_key])
+  @@index([user_id, created_at])
+  @@index([created_at])
+}
+
+/// Préférences de découverte (6.11, 6.13, 6.14) : ligne absente = valeurs par défaut.
+model discovery_preference {
+  user_id              Int      @id
+  /// Personnalisation automatique (recommandations) ; désactivée = sections publiques seules
+  personalization      Boolean  @default(true)
+  search_history       Boolean  @default(true)
+  remember_filters     Boolean  @default(true)
+  /// Sections de l'accueil choisies (ordre) ; null = automatique
+  home_sections        Json?
+  /// Catégories de mission que le bénévole souhaite faire / découvrir (≠ compétences)
+  preferred_categories Json?
+  updated_at           DateTime @updatedAt @db.DateTime(0)
+}
+
+enum event_media_status {
+  quarantined
+  available
+  rejected
+  infected
+  deleted
+}
+
+/// Galerie d'un événement (6.7) : couverture (position 0) + 9 photos. Variantes WebP 400/800/1600/
+/// 2560 px produites par Sharp (sans agrandissement), analysées par ClamAV, stockées dans la zone
+/// `media` (distincte du chat). Servies seulement `available` et selon la visibilité de l'événement.
+model event_media {
+  id              Int                @id @default(autoincrement())
+  event_id        Int
+  uploader_id     Int?
+  storage_key     String             @unique @db.Char(32)
+  status          event_media_status @default(quarantined)
+  position        Int                @default(0) @db.SmallInt
+  alt             String?            @db.VarChar(150)
+  width           Int
+  height          Int
+  /// Largeurs produites (ex. [400, 800, 1600])
+  variants        Json
+  size_bytes      Int
+  sha256          String             @db.Char(64)
+  scan_attempts   Int                @default(0) @db.TinyInt
+  next_scan_at    DateTime?          @db.DateTime(0)
+  scan_claim      String?            @db.VarChar(36)
+  rejected_reason String?            @db.VarChar(40)
+  created_at      DateTime           @default(now()) @db.DateTime(0)
+  updated_at      DateTime           @updatedAt @db.DateTime(0)
+  event           event              @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, status, position])
+  @@index([status, next_scan_at])
 }

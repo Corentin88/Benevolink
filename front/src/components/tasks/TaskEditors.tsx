@@ -5,6 +5,9 @@ import { ModalBody, ModalFooter, ModalHeader } from "../ui/ModalSections";
 import Button from "../ui/Button";
 import Alert from "../ui/Alert";
 import SkillPicker from "./SkillPicker";
+import PracticalInfoFields from "../discovery/PracticalInfoFields";
+import { cleanPracticalInfo } from "../../utils/practical-info";
+import type { PracticalInfo } from "../../interfaces/Discovery";
 import { TASK_PHASE_META, TASK_PHASES } from "../../config/taskDisplay";
 import type { SlotInput, Task, TaskInput, TaskPhase, TaskSlot } from "../../interfaces/Task";
 import type { ITaskPreset } from "../../services/api/TaskPreset.api";
@@ -150,6 +153,15 @@ export const TaskEditorModal = ({
   const [type, setType] = useState<TaskPhase>(task?.type ?? "during");
   const [skills, setSkills] = useState<string[]>(task?.skills ?? []);
   const [category, setCategory] = useState(task?.category ?? "");
+  const [practical, setPractical] = useState<PracticalInfo>(task?.practicalInfo ?? {});
+  const [specific, setSpecific] = useState(!!task?.address);
+  const [addr, setAddr] = useState({
+    num: task?.address?.num ?? "",
+    street: task?.address?.street ?? "",
+    city: task?.address?.city ?? "",
+    postal_code: task?.address?.postal_code ?? "",
+    country: task?.address?.country ?? "France",
+  });
   const { data: catalog = [] } = useMissionCategories();
   // Catégories sélectionnables : non archivées, plus la catégorie actuelle (même archivée)
   const choices = catalog.filter((c) => !c.archived_at || c.name === task?.category);
@@ -174,6 +186,8 @@ export const TaskEditorModal = ({
     setError("");
     if (!name.trim() || !description.trim()) return setError("Le nom et la description sont obligatoires.");
     if (categoryRequired && !category) return setError("Choisissez la catégorie de la mission.");
+    if (specific && (!addr.city.trim() || !addr.postal_code.trim() || !addr.country.trim()))
+      return setError("Renseignez au moins la ville, le code postal et le pays de l'adresse de la mission.");
     const inputs: SlotInput[] = [];
     if (!isEdit) {
       for (const s of slots) {
@@ -185,7 +199,18 @@ export const TaskEditorModal = ({
     setSaving(true);
     try {
       await onSave(
-        { name: name.trim(), description: description.trim(), type, skills, ...(category ? { category } : {}) },
+        {
+          name: name.trim(),
+          description: description.trim(),
+          type,
+          skills,
+          ...(category ? { category } : {}),
+          practicalInfo: cleanPracticalInfo(practical) ?? {},
+          // null : adresse de l'événement
+          address: specific
+            ? { num: addr.num.trim() || undefined, street: addr.street.trim() || undefined, city: addr.city.trim(), postal_code: addr.postal_code.trim(), country: addr.country.trim() }
+            : null,
+        },
         inputs,
       );
       onClose();
@@ -285,6 +310,25 @@ export const TaskEditorModal = ({
           </p>
           <SkillPicker value={skills} onChange={setSkills} fieldClassName={fieldClasses} />
         </fieldset>
+
+        <fieldset className="flex flex-col gap-3">
+          <legend className="text-sm font-medium text-ink mb-1">Lieu de la mission</legend>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input type="checkbox" checked={specific} onChange={(e) => setSpecific(e.target.checked)} />
+            Adresse différente de l'événement
+          </label>
+          {specific && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[5rem_1fr_1fr]">
+              {([["num", "N°"], ["street", "Rue"], ["city", "Ville"], ["postal_code", "Code postal"], ["country", "Pays"]] as const).map(([key, label]) => (
+                <label key={key} className={`text-xs text-ink-muted ${key === "street" ? "col-span-2 sm:col-span-1" : ""}`}>
+                  {label}
+                  <input className={`${fieldClasses} mt-1`} value={addr[key]} onChange={(e) => setAddr((a) => ({ ...a, [key]: e.target.value }))} />
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
+        <PracticalInfoFields value={practical} onChange={setPractical} legend="Informations pratiques de la mission (facultatif)" />
 
         {!isEdit && (
           <fieldset className="flex flex-col gap-3">

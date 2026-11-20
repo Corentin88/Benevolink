@@ -12,6 +12,8 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Award,
+  BookmarkCheck,
+  CalendarRange,
   Bell,
   ClipboardCheck,
   Building2,
@@ -20,11 +22,13 @@ import {
   CalendarDays,
   CalendarPlus,
   CalendarSearch,
+  Heart,
   History,
   LayoutDashboard,
   Mail,
   MessageCircle,
   Map as MapIcon,
+  Search,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -80,6 +84,7 @@ export function getUserSpaces(user: SessionUser, isOrganizer = false): UserSpace
 /** Liens principaux, visibles dans la barre (desktop) et en tête du menu mobile. */
 export const PUBLIC_NAV: NavItem[] = [
   { label: "Événements", to: "/", icon: CalendarSearch, end: true },
+  { label: "Rechercher", to: "/recherche", icon: Search },
   { label: "Carte", to: "/geo-localisation", icon: MapIcon },
 ];
 
@@ -91,10 +96,13 @@ export function getSpaceNav(space: UserSpace, isMember = true): NavItem[] {
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
+        { label: "Mes favoris", to: "/mes-favoris", icon: Heart },
+        { label: "Mes recherches", to: "/mes-recherches", icon: BookmarkCheck },
+        { label: "Mes engagements", to: "/mes-engagements", icon: CalendarRange },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
-        { label: "Mon engagement", to: "/mon-engagement", icon: Award },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
         { label: "Mes conversations", to: "/mes-conversations", icon: MessageCircle },
+        { label: "Mon engagement", to: "/mon-engagement", icon: Award },
       ];
     case "organizer":
       return [

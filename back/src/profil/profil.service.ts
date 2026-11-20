@@ -144,7 +144,7 @@ export class ProfilService {
           data: [...byKey.entries()].map(([key, s]) => ({
             user_id: userId,
             skill_name: canonical.get(key)!,
-            level: s.level,
+            level: s.level ?? null,
           })),
           skipDuplicates: true,
         });

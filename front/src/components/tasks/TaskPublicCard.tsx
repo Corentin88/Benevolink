@@ -3,6 +3,7 @@ import { Clock, Users } from "lucide-react";
 import Badge from "../ui/Badge";
 import { SLOT_AVAILABILITY_META, TASK_PHASE_META } from "../../config/taskDisplay";
 import type { Task, TaskSlot } from "../../interfaces/Task";
+import PracticalInfoList from "../discovery/PracticalInfoList";
 import { formatSlot } from "../../utils/event-time";
 
 /** Ligne d'un créneau : horaires (fuseau de l'événement), places restantes, disponibilité. */
@@ -68,6 +69,13 @@ const TaskPublicCard = ({
         ))}
       </div>
       {task.description && <p className="text-sm text-ink-muted whitespace-pre-line">{task.description}</p>}
+      {task.address && (
+        <p className="text-xs text-ink-muted">
+          <Badge tone="info">Adresse spécifique</Badge>{" "}
+          {[task.address.num, task.address.street, task.address.postal_code, task.address.city].filter(Boolean).join(" ")}
+        </p>
+      )}
+      <PracticalInfoList info={task.practicalInfo} />
       {task.skills.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-ink-subtle">Compétences recherchées :</span>

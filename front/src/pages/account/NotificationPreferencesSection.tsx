@@ -193,6 +193,51 @@ const NotificationPreferencesSection = () => {
             </div>
           </fieldset>
 
+          <fieldset>
+            <legend className="text-sm font-semibold text-ink">Favoris et associations suivies</legend>
+            <p className="text-xs text-ink-muted mt-1">
+              Ces notifications vous préviennent, dans la cloche, de ce qui concerne vos favoris et les associations que
+              vous suivez. Suivre une association n&apos;est pas adhérer. Les e-mails ne partent que si vous les activez.
+            </p>
+            <div className="divide-y divide-line">
+              <Toggle
+                label="Publication d'une association suivie"
+                hint="Un nouvel événement publié par une association que vous suivez."
+                checked={prefs.followedPublication}
+                busy={pending === "followedPublication"}
+                onChange={(v) => set("followedPublication", v)}
+              />
+              <Toggle
+                label="Place disponible sur un favori"
+                hint="Une place se libère sur un événement ou une mission de vos favoris."
+                checked={prefs.favoriteSeat}
+                busy={pending === "favoriteSeat"}
+                onChange={(v) => set("favoriteSeat", v)}
+              />
+              <Toggle
+                label="Changement sur un favori"
+                hint="Horaire modifié, événement annulé ou mission supprimée."
+                checked={prefs.favoriteChange}
+                busy={pending === "favoriteChange"}
+                onChange={(v) => set("favoriteChange", v)}
+              />
+              <Toggle
+                label="Rappel de favori"
+                hint="Un rappel dans la cloche avant le début d'un événement mis en favori."
+                checked={prefs.favoriteReminder}
+                busy={pending === "favoriteReminder"}
+                onChange={(v) => set("favoriteReminder", v)}
+              />
+              <Toggle
+                label="Recevoir ces informations par e-mail"
+                hint="Un e-mail pour chacune de ces notifications activées ci-dessus."
+                checked={prefs.discoveryEmail}
+                busy={pending === "discoveryEmail"}
+                onChange={(v) => set("discoveryEmail", v)}
+              />
+            </div>
+          </fieldset>
+
           <div aria-live="polite" className="min-h-5">
             {update.isError ? (
               <Alert>{getApiErrorMessage(update.error, "Préférence non enregistrée. Réessayez.")}</Alert>

@@ -1,3 +1,4 @@
+import { anonymizeDiscovery } from 'src/discovery/discovery-anonymize';
 import { anonymizeReviews } from 'src/review/review-anonymize';
 import { anonymizeChatRoles } from 'src/chat/chat-anonymize';
 import {
@@ -332,6 +333,8 @@ export class AccountDeletionService {
       await anonymizeReviews(tx, userId);
       // Chat (lot 7a) : désignations closes, principal désigné effacé
       await anonymizeChatRoles(tx, userId);
+      // Découverte (lot 8) : favoris, suivis, lieux, recherches, historique, préférences
+      await anonymizeDiscovery(tx, userId);
       await tx.user.update({
         where: { id: userId },
         data: {

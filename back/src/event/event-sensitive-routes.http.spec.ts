@@ -65,7 +65,6 @@ const validEvent = () => ({
     country: 'France',
   },
   Domain: ['Sport'],
-  Images: [{ title: 'Affiche', url: 'https://example.org/affiche.png' }],
 });
 
 /** Événement complet renvoyé par findUnique avec `include` (réponse de l'API). */
@@ -119,6 +118,8 @@ describe('Routes événementielles sensibles (HTTP)', () => {
       delete: jest.fn(),
     },
     event_status_history: { findMany: jest.fn().mockResolvedValue([]) },
+    // Lot 8 : galerie publique de la fiche
+    event_media: { findMany: jest.fn().mockResolvedValue([]) },
     task_assign: { count: jest.fn().mockResolvedValue(0) },
     user_apply_task: { count: jest.fn().mockResolvedValue(0) },
     assignment_reconfirmation: { count: jest.fn().mockResolvedValue(0) },
@@ -293,25 +294,25 @@ describe('Routes événementielles sensibles (HTTP)', () => {
         .expect(400);
     });
 
-    it('image : organization_id transmis n’est pas écrit (seuls title et url)', async () => {
+    it('lot 8 : images par URL refusées (400), aucun média écrit', async () => {
       const body: any = validEvent();
-      body.Images = [
-        {
-          title: 'Affiche',
-          url: 'https://example.org/a.png',
-          organization_id: 99,
-          event_id: 1,
-        },
-      ];
+      body.Images = [{ title: 'Affiche', url: 'https://example.org/a.png' }];
       await request(app.getHttpServer())
         .post('/event')
         .set(owner())
         .send(body)
+        .expect(400);
+      expect(prisma.event.create).not.toHaveBeenCalled();
+    });
+
+    it('lot 8 : création sans image externe (galerie analysée seulement)', async () => {
+      await request(app.getHttpServer())
+        .post('/event')
+        .set(owner())
+        .send(validEvent())
         .expect(201);
-      const { media_association } = prisma.event.create.mock.calls[0][0].data;
-      expect(media_association.create).toEqual([
-        { title: 'Affiche', url: 'https://example.org/a.png' },
-      ]);
+      const { data } = prisma.event.create.mock.calls[0][0];
+      expect(data.media_association).toBeUndefined();
     });
 
     it('association suspendue → 409 (aucun événement créé)', async () => {

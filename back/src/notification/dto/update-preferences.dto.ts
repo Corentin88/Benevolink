@@ -17,4 +17,25 @@ export class UpdateNotificationPreferencesDto {
   @IsOptional()
   @IsBoolean()
   infoInApp?: boolean;
+
+  /** Lot 8 : favoris et associations suivies */
+  @IsOptional()
+  @IsBoolean()
+  followedPublication?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  favoriteSeat?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  favoriteChange?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  favoriteReminder?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  discoveryEmail?: boolean;
 }

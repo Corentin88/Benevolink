@@ -66,6 +66,10 @@ import ChatPage from "./pages/chat/ChatPage";
 import ModerationPage from "./pages/moderation/ModerationPage";
 import ChatReportsAdminPage from "./pages/admin/chat/ChatReportsAdminPage";
 import EventCapabilityGuard from "./components/events/EventCapabilityGuard";
+import SearchPage from "./pages/discovery/SearchPage";
+import MySearchesPage from "./pages/discovery/MySearchesPage";
+import MyFavoritesPage from "./pages/favorites/MyFavoritesPage";
+import MyEngagementsPage from "./pages/engagements/MyEngagementsPage";
 
 const queryClient = new QueryClient();
 const App = () => {
@@ -98,6 +102,8 @@ const App = () => {
               <Route path="/club/:id" element={<ProfilClub />} />
               <Route path="/geo-localisation" element={<GeoCodingLocation />} />
               <Route path="/event/:id" element={<EventDetailPage />} />
+              {/* Lot 8 : recherche publique (liste, carte, combinée) */}
+              <Route path="/recherche" element={<SearchPage />} />
               <Route path="/conditions" element={<ConditionsPage />} />
               <Route path="/verifier-email" element={<VerifyEmailPage />} />
               <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
@@ -129,6 +135,10 @@ const App = () => {
                 {/* Bénévole : réponses aux changements d'horaires de ses missions */}
                 <Route path="/mes-reconfirmations" element={<MyReconfirmationsPage />} />
                 <Route path="/mes-candidatures" element={<MyApplicationsPage />} />
+                {/* Lot 8 : favoris, recherches enregistrées, calendrier des engagements */}
+                <Route path="/mes-favoris" element={<MyFavoritesPage />} />
+                <Route path="/mes-recherches" element={<MySearchesPage />} />
+                <Route path="/mes-engagements" element={<MyEngagementsPage />} />
                 <Route path="/mes-notifications" element={<MyNotificationsPage />} />
                 {/* Conversations des événements : droits d'accès revérifiés par l'API à chaque appel */}
                 <Route path="/mes-conversations/:roomId?" element={<ChatPage />} />
