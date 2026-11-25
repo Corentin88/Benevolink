@@ -27,6 +27,7 @@ import { useHome, useHomeSections } from "../services/hooks/use-discovery.servic
 import type { EventCardData, HomeSection, HomeShortcuts, MissionCardData } from "../interfaces/Discovery";
 import { formatMissionWhen } from "../utils/discovery-format";
 import { searchUrl, serializeCriteria } from "../utils/search-criteria";
+import { homeBlocks } from "../utils/home-sections";
 
 interface Shortcut {
   key: string;
@@ -49,13 +50,36 @@ function shortcutList(s: HomeShortcuts): Shortcut[] {
   ].filter((item) => item.count > 0);
 }
 
-const SectionItems = ({ section }: { section: HomeSection }) => {
+const SLOGAN = "L’endroit où l’envie d’aider prend vie, pour faire vivre ensemble chaque événement.";
+
+const SectionItems = ({ section, compact = false }: { section: HomeSection; compact?: boolean }) => {
   const items =
     section.kind === "missions"
       ? (section.items as MissionCardData[]).map((m) => ({ id: m.slotId, node: <MissionCard mission={m} /> }))
       : (section.items as EventCardData[]).map((e) => ({ id: e.id, node: <EventCard event={e} /> }));
-  return <Carousel title={section.title} items={items} seeAllTo={section.seeAll ? searchUrl(section.seeAll) : null} />;
+  return (
+    <Carousel
+      title={section.title}
+      items={items}
+      seeAllTo={section.seeAll ? searchUrl(section.seeAll) : null}
+      layout={compact ? "grid" : "scroll"}
+    />
+  );
 };
+
+/** Présentation Bénévolink : logo et slogan, animation d'entrée jouée une fois (index.css). */
+const HomeHero = () => (
+  <div className="flex flex-col items-center text-center">
+    <h1 className="bl-hero-logo">
+      <span className="bl-hero-shine relative block aspect-[3/2] w-40 overflow-hidden sm:w-52">
+        {/* Logo carré à marges transparentes : cadrage 3:2 centré sur le dessin */}
+        <img src="/logo.png" alt="Bénévolink" width={1024} height={1024} className="h-full w-full object-cover" />
+      </span>
+    </h1>
+    <p className="bl-hero-slogan mt-2 max-w-xl text-balance text-lg font-medium text-ink sm:text-xl">{SLOGAN}</p>
+  </div>
+);
+
 
 /** Vrai quand l'élément approche de l'écran (ou après un court délai) : chargement progressif. */
 function useNearViewport(): [React.RefObject<HTMLDivElement | null>, boolean] {
@@ -108,13 +132,8 @@ const HomePage = () => {
   return (
     <div className="px-4 py-6 sm:py-8">
       <div className="mx-auto flex max-w-6xl flex-col gap-8">
-        <section aria-labelledby="home-title" className="flex flex-col gap-4">
-          <div>
-            <h1 id="home-title" className="text-2xl font-bold text-ink sm:text-3xl">
-              Trouvez votre prochaine mission de bénévolat
-            </h1>
-            <p className="mt-1 text-sm text-ink-muted">Événements et missions près de chez vous, pour agir avec les associations locales.</p>
-          </div>
+        <section aria-label="Rechercher une mission" className="flex flex-col gap-4">
+          <HomeHero />
           <Card elevated className="flex flex-col gap-3">
             <SearchBox value={query} onChange={setQuery} onSubmit={goSearch} />
             <PlaceField value={place} onChange={setPlace} />
@@ -187,9 +206,17 @@ const HomePage = () => {
 
         {data && (
           <div className="flex flex-col gap-8" data-cy="home-sections">
-            {sections.map((section) => (
-              <SectionItems key={section.key} section={section} />
-            ))}
+            {homeBlocks(sections).map((block) =>
+              block.compact ? (
+                <div key={block.sections.map((s) => s.key).join("+")} className="grid gap-8 lg:grid-cols-2">
+                  {block.sections.map((section) => (
+                    <SectionItems key={section.key} section={section} compact />
+                  ))}
+                </div>
+              ) : (
+                <SectionItems key={block.section.key} section={block.section} />
+              ),
+            )}
           </div>
         )}
 

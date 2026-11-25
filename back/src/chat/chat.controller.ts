@@ -54,6 +54,7 @@ import { previewToken } from './chat-preview';
 import { PreviewQueryDto } from './dto/moderation.dto';
 import { Public } from 'src/utils/decorators/public-decorators';
 import { corsOrigins } from 'src/utils/cors-origins';
+import { publicPrefix } from 'src/utils/public-prefix';
 import { PrincipalTransferService } from './principal-transfer.service';
 
 /**
@@ -224,7 +225,8 @@ export class ChatController {
         code: 'PREVIEW_UNAVAILABLE',
       });
     const { token, expiresAt } = previewToken(id, req.user.userId);
-    const origin = `${req.protocol}://${req.get('host')}`;
+    // Derrière le proxy nginx du frontend : même origine que la page, préfixe `/api`
+    const origin = `${req.protocol}://${req.get('host')}${publicPrefix(req.headers['x-forwarded-prefix'])}`;
     return {
       url: `${origin}/chat/attachments/${id}/preview?token=${encodeURIComponent(token)}`,
       expiresAt,

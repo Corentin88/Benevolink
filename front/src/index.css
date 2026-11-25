@@ -85,11 +85,66 @@
   );
 }
 
+/* Menu compte : changement de vue discret (rubrique ↔ sous-menu) */
+@keyframes ds-menu-in {
+  from { opacity: 0; transform: translateX(6px); }
+  to { opacity: 1; transform: none; }
+}
+.ds-menu-view {
+  animation: ds-menu-in 160ms ease-out;
+}
+
+/* Accueil : présentation Bénévolink, jouée une seule fois au chargement */
+@keyframes bl-hero-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes bl-hero-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes bl-hero-shine {
+  from { transform: translateX(-120%) skewX(-18deg); }
+  to { transform: translateX(220%) skewX(-18deg); }
+}
+.bl-hero-logo {
+  animation: bl-hero-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bl-hero-slogan {
+  animation: bl-hero-fade 600ms ease-out 280ms both;
+}
+/* Reflet ponctuel limité à la forme du logo (masque = l'image elle-même) */
+.bl-hero-shine {
+  -webkit-mask-image: url("/logo.png");
+  mask-image: url("/logo.png");
+  -webkit-mask-size: cover;
+  mask-size: cover;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.bl-hero-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  animation: bl-hero-shine 1100ms ease-in-out 900ms 1 both;
+}
+
 /* Respect de la préférence « réduire les animations » pour les composants du DS */
 @media (prefers-reduced-motion: reduce) {
   .ds-motion {
     transition: none !important;
     transform: none !important;
+  }
+  .ds-menu-view,
+  .bl-hero-logo,
+  .bl-hero-slogan {
+    animation: none !important;
+  }
+  .bl-hero-shine::after {
+    display: none;
   }
 }
 

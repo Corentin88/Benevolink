@@ -88,76 +88,127 @@ export const PUBLIC_NAV: NavItem[] = [
   { label: "Carte", to: "/geo-localisation", icon: MapIcon },
 ];
 
-/** Liens propres à chaque espace (menu compte + menu mobile). */
-export function getSpaceNav(space: UserSpace, isMember = true): NavItem[] {
-  switch (space) {
-    case "volunteer":
-      return [
+/** Rubriques du menu « Mon compte » (recette UX : menu compact à sous-menus). */
+export type MenuGroupKey = "volunteer" | "organizer" | "discovery" | "account";
+
+export interface MenuGroup {
+  key: MenuGroupKey;
+  title: string;
+  /** Résumé affiché sous le titre de la rubrique */
+  hint: string;
+  icon: LucideIcon;
+  items: NavItem[];
+}
+
+/**
+ * Menu compte : quatre rubriques au plus, chacune ouverte dans le même panneau.
+ * Visibilité = espaces réels du compte (miroir de PrivateRoute / OrganizerRoute) :
+ * - bénévole et « Favoris et recherches » : comptes non admin ;
+ * - organisateur : membre d'une association, délégué d'un événement ou admin ;
+ *   sinon, tout compte non admin peut y créer une association ;
+ * - « Mon compte et paramètres » : tout compte connecté.
+ * `isMember` : membre d'une association (ou admin), seul à pouvoir créer un événement.
+ */
+export function getMenuGroups(user: SessionUser, isOrganizer = false, isMember = isOrganizer): MenuGroup[] {
+  if (!user?.id) return [];
+  const admin = user.role === "admin";
+  const member = isMember || admin;
+  const groups: MenuGroup[] = [];
+
+  if (!admin) {
+    groups.push({
+      key: "volunteer",
+      title: SPACE_LABELS.volunteer,
+      hint: "Profil, candidatures, missions",
+      icon: UserRound,
+      items: [
         { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
         { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
         { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
-        { label: "Mes favoris", to: "/mes-favoris", icon: Heart },
-        { label: "Mes recherches", to: "/mes-recherches", icon: BookmarkCheck },
         { label: "Mes engagements", to: "/mes-engagements", icon: CalendarRange },
         { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
         { label: "Mes conversations", to: "/mes-conversations", icon: MessageCircle },
         { label: "Mon engagement", to: "/mon-engagement", icon: Award },
-      ];
-    case "organizer":
-      return [
+      ],
+    });
+  }
+
+  if (isOrganizer || admin) {
+    groups.push({
+      key: "organizer",
+      title: SPACE_LABELS.organizer,
+      hint: "Associations, événements, évaluations",
+      icon: Building2,
+      items: [
         { label: "Mes associations", to: "/mes-associations", icon: Building2 },
         { label: "Mes événements", to: "/mes-evenements", icon: CalendarDays },
         // Création réservée aux membres d'une association (un délégué n'a aucun droit global)
-        ...(isMember ? [{ label: "Créer un événement", to: "/event/create", icon: CalendarPlus }] : []),
+        ...(member ? [{ label: "Créer un événement", to: "/event/create", icon: CalendarPlus }] : []),
+        // Tout compte peut créer une association, y compris un délégué non membre
+        ...(member ? [] : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
         { label: "Évaluations à faire", to: "/notifications", icon: ClipboardCheck },
-      ];
-    case "admin":
-      return [{ label: "Administration", to: "/admin", icon: ShieldCheck }];
+      ],
+    });
+  } else {
+    groups.push({
+      key: "organizer",
+      title: SPACE_LABELS.organizer,
+      hint: "Créer une association",
+      icon: Building2,
+      items: [{ label: "Créer une association", to: "/club/create", icon: Building2 }],
+    });
   }
+
+  if (!admin) {
+    groups.push({
+      key: "discovery",
+      title: "Favoris et recherches",
+      hint: "Favoris, recherches enregistrées",
+      icon: Heart,
+      items: [
+        { label: "Mes favoris", to: "/mes-favoris", icon: Heart },
+        { label: "Mes recherches", to: "/mes-recherches", icon: BookmarkCheck },
+      ],
+    });
+  }
+
+  groups.push({
+    key: "account",
+    title: "Mon compte et paramètres",
+    hint: "Notifications, invitations, paramètres",
+    icon: Settings,
+    items: [
+      { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
+      { label: "Modération et signalements", to: "/moderation", icon: ShieldAlert },
+      { label: "Invitations", to: "/invitations", icon: Mail },
+      { label: "Paramètres du compte", to: "/parametres", icon: Settings },
+    ],
+  });
+  return groups;
 }
 
-/** Raccourci mis en avant dans la barre desktop pour chaque espace. */
+/** Rubrique contenant l'URL courante (sous-menu ouvert d'emblée). */
+export function groupForPath(groups: MenuGroup[], pathname: string): MenuGroupKey | null {
+  const hit = groups.find((g) =>
+    g.items.some((item) => (item.end ? pathname === item.to : pathname === item.to || pathname.startsWith(`${item.to}/`))),
+  );
+  return hit?.key ?? null;
+}
+
+/**
+ * Raccourcis de la barre desktop. « Mes associations » n'y figure plus : il est dans la
+ * rubrique « Espace organisateur » du menu compte.
+ */
 export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem | null {
   switch (space) {
     case "volunteer":
       return { label: "Mon espace", to: "/profile-benevole/ProfileMain", icon: UserRound };
     case "organizer":
-      return user?.id ? { label: "Mes associations", to: "/mes-associations", icon: Building2 } : null;
+      return null;
     case "admin":
-      return { label: "Administration", to: "/admin", icon: ShieldCheck };
+      return user?.id ? { label: "Administration", to: "/admin", icon: ShieldCheck } : null;
   }
-}
-
-/**
- * Liens communs à tout utilisateur connecté : invitations (gestion d'association,
- * transferts), paramètres du compte, et « Créer une association » tant que
- * l'espace organisateur n'est pas ouvert (tout compte peut en créer une).
- */
-export function getAccountNav(user: SessionUser, isOrganizer = false, isMember = isOrganizer): NavItem[] {
-  if (!user?.id) return [];
-  return [
-    ...(isMember || user.role === "admin"
-      ? []
-      : [{ label: "Créer une association", to: "/club/create", icon: Building2 }]),
-    { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
-    { label: "Modération et signalements", to: "/moderation", icon: ShieldAlert },
-    { label: "Invitations", to: "/invitations", icon: Mail },
-    { label: "Paramètres du compte", to: "/parametres", icon: Settings },
-  ];
-}
-
-export function getNavSections(user: SessionUser, isOrganizer = false, isMember = isOrganizer): NavSection[] {
-  const sections: NavSection[] = getUserSpaces(user, isOrganizer).map((space) => ({
-    space,
-    title: SPACE_LABELS[space],
-    items: getSpaceNav(space, isMember || user?.role === "admin"),
-  }));
-  const accountItems = getAccountNav(user, isOrganizer, isMember);
-  if (accountItems.length > 0) {
-    sections.push({ space: "account", title: "Mon compte", items: accountItems });
-  }
-  return sections;
 }
 
 /** Navigation de l'espace d'administration (AdminLayout). */
