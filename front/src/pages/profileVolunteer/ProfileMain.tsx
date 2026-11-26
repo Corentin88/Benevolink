@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Settings, UserRound } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import Alert from "../../components/ui/Alert";
+import Avatar from "../../components/ui/Avatar";
+import AvatarField from "../../components/images/AvatarField";
 import Button from "../../components/ui/Button";
 import Card from "../../components/ui/Card";
 import EmptyState from "../../components/ui/EmptyState";
@@ -20,7 +22,6 @@ interface ProfileForm {
   last_name: string;
   description: string;
   phone_number: string;
-  profil_picture: string;
   num: string;
   street: string;
   city: string;
@@ -35,40 +36,12 @@ const toForm = (p: Profil): ProfileForm => ({
   last_name: p.last_name ?? "",
   description: p.description ?? "",
   phone_number: p.phone_number ?? "",
-  profil_picture: p.profil_picture ?? "",
   num: p.address?.num ?? "",
   street: p.address?.street ?? "",
   city: p.address?.city ?? "",
   postal_code: p.address?.postal_code ?? "",
   country: p.address?.country ?? "",
 });
-
-/** Avatar : photo par URL, repli sur les initiales si absente ou illisible. */
-const Avatar = ({ url, first, last }: { url?: string; first: string; last: string }) => {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const initials = `${first.charAt(0)}${last.charAt(0)}`.toUpperCase() || "?";
-  const fullName = `${first} ${last}`.trim();
-  if (url && failedUrl !== url) {
-    return (
-      <img
-        src={url}
-        alt={`Photo de ${fullName}`}
-        referrerPolicy="no-referrer"
-        onError={() => setFailedUrl(url)}
-        className="w-20 h-20 rounded-full object-cover bg-gray-100 shrink-0"
-      />
-    );
-  }
-  return (
-    <div
-      className="w-20 h-20 shrink-0 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-2xl font-semibold"
-      role="img"
-      aria-label={`Initiales de ${fullName}`}
-    >
-      {initials}
-    </div>
-  );
-};
 
 const Field = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => (
   <label className="block">
@@ -106,7 +79,6 @@ const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => voi
         last_name: v.last_name.trim(),
         description: v.description.trim(),
         phone_number: v.phone_number.trim() || undefined,
-        profil_picture: v.profil_picture.trim() || undefined,
         ...(hasAddress
           ? {
               address: {
@@ -126,8 +98,7 @@ const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => voi
     },
   });
 
-  const [pictureRaw, firstName, lastName] = useWatch({ control, name: ["profil_picture", "first_name", "last_name"] });
-  const pictureUrl = (pictureRaw ?? "").trim();
+  const [firstName, lastName] = useWatch({ control, name: ["first_name", "last_name"] });
   const required = { required: "Champ obligatoire." };
   const addressRequired = (value: string, all: ProfileForm) =>
     ![all.num, all.street, all.city, all.postal_code, all.country].some((x) => x.trim()) ||
@@ -137,17 +108,8 @@ const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => voi
   return (
     <Card elevated>
       <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
-        <div className="flex items-center gap-4">
-          <Avatar
-            url={/^https?:\/\//i.test(pictureUrl) ? pictureUrl : undefined}
-            first={firstName ?? ""}
-            last={lastName ?? ""}
-          />
-          <p className="text-xs text-ink-subtle">
-            Aperçu de la photo. Le téléversement de fichier n&apos;est pas disponible : indiquez l&apos;adresse (URL) d&apos;une
-            image.
-          </p>
-        </div>
+        <AvatarField legacyPicture={profile.profil_picture} first={firstName} last={lastName} />
+        <p className="text-xs text-ink-subtle">La photo est enregistrée dès son envoi, indépendamment du bouton « Enregistrer ».</p>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Prénom" error={errors.first_name?.message}>
@@ -165,15 +127,6 @@ const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => voi
               {...register("phone_number", {
                 pattern: { value: /^[0-9 +().-]*$/, message: "Chiffres, espaces et + ( ) . - uniquement." },
               })}
-            />
-          </Field>
-          <Field label="Photo (URL https)" error={errors.profil_picture?.message}>
-            <input
-              className={inputClass}
-              type="url"
-              maxLength={255}
-              placeholder="https://…"
-              {...register("profil_picture", { pattern: { value: /^(https?:\/\/\S*)?$/i, message: "URL http(s) attendue." } })}
             />
           </Field>
         </div>
@@ -231,7 +184,13 @@ const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => voi
 /** Onglet « Profil » : informations personnelles (lecture / édition). */
 const ProfileMain = () => {
   const { data: profile, isLoading, isError, refetch } = useProfil();
-  const [editing, setEditing] = useState(false);
+  // `?modifier=1` (lien « Modifier mon profil » du tableau de bord) : formulaire ouvert d'emblée
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [editing, setEditingState] = useState(() => searchParams.get("modifier") === "1");
+  const setEditing = (value: boolean) => {
+    setEditingState(value);
+    if (!value && searchParams.has("modifier")) setSearchParams({}, { replace: true });
+  };
 
   if (isLoading) return <LoadingState label="Chargement du profil…" />;
 
@@ -287,7 +246,7 @@ const ProfileMain = () => {
       ) : (
         <Card elevated>
           <div className="flex items-center gap-4 mb-5">
-            <Avatar url={profile.profil_picture} first={profile.first_name} last={profile.last_name} />
+            <Avatar src={profile.profil_picture} first={profile.first_name} last={profile.last_name} size="xl" label={`Photo de ${profile.first_name} ${profile.last_name}`.trim()} />
             <p className="text-lg font-semibold text-ink break-words min-w-0">
               {profile.first_name} {profile.last_name}
             </p>

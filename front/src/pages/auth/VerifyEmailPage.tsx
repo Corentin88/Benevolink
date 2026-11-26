@@ -22,8 +22,10 @@ const VerifyEmailPage = () => {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const isOrganizer = useIsOrganizer();
-  const verify = useVerifyEmail();
-  const { mutate: verifyToken } = verify;
+  const { mutateAsync: verifyToken } = useVerifyEmail();
+  // Résultat gardé dans l'état de la page : l'état de la mutation n'était pas toujours répercuté
+  // (recette E2E : réponse 200 reçue, page restée sur « Vérification… »)
+  const [outcome, setOutcome] = useState<{ status: "pending" | "success" | "error"; error?: unknown }>({ status: "pending" });
 
   // Jeton conservé en mémoire uniquement ; l'URL est nettoyée dès le premier rendu
   const [token] = useState(consumeUrlToken);
@@ -38,13 +40,16 @@ const VerifyEmailPage = () => {
   useEffect(() => {
     if (!token || requested.current) return;
     requested.current = true;
-    verifyToken(token);
+    verifyToken(token).then(
+      () => setOutcome({ status: "success" }),
+      (error: unknown) => setOutcome({ status: "error", error }),
+    );
   }, [token, verifyToken]);
 
-  const isPending = !!token && (verify.isPending || verify.isIdle);
-  const isSuccess = verify.isSuccess;
+  const isPending = !!token && outcome.status === "pending";
+  const isSuccess = outcome.status === "success";
   // 400 = lien invalide ou expiré ; autre erreur = problème réseau / serveur
-  const isInvalidLink = !token || getApiErrorStatus(verify.error) === 400;
+  const isInvalidLink = !token || getApiErrorStatus(outcome.error) === 400;
 
   const spaceShortcut = getUserSpaces(user, isOrganizer)
     .map((space) => getSpaceShortcut(space, user))

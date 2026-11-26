@@ -27,6 +27,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { AntivirusService } from 'src/antivirus/antivirus.service';
+import { ImagePipelineService } from 'src/antivirus/image-pipeline.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { fakeClamd } from 'src/antivirus/testing/fake-clamd';
 import { png } from 'src/antivirus/testing/fixtures';
@@ -248,6 +249,7 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
         GeoService,
         AntivirusService,
         FileStorageService,
+        ImagePipelineService,
       ],
     }).compile();
     prisma = moduleRef.get(PrismaService);
@@ -487,6 +489,11 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
         (p) => p.kind === 'mission' && p.slotIds.includes(slots['nancy.0.0']),
       ),
     ).toBe(true);
+    // Liste des points superposés : date et association sur chaque point
+    for (const p of map.points) {
+      expect(p.start === null || !Number.isNaN(Date.parse(p.start))).toBe(true);
+      expect(p).toHaveProperty('organizationName');
+    }
   });
 
   it('pagination stable (6.15)', async () => {
@@ -937,6 +944,23 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
         (s) => !['recommended', 'favorites', 'followed'].includes(s.key),
       ),
     ).toBe(true);
+    // Raccourci « Candidatures à traiter » : lien direct quand un seul événement est concerné
+    const team = await home.home({}, users.owner.userId);
+    const pendingEvents = new Set(
+      (
+        await prisma.user_apply_task.findMany({
+          where: {
+            state: user_apply_task_state.in_progress,
+            slot: { status: { not: 'cancelled' }, end: { gt: new Date() } },
+            task: { event: { organization_id: org } },
+          },
+          select: { task: { select: { event_id: true } } },
+        })
+      ).map((a) => a.task.event_id),
+    );
+    expect(team.shortcuts?.decideEventId ?? null).toBe(
+      pendingEvents.size === 1 ? [...pendingEvents][0] : null,
+    );
     const mine = await home.home({}, users.v1.userId);
     const keys = [...mine.sections.map((s) => s.key), ...mine.pending];
     expect(keys).toContain('favorites');

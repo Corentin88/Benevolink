@@ -1,0 +1,21 @@
+# Bénévolink — surcharge PRODUCTION (VPS Linux). Non utilisée en développement Windows.
+#
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d
+#
+# Stockage des fichiers : bind mount vers un dossier de l'hôte (ext4) au lieu du volume nommé
+# `files`. Le chemin interne reste /data/files (FILE_STORAGE_DIR) : aucun changement applicatif.
+# Préparer le dossier AVANT le premier démarrage (utilisateur `node` de l'image = uid/gid 1000) :
+#
+#   sudo install -d -o 1000 -g 1000 -m 700 /srv/benevolink/storage
+#
+# Les fichiers ne sont jamais servis par nginx : seule l'API y accède, droits vérifiés.
+# Sauvegardes : ops/backup/backup.sh (voir ops/README.md).
+
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${BENEVOLINK_STORAGE_PATH:-/srv/benevolink/storage}
+        target: /data/files
+        bind:
+          create_host_path: false

@@ -21,6 +21,13 @@ interface AuthState {
   setEmailVerified: (verified: boolean) => void;
   /** Session fermée ou invalide : l'état « vérifié » est conservé (on sait qu'il n'y a pas de session) */
   clearAuth: () => void;
+  /**
+   * Déconnexion volontaire en cours : une page privée quittée renvoie vers l'accueil, jamais
+   * vers /login. Remis à false à la prochaine ouverture de session.
+   */
+  signedOut: boolean;
+  /** Déconnexion volontaire : session vidée + `signedOut` */
+  signOut: () => void;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -29,9 +36,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   sessionChecked: false,
   setUser: (user) => set({ user }),
   setAccessToken: (token) => set({ accessToken: token }),
-  setSession: (user, token) => set({ user, accessToken: token, sessionChecked: true }),
+  setSession: (user, token) => set({ user, accessToken: token, sessionChecked: true, signedOut: false }),
   setSessionChecked: (checked) => set({ sessionChecked: checked }),
   setEmailVerified: (verified) =>
     set((state) => (state.user ? { user: { ...state.user, emailVerified: verified } } : {})),
   clearAuth: () => set({ user: null, accessToken: null, sessionChecked: true }),
+  signedOut: false,
+  signOut: () => set({ user: null, accessToken: null, sessionChecked: true, signedOut: true }),
 }));

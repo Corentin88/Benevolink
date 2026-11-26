@@ -4,7 +4,6 @@ import { CircleUser, Menu, UserRoundPen, X } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
 import { useRefreshToken } from "../../services/hooks/use-auth.service";
 import { useIsOrganizer } from "../../services/hooks/use-account.service";
-import useScrollDirection from "../../services/hooks/use-scrolldirection";
 import { useDismiss } from "../../services/hooks/use-dismiss";
 import { PUBLIC_NAV, getSpaceShortcut, getUserSpaces, type NavItem } from "../../config/navigation";
 import { buttonClasses } from "../ui/button.styles";
@@ -36,7 +35,6 @@ const NavigationBar = () => {
   const { isLoading } = useRefreshToken();
   const user = useAuthStore((state) => state.user);
   const isOrganizer = useIsOrganizer();
-  const scrollDirection = useScrollDirection();
   const location = useLocation();
 
   // Menu mobile lié à la page courante : fermé automatiquement à la navigation
@@ -53,21 +51,17 @@ const NavigationBar = () => {
   const shortcuts = spaces
     .map((space) => getSpaceShortcut(space, user))
     .filter((item): item is NavItem => item !== null);
-  // Barre jamais masquée au défilement tant qu'un menu est ouvert
-  const [accountOpen, setAccountOpen] = useState(false);
   const onAccountOpenChange = useCallback((open: boolean) => {
-    setAccountOpen(open);
     // Un seul panneau ouvert à la fois
     if (open) setMobileOpenAt(null);
   }, []);
-  const hidden = scrollDirection === "down" && !mobileOpen && !accountOpen;
 
   return (
     <header
       ref={headerRef}
-      className={`fixed top-0 inset-x-0 z-50 bg-surface/95 backdrop-blur border-b border-line transition-transform duration-300 ease-in-out ds-motion ${
-        hidden ? "-translate-y-full" : "translate-y-0"
-      }`}
+      // Barre FIXE et stable : plus de masquage au défilement (il se désynchronisait des
+      // en-têtes de page et des barres contextuelles)
+      className="fixed top-0 inset-x-0 z-50 bg-surface/95 backdrop-blur border-b border-line"
     >
       <div className="max-w-7xl mx-auto h-16 px-4 sm:px-6 lg:px-8 flex items-center gap-2 sm:gap-4">
         <Brand />

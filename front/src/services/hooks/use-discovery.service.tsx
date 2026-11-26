@@ -149,8 +149,8 @@ export function useEventMedia(eventId: number) {
   return useQuery({
     queryKey: ["event-media", eventId],
     queryFn: () => DiscoveryApi.eventMedia(eventId),
-    // Tant qu'une image est en analyse, la liste est rechargée toutes les 3 secondes
-    refetchInterval: (query) => (query.state.data?.some((m) => m.status === "quarantined") ? 3000 : false),
+    // Tant qu'une image est en analyse, la liste est rechargée toutes les 5 secondes
+    refetchInterval: (query) => (query.state.data?.some((m) => m.status === "quarantined") ? 5000 : false),
   });
 }
 

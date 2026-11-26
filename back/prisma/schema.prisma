@@ -189,6 +189,7 @@ model organization {
   karma_entries                   karma_entry[]
   review_windows                  review_window[]
   followers                       organization_follow[]
+  images                          image_asset[]
 
   @@index([name, user_id], map: "CLUB_index_0")
   @@index([address_id], map: "address_id")
@@ -885,6 +886,7 @@ model user {
   attendance_claims               attendance_claim[]                @relation("attendance_claim_user")
   attendance_claim_decisions      attendance_claim[]                @relation("attendance_claim_resolver")
   notification_preference         notification_preference?
+  images                          image_asset[]
 
   @@index([mail], map: "USER_index_0")
 }
@@ -2356,5 +2358,48 @@ model event_media {
   event           event              @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([event_id, status, position])
+  @@index([status, next_scan_at])
+}
+
+/// Recette UX (2026-11-25) : usage d'une image téléversée hors galerie d'événement.
+enum image_asset_purpose {
+  organization_logo
+  organization_cover
+  avatar
+}
+
+/// Logo / couverture d'association et avatar : même pipeline que la galerie (inspection du contenu,
+/// Sharp → variantes WebP sans métadonnées, quarantaine `media_quarantine`, ClamAV, zone `media`).
+/// Propriétaire explicite : `organization_id` (logo, couverture) OU `user_id` (avatar), imposé par
+/// CHECK. `active_slot` = « <usage>:<propriétaire> » sur l'image en service seulement (unique) :
+/// une image active par usage, remplacement atomique. Servie par jeton (clé de stockage) : l'URL
+/// n'est transmise que par les routes qui appliquent déjà la visibilité de la fiche ou du profil.
+model image_asset {
+  id              Int                 @id @default(autoincrement())
+  purpose         image_asset_purpose
+  organization_id Int?
+  user_id         Int?
+  uploader_id     Int?
+  storage_key     String              @unique @db.Char(32)
+  status          event_media_status  @default(quarantined)
+  active_slot     String?             @unique @db.VarChar(48)
+  width           Int
+  height          Int
+  /// Largeurs produites (ex. [400, 800])
+  variants        Json
+  /// Octets réellement stockés (toutes variantes)
+  size_bytes      Int
+  sha256          String              @db.Char(64)
+  scan_attempts   Int                 @default(0) @db.TinyInt
+  next_scan_at    DateTime?           @db.DateTime(0)
+  scan_claim      String?             @db.VarChar(36)
+  rejected_reason String?             @db.VarChar(40)
+  created_at      DateTime            @default(now()) @db.DateTime(0)
+  updated_at      DateTime            @updatedAt @db.DateTime(0)
+  organization    organization?       @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user?               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, purpose, status])
+  @@index([user_id, purpose, status])
   @@index([status, next_scan_at])
 }

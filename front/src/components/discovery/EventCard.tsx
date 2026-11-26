@@ -45,7 +45,7 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
       onMouseLeave={() => onHover?.(null)}
       onFocus={() => onHover?.(event.id)}
       onBlur={() => onHover?.(null)}
-      className={`ds-motion group relative flex min-w-0 overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-shadow duration-200 hover:shadow-card-hover focus-within:ring-2 focus-within:ring-brand-500/60 ${
+      className={`ds-motion group relative flex h-full min-w-0 overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,border-color] duration-200 hover:border-brand-200 hover:shadow-card-hover focus-within:ring-2 focus-within:ring-brand-500/60 ${
         horizontal ? "flex-row" : "flex-col"
       } ${className}`}
     >
@@ -54,7 +54,12 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
           horizontal ? "w-32 sm:w-52" : compact ? "aspect-[16/8]" : "aspect-[16/9]"
         }`}
       >
-        <CoverImage image={event.image} types={event.types} sizes={horizontal ? "208px" : "(min-width: 1024px) 320px, 90vw"} />
+        <CoverImage
+          image={event.image}
+          types={event.types}
+          sizes={horizontal ? "208px" : "(min-width: 1024px) 320px, 90vw"}
+          className="transition-transform duration-300 motion-safe:group-hover:scale-[1.03]"
+        />
         {event.types[0] && (
           <span className="absolute left-2 top-2 max-w-[70%]">
             <Badge colorClassName="bg-white/95 text-brand-700 ring-black/5 shadow-sm" className="max-w-full truncate">
@@ -66,7 +71,7 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
       </div>
 
       <div className={`flex min-w-0 flex-1 flex-col gap-1.5 ${compact ? "p-3" : "p-3.5 sm:p-4"}`}>
-        <h3 className={`font-semibold leading-snug text-ink ${compact ? "text-sm" : "text-base"}`}>
+        <h3 className={`font-semibold leading-snug text-ink ${compact ? "text-sm" : "min-h-[2.75em] text-base"}`}>
           <Link
             to={`/event/${event.id}`}
             className="line-clamp-2 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
@@ -82,8 +87,8 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
             {event.organization.name}
           </Link>
         )}
-        <p className="flex items-center gap-1.5 text-xs text-ink-muted">
-          <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden="true" />
           <span className="truncate">{formatCardDates(event.start, event.end, event.timezone)}</span>
         </p>
         {place && (
@@ -107,7 +112,7 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
           </ul>
         )}
         {(seats || urgency || statusLabel) && (
-          <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+          <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2.5">
             {statusLabel && <Badge tone="neutral">{statusLabel}</Badge>}
             {seats && (
               <Badge tone={seats.tone} className="gap-1">

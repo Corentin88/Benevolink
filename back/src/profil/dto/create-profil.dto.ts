@@ -26,7 +26,10 @@ export class CreateProfilDto {
   @MaxLength(2000)
   description?: string;
 
-  /** Lien vers une photo hébergée (pas de téléversement en V1). */
+  /**
+   * Ancien lien vers une photo hébergée : accepté pour compatibilité mais IGNORÉ par le service
+   * (photo = téléversement, POST /account/avatar). Jamais de nouvelle URL externe enregistrée.
+   */
   @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
   @IsOptional()
   @MaxLength(255)

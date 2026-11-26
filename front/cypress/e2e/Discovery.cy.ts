@@ -35,7 +35,7 @@ function mapOffline(styleStatus = 200) {
 }
 
 describe("Accueil visiteur (rendu, API simulées)", () => {
-  it("affiche les sections, le carrousel et le lien Voir tout", () => {
+  it("affiche « À découvrir » en onglets, le carrousel et le lien Voir tout", () => {
     visitor();
     mapOffline();
     cy.intercept("GET", "**/discovery/home*", {
@@ -47,7 +47,9 @@ describe("Accueil visiteur (rendu, API simulées)", () => {
     cy.viewport(375, 800);
     cy.visit(APP);
     cy.wait("@home");
-    cy.contains("h2", "Besoins urgents").should("be.visible");
+    // Accueil en onglets : la section « urgent » devient l'onglet « Urgents » de « À découvrir »
+    cy.contains("h2", "À découvrir").should("be.visible");
+    cy.contains("[data-cy=home-tab]", "Urgents").should("have.attr", "aria-selected", "true").and("have.attr", "title", "Besoins urgents");
     cy.get("[data-cy=event-card]").should("have.length", 2);
     cy.contains("Fête de quartier").should("be.visible");
     cy.contains("Urgent").should("exist");

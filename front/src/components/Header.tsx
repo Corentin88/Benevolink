@@ -1,6 +1,5 @@
 import { Link } from "react-router";
 import BackButton, { type BackButtonProps } from "./BackButton";
-import useScrollDirection from "../services/hooks/use-scrolldirection";
 
 interface PageHeaderProps {
   title: string;
@@ -26,17 +25,11 @@ const PageHeader = ({
   children,
 }: PageHeaderProps) => {
 
-  const scrollDirection = useScrollDirection(); // On écoute les changements de scroll
-
+  // En-tête de page NON collant : il défile avec la page. L'ancienne version collante se masquait
+  // au défilement avec sa propre animation, désynchronisée de la barre principale.
   return (
-    <div className="sticky top-0 z-30 overflow-hidden">
-    <header
-      className={`
-        bg-white border-b border-gray-100  px-4 py-5 sm:px-6 lg:px-8
-        transition-transform duration-300 ease-in-out
-        ${scrollDirection === "down" ? "-translate-y-full" : "translate-y-0"}
-      `}
-    >
+    <div>
+    <header className="bg-white border-b border-gray-100 px-4 py-5 sm:px-6 lg:px-8">
       <div className={`${maxWidth} mx-auto`}>
 
         {/* Bouton retour — toutes les props passées directement à BackButton */}
@@ -59,7 +52,7 @@ const PageHeader = ({
               {title}
             </h1>
             {subtitle && (
-              <p className="text-sm text-gray-400 mt-0.5">
+              <p className="text-sm text-ink-muted mt-0.5">
                 {subtitle}
               </p>
             )}

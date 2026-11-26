@@ -24,7 +24,6 @@ interface CreateUserFormValues {
     last_name: string;
     phone_number?: string;
     description?: string;
-    profil_picture?: string;
     address?: {
       num?: string;
       street?: string;

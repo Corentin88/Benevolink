@@ -14,7 +14,6 @@ import {
   Award,
   BookmarkCheck,
   CalendarRange,
-  Bell,
   ClipboardCheck,
   Building2,
   CalendarClock,
@@ -26,8 +25,6 @@ import {
   History,
   LayoutDashboard,
   Mail,
-  MessageCircle,
-  Map as MapIcon,
   Search,
   Settings,
   ShieldCheck,
@@ -84,12 +81,13 @@ export function getUserSpaces(user: SessionUser, isOrganizer = false): UserSpace
 /** Liens principaux, visibles dans la barre (desktop) et en tête du menu mobile. */
 export const PUBLIC_NAV: NavItem[] = [
   { label: "Événements", to: "/", icon: CalendarSearch, end: true },
+  // « Carte » retirée de la barre (recette UX 3) : la recherche propose les vues liste, carte et
+  // combinée ; la route /geo-localisation reste accessible (accueil, recherche, anciens liens).
   { label: "Rechercher", to: "/recherche", icon: Search },
-  { label: "Carte", to: "/geo-localisation", icon: MapIcon },
 ];
 
 /** Rubriques du menu « Mon compte » (recette UX : menu compact à sous-menus). */
-export type MenuGroupKey = "volunteer" | "organizer" | "discovery" | "account";
+export type MenuGroupKey = "volunteer" | "organizer" | "discovery";
 
 export interface MenuGroup {
   key: MenuGroupKey;
@@ -101,12 +99,12 @@ export interface MenuGroup {
 }
 
 /**
- * Menu compte : quatre rubriques au plus, chacune ouverte dans le même panneau.
+ * Menu compte : trois rubriques au plus (espaces), chacune ouverte dans le même panneau, puis
+ * les liens directs du compte (`getAccountLinks`).
  * Visibilité = espaces réels du compte (miroir de PrivateRoute / OrganizerRoute) :
  * - bénévole et « Favoris et recherches » : comptes non admin ;
  * - organisateur : membre d'une association, délégué d'un événement ou admin ;
  *   sinon, tout compte non admin peut y créer une association ;
- * - « Mon compte et paramètres » : tout compte connecté.
  * `isMember` : membre d'une association (ou admin), seul à pouvoir créer un événement.
  */
 export function getMenuGroups(user: SessionUser, isOrganizer = false, isMember = isOrganizer): MenuGroup[] {
@@ -119,17 +117,17 @@ export function getMenuGroups(user: SessionUser, isOrganizer = false, isMember =
     groups.push({
       key: "volunteer",
       title: SPACE_LABELS.volunteer,
-      hint: "Profil, candidatures, missions",
+      hint: "Tableau de bord, activités, karma et badges",
       icon: UserRound,
+      // Un seul niveau : tableau de bord, activités, engagement. Profil et compétences : lien
+      // direct « Mon profil » ; les conversations ont leur icône dans la barre.
       items: [
-        { label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound },
-        { label: "Compétences et intérêts", to: "/profile-benevole/ProfileSkills", icon: Sparkles },
+        { label: "Tableau de bord", to: "/mon-espace", icon: LayoutDashboard },
         { label: "Mes candidatures", to: "/mes-candidatures", icon: ClipboardList },
-        { label: "Mes engagements", to: "/mes-engagements", icon: CalendarRange },
-        { label: "Mes missions", to: "/profile-benevole/ProfileHistory", icon: History },
+        { label: "Mon calendrier", to: "/mes-engagements", icon: CalendarRange },
         { label: "Changements d'horaires", to: "/mes-reconfirmations", icon: CalendarClock },
-        { label: "Mes conversations", to: "/mes-conversations", icon: MessageCircle },
-        { label: "Mon engagement", to: "/mon-engagement", icon: Award },
+        { label: "Missions réalisées", to: "/profile-benevole/ProfileHistory", icon: History },
+        { label: "Karma, badges et évaluations", to: "/mon-engagement", icon: Award },
       ],
     });
   }
@@ -173,19 +171,22 @@ export function getMenuGroups(user: SessionUser, isOrganizer = false, isMember =
     });
   }
 
-  groups.push({
-    key: "account",
-    title: "Mon compte et paramètres",
-    hint: "Notifications, invitations, paramètres",
-    icon: Settings,
-    items: [
-      { label: "Mes notifications", to: "/mes-notifications", icon: Bell },
-      { label: "Modération et signalements", to: "/moderation", icon: ShieldAlert },
-      { label: "Invitations", to: "/invitations", icon: Mail },
-      { label: "Paramètres du compte", to: "/parametres", icon: Settings },
-    ],
-  });
   return groups;
+}
+
+/**
+ * Liens directs du compte, sous les rubriques (finitions UX) : trois destinations, aucun
+ * sous-menu. Notifications = cloche de la barre ; accessibilité, modération et signalements =
+ * page Paramètres (section « Aide et modération »), pied de page et contenus concernés.
+ * « Mon profil » réunit informations, photo et compétences (onglets du profil).
+ */
+export function getAccountLinks(user: SessionUser): NavItem[] {
+  if (!user?.id) return [];
+  return [
+    ...(user.role === "admin" ? [] : [{ label: "Mon profil", to: "/profile-benevole/ProfileMain", icon: UserRound }]),
+    { label: "Paramètres", to: "/parametres", icon: Settings },
+    { label: "Invitations", to: "/invitations", icon: Mail },
+  ];
 }
 
 /** Rubrique contenant l'URL courante (sous-menu ouvert d'emblée). */
@@ -203,7 +204,7 @@ export function groupForPath(groups: MenuGroup[], pathname: string): MenuGroupKe
 export function getSpaceShortcut(space: UserSpace, user: SessionUser): NavItem | null {
   switch (space) {
     case "volunteer":
-      return { label: "Mon espace", to: "/profile-benevole/ProfileMain", icon: UserRound };
+      return { label: "Mon espace", to: "/mon-espace", icon: LayoutDashboard };
     case "organizer":
       return null;
     case "admin":

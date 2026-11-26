@@ -27,7 +27,7 @@ const MissionCard = ({ mission, className = "" }: { mission: MissionCardData; cl
   return (
     <article
       data-cy="mission-card"
-      className={`ds-motion relative flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-3.5 shadow-card transition-shadow duration-200 hover:shadow-card-hover focus-within:ring-2 focus-within:ring-brand-500/60 sm:p-4 ${className}`}
+      className={`ds-motion relative flex h-full min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-3.5 shadow-card transition-[box-shadow,border-color] duration-200 hover:border-brand-200 hover:shadow-card-hover focus-within:ring-2 focus-within:ring-brand-500/60 sm:p-4 ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -42,7 +42,7 @@ const MissionCard = ({ mission, className = "" }: { mission: MissionCardData; cl
           className="-mt-1 -mr-1 shrink-0 bg-gray-50"
         />
       </div>
-      <h3 className="text-base font-semibold leading-snug text-ink">
+      <h3 className="min-h-[2.75em] text-base font-semibold leading-snug text-ink">
         <Link to={`/event/${mission.event.id}`} className="line-clamp-2 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none">
           {mission.name}
         </Link>
@@ -61,8 +61,8 @@ const MissionCard = ({ mission, className = "" }: { mission: MissionCardData; cl
           </>
         )}
       </p>
-      <p className="flex items-center gap-1.5 text-xs text-ink-muted">
-        <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
+        <CalendarDays className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden="true" />
         <span>{formatMissionWhen(mission.start, mission.end, mission.event.timezone)}</span>
       </p>
       <p className="flex items-center gap-1.5 text-xs text-ink-muted">
@@ -76,7 +76,7 @@ const MissionCard = ({ mission, className = "" }: { mission: MissionCardData; cl
           {mission.specificAddress && <Badge tone="info">Adresse spécifique</Badge>}
         </p>
       )}
-      <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+      <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2.5">
         <Badge tone={seats.tone}>{seats.label}</Badge>
         {urgency && <Badge tone={urgency.tone}>{urgency.label}</Badge>}
       </div>

@@ -12,6 +12,8 @@ interface CarouselProps {
   headingLevel?: "h2" | "h3";
   /** « grid » : peu d'éléments, grille sans défilement ni flèches (accueil, sections peu remplies) */
   layout?: "scroll" | "grid";
+  /** Titre lu par les lecteurs d'écran seulement (onglet visible au-dessus) */
+  titleHidden?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ const Carousel = ({
   itemClassName = "w-[78%] sm:w-72",
   headingLevel: Heading = "h2",
   layout = "scroll",
+  titleHidden = false,
 }: CarouselProps) => {
   const headingId = useId();
   const scroller = useRef<HTMLUListElement>(null);
@@ -55,12 +58,12 @@ const Carousel = ({
   };
 
   const arrow =
-    "absolute top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-card transition-opacity hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:pointer-events-none disabled:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:flex";
+    "absolute top-[42%] z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface/95 text-brand-700 shadow-card-hover backdrop-blur transition-opacity hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:pointer-events-none disabled:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:flex";
 
   return (
     <section aria-labelledby={headingId} className="min-w-0" data-cy="carousel">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <Heading id={headingId} className="text-lg font-semibold text-ink sm:text-xl">
+      <div className={`flex items-end gap-3 ${titleHidden ? (seeAllTo ? "mb-2 justify-end" : "") : "mb-3 justify-between"}`}>
+        <Heading id={headingId} className={titleHidden ? "sr-only" : "text-lg font-semibold tracking-tight text-ink sm:text-xl"}>
           {title}
         </Heading>
         {seeAllTo && (
@@ -74,7 +77,7 @@ const Carousel = ({
         )}
       </div>
       {layout === "grid" ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-4">
           {items.map((item) => (
             <li key={item.id} className="flex min-w-0 [&>*]:w-full">
               {item.node}
@@ -89,7 +92,9 @@ const Carousel = ({
           <ul
             ref={scroller}
             onScroll={measure}
-            className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:-mx-0 sm:px-0 [scrollbar-width:thin]"
+            className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 pt-1 sm:-mx-0 sm:scroll-px-0 sm:px-0 [scrollbar-width:thin] ${
+              edges.end ? "" : "sm:[mask-image:linear-gradient(to_right,black_92%,transparent)]"
+            }`}
           >
             {items.map((item) => (
               <li key={item.id} className={`${itemClassName} flex shrink-0 snap-start [&>*]:w-full`}>

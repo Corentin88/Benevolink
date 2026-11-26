@@ -27,6 +27,8 @@ services:
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
       CLAMAV_CONCURRENCY: ${CLAMAV_CONCURRENCY:-2}
+      # Alerte d'occupation du disque du stockage (journal + GET /admin/storage)
+      STORAGE_ALERT_PERCENT: ${STORAGE_ALERT_PERCENT:-80}
     volumes:
       - files:/data/files
     # AUCUN port publié : l'API est jointe par le navigateur via le proxy nginx du frontend

@@ -1,174 +1,90 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, Loader2, Star, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, TriangleAlert, X } from "lucide-react";
 import Alert from "../ui/Alert";
-import Badge from "../ui/Badge";
-import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import { api } from "../../services/utils/axios-client";
+import ImageDropzone from "../images/ImageDropzone";
+import { prepareForUpload } from "../images/prepare-upload";
+import GalleryAltModal from "./GalleryAltModal";
+import GalleryTile from "./GalleryTile";
 import { useEventMedia, useEventMediaActions } from "../../services/hooks/use-discovery.service";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
+import { uploadErrorMessage } from "../../utils/image-src";
 import type { EventMedia } from "../../interfaces/Discovery";
 
 const MAX_IMAGES = 10;
 const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
-
-const ERROR_MESSAGES: Record<string, string> = {
-  MEDIA_LIMIT: "Limite atteinte : 10 images par événement.",
-  IMAGE_INVALID: "Image illisible ou invalide.",
-  TYPE_MISMATCH: "Le contenu du fichier ne correspond pas à son format (JPEG, PNG ou WebP).",
-  FILE_TOO_LARGE: "Fichier trop volumineux (10 Mo maximum).",
-};
-
-/** Miniature chargée avec le jeton de session (les images d'un brouillon ne sont pas publiques). */
-function useThumbnail(media: EventMedia): string | null {
-  const [state, setState] = useState<{ id: number; url: string } | null>(null);
-  const available = media.status === undefined || media.status === "available";
-  useEffect(() => {
-    if (!available) return;
-    let cancelled = false;
-    let created: string | null = null;
-    api
-      .get(`media/${media.id}/w/400`, { responseType: "blob", skipNotFoundRedirect: true })
-      .then(({ data }) => {
-        if (cancelled) return;
-        created = URL.createObjectURL(data as Blob);
-        setState({ id: media.id, url: created });
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-      if (created) URL.revokeObjectURL(created);
-    };
-  }, [media.id, available]);
-  return available && state?.id === media.id ? state.url : null;
-}
-
-const STATUS_LABEL: Record<NonNullable<EventMedia["status"]>, { text: string; tone: "info" | "danger" | "brand" }> = {
-  quarantined: { text: "Analyse en cours", tone: "info" },
-  rejected: { text: "Refusée", tone: "danger" },
-  infected: { text: "Refusée (analyse de sécurité)", tone: "danger" },
-  available: { text: "Disponible", tone: "brand" },
-};
-
-interface RowProps {
-  media: EventMedia;
-  index: number;
-  total: number;
-  busy: boolean;
-  onMove: (from: number, to: number) => void;
-  onCover: () => void;
-  onDelete: () => void;
-  onAlt: (alt: string | null) => Promise<void>;
-  onDragStart: (index: number) => void;
-  onDropOn: (index: number) => void;
-}
-
-const MediaRow = ({ media, index, total, busy, onMove, onCover, onDelete, onAlt, onDragStart, onDropOn }: RowProps) => {
-  const url = useThumbnail(media);
-  const altId = useId();
-  const [alt, setAlt] = useState(media.alt ?? "");
-  const [saving, setSaving] = useState(false);
-  const status = media.status ?? "available";
-  const dirty = alt.trim() !== (media.alt ?? "");
-  return (
-    <li
-      draggable
-      onDragStart={() => onDragStart(index)}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={() => onDropOn(index)}
-      className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-row"
-      data-cy="gallery-item"
-    >
-      <div className="relative h-28 w-full shrink-0 overflow-hidden rounded-lg bg-gray-100 sm:w-40">
-        {url ? (
-          <img src={url} alt={media.alt ?? `Image ${index + 1}`} className="h-full w-full object-cover" />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-ink-subtle">
-            {status === "quarantined" ? <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" /> : <TriangleAlert className="h-6 w-6" aria-hidden="true" />}
-          </div>
-        )}
-        {index === 0 && status === "available" && (
-          <span className="absolute left-1.5 top-1.5">
-            <Badge tone="brand">Couverture</Badge>
-          </span>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={STATUS_LABEL[status].tone}>{STATUS_LABEL[status].text}</Badge>
-          <span className="text-xs text-ink-subtle">
-            Position {index + 1} sur {total}
-          </span>
-        </div>
-        <label htmlFor={altId} className="text-xs font-medium text-ink">
-          Texte alternatif (décrit l'image aux personnes qui ne la voient pas)
-        </label>
-        <div className="flex gap-2">
-          <input
-            id={altId}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-            maxLength={200}
-            value={alt}
-            onChange={(e) => setAlt(e.target.value)}
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!dirty}
-            loading={saving}
-            onClick={async () => {
-              setSaving(true);
-              try {
-                await onAlt(alt.trim() || null);
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            Enregistrer
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" icon={<ArrowUp className="h-3.5 w-3.5" />} disabled={busy || index === 0} onClick={() => onMove(index, index - 1)} aria-label={`Monter l'image ${index + 1}`}>
-            Monter
-          </Button>
-          <Button size="sm" variant="secondary" icon={<ArrowDown className="h-3.5 w-3.5" />} disabled={busy || index === total - 1} onClick={() => onMove(index, index + 1)} aria-label={`Descendre l'image ${index + 1}`}>
-            Descendre
-          </Button>
-          {index > 0 && status === "available" && (
-            <Button size="sm" variant="secondary" icon={<Star className="h-3.5 w-3.5" />} disabled={busy} onClick={onCover}>
-              Définir comme couverture
-            </Button>
-          )}
-          <Button size="sm" variant="danger-soft" icon={<Trash2 className="h-3.5 w-3.5" />} disabled={busy} onClick={onDelete} aria-label={`Supprimer l'image ${index + 1}`}>
-            Supprimer
-          </Button>
-        </div>
-      </div>
-    </li>
-  );
-};
+const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4";
 
 interface UploadState {
   key: number;
   name: string;
+  preview: string;
   progress: number;
   error: string;
 }
 
-/** Galerie d'un événement (équipe) : téléversement, ordre, couverture, texte alternatif, suppression. */
+/** Tuile d'un envoi en cours ou refusé avant l'arrivée sur le serveur. */
+const UploadTile = ({ upload, onDismiss }: { upload: UploadState; onDismiss: () => void }) => (
+  <li className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-line bg-surface p-1.5" data-cy="gallery-upload">
+    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-gray-100">
+      <img src={upload.preview} alt="" className={`h-full w-full object-cover ${upload.error ? "opacity-40" : ""}`} />
+      {upload.error ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-center text-xs text-red-700">
+          <TriangleAlert className="h-5 w-5" aria-hidden="true" />
+          <span role="alert">{upload.error}</span>
+        </div>
+      ) : (
+        <div className="absolute inset-x-0 bottom-0 bg-white/85 p-1.5">
+          <progress className="h-1.5 w-full" value={upload.progress} max={1} aria-label={`Envoi de ${upload.name}`} />
+        </div>
+      )}
+    </div>
+    {upload.error ? (
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="inline-flex h-10 items-center justify-center gap-1 rounded-lg border border-line-strong text-xs font-medium text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+      >
+        <X className="h-4 w-4" aria-hidden="true" />
+        Retirer
+      </button>
+    ) : (
+      <p className="truncate px-1 text-xs text-ink-subtle">{Math.round(upload.progress * 100)} %</p>
+    )}
+  </li>
+);
+
+/** Galerie d'un événement (équipe) : dépôt, ordre, couverture, texte alternatif, suppression. */
 const EventGalleryManager = ({ eventId }: { eventId: number }) => {
   const media = useEventMedia(eventId);
   const actions = useEventMediaActions(eventId);
   const [uploads, setUploads] = useState<UploadState[]>([]);
   const [error, setError] = useState("");
   const [toDelete, setToDelete] = useState<EventMedia | null>(null);
-  const dragFrom = useRef<number | null>(null);
-  const inputId = useId();
+  const [editing, setEditing] = useState<{ media: EventMedia; index: number } | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const previews = useRef(new Set<string>());
   const list = media.data ?? [];
   const busy = actions.reorder.isPending || actions.remove.isPending;
-  const uploading = uploads.some((u) => !u.error);
+  const sending = uploads.filter((u) => !u.error).length;
+  const count = list.length + sending;
+  const full = count >= MAX_IMAGES;
+
+  useEffect(() => {
+    const urls = previews.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
+
+  const dismiss = (key: number) =>
+    setUploads((all) => {
+      const gone = all.find((x) => x.key === key);
+      if (gone) {
+        URL.revokeObjectURL(gone.preview);
+        previews.current.delete(gone.preview);
+      }
+      return all.filter((x) => x.key !== key);
+    });
 
   const move = async (from: number, to: number) => {
     if (to < 0 || to >= list.length || from === to) return;
@@ -183,138 +99,130 @@ const EventGalleryManager = ({ eventId }: { eventId: number }) => {
     }
   };
 
-  const onFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const onFiles = async (files: File[]) => {
     setError("");
-    let count = list.length;
-    for (const file of Array.from(files)) {
-      const key = Date.now() + Math.random();
-      if (!ACCEPTED.includes(file.type)) {
-        setError("Formats acceptés : JPEG, PNG ou WebP.");
-        continue;
-      }
-      if (file.size > MAX_BYTES) {
-        setError(`« ${file.name} » dépasse 10 Mo.`);
-        continue;
-      }
-      if (count >= MAX_IMAGES) {
-        setError(ERROR_MESSAGES.MEDIA_LIMIT);
+    let used = count;
+    for (const original of files) {
+      if (used >= MAX_IMAGES) {
+        setError(uploadErrorMessage("MEDIA_LIMIT", ""));
         break;
       }
-      count++;
-      setUploads((u) => [...u, { key, name: file.name, progress: 0, error: "" }]);
+      const prepared = await prepareForUpload(original, MAX_BYTES);
+      if (!prepared.ok) {
+        setError(`« ${original.name} » : ${prepared.message}`);
+        continue;
+      }
+      used++;
+      const key = Date.now() + Math.random();
+      const preview = URL.createObjectURL(prepared.file);
+      previews.current.add(preview);
+      setUploads((u) => [...u, { key, name: original.name, preview, progress: 0, error: "" }]);
       try {
         await actions.upload.mutateAsync({
-          file,
+          file: prepared.file,
           onProgress: (ratio) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, progress: ratio } : x))),
         });
-        setUploads((u) => u.filter((x) => x.key !== key));
+        dismiss(key);
       } catch (e) {
-        const message = ERROR_MESSAGES[getApiErrorCode(e) ?? ""] ?? getApiErrorMessage(e, "Le téléversement a échoué.");
+        const message = uploadErrorMessage(getApiErrorCode(e), getApiErrorMessage(e, "Le téléversement a échoué."));
         setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: message } : x)));
-        count--;
+        used--;
       }
     }
   };
 
+  const drop = (to: number) => {
+    if (dragFrom !== null) move(dragFrom, to);
+    setDragFrom(null);
+    setDragOver(null);
+  };
+
+  const analysing = list.some((m) => m.status === "quarantined");
+  const empty = !media.isLoading && list.length === 0 && uploads.length === 0;
+
   return (
-    <section aria-labelledby="evt-gallery" className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-card sm:p-6" data-cy="gallery-manager">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
-        <div>
-          <h2 id="evt-gallery" className="text-lg font-semibold text-ink">
-            Galerie photos
-          </h2>
-          <p className="text-xs text-ink-subtle">JPEG, PNG ou WebP, 10 Mo maximum, {MAX_IMAGES} images. La première image est la couverture.</p>
-        </div>
-        <div>
-          <input
-            id={inputId}
-            type="file"
-            multiple
-            accept={ACCEPTED.join(",")}
-            className="sr-only peer"
-            disabled={list.length >= MAX_IMAGES || uploading}
-            onChange={(e) => {
-              onFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-          <label
-            htmlFor={inputId}
-            className="ds-motion inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 peer-disabled:cursor-not-allowed peer-disabled:opacity-60"
-          >
-            <ImagePlus className="h-4 w-4" aria-hidden="true" />
-            Ajouter des photos
-          </label>
-        </div>
+    <section
+      id="photos"
+      tabIndex={-1}
+      aria-labelledby="evt-gallery"
+      className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-card focus-visible:outline-none sm:p-6"
+      data-cy="gallery-manager"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-line pb-2">
+        <h2 id="evt-gallery" className="text-lg font-semibold text-ink">
+          Galerie photos
+        </h2>
+        <p className="text-xs text-ink-subtle" data-cy="gallery-count">
+          {list.length}/{MAX_IMAGES} images · JPEG, PNG, WebP · 10 Mo
+        </p>
       </div>
 
-      {error && <Alert>{error}</Alert>}
-      {media.isError && <Alert>La galerie n'a pas pu être chargée.</Alert>}
+      <ImageDropzone
+        multiple
+        disabled={full}
+        onFiles={onFiles}
+        onReject={setError}
+        chooseLabel="Ajouter des photos"
+        hint={full ? "Limite atteinte : supprimez une image pour en ajouter." : "La première image est la couverture de l'événement."}
+      />
 
-      {uploads.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Téléversements en cours">
-          {uploads.map((u) => (
-            <li key={u.key} className="text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-ink">{u.name}</span>
-                {u.error ? (
-                  <button type="button" className="text-xs underline" onClick={() => setUploads((all) => all.filter((x) => x.key !== u.key))}>
-                    Fermer
-                  </button>
-                ) : (
-                  <span className="text-xs text-ink-subtle">{Math.round(u.progress * 100)} %</span>
-                )}
-              </div>
-              {u.error ? (
-                <p role="alert" className="text-xs text-red-700">
-                  {u.error}
-                </p>
-              ) : (
-                <progress className="h-1.5 w-full" value={u.progress} max={1} aria-label={`Téléversement de ${u.name}`} />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <div aria-live="polite">
+        {error && <Alert>{error}</Alert>}
+        {media.isError && <Alert>La galerie n'a pas pu être chargée.</Alert>}
+        {analysing && (
+          <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted" role="status">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Analyse de sécurité en cours : la liste se met à jour automatiquement.
+          </p>
+        )}
+      </div>
 
       {media.isLoading ? (
         <p className="text-sm text-ink-muted">Chargement de la galerie…</p>
-      ) : list.length === 0 ? (
+      ) : empty ? (
         <p className="text-sm text-ink-muted">Aucune photo : un visuel neutre sera affiché.</p>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className={GRID} aria-label="Photos de l'événement">
           {list.map((m, index) => (
-            <MediaRow
+            <GalleryTile
               key={m.id}
               media={m}
               index={index}
               total={list.length}
               busy={busy}
+              dragOver={dragOver === index && dragFrom !== index}
               onMove={move}
-              onCover={() => move(index, 0)}
+              onEditAlt={() => setEditing({ media: m, index })}
               onDelete={() => setToDelete(m)}
-              onAlt={async (alt) => {
-                setError("");
-                try {
-                  await actions.alt.mutateAsync({ id: m.id, alt });
-                } catch (e) {
-                  setError(getApiErrorMessage(e, "Le texte alternatif n'a pas pu être enregistré."));
-                }
-              }}
-              onDragStart={(i) => (dragFrom.current = i)}
-              onDropOn={(i) => {
-                if (dragFrom.current !== null) move(dragFrom.current, i);
-                dragFrom.current = null;
-              }}
+              onDragStart={setDragFrom}
+              onDragEnter={(i) => dragFrom !== null && setDragOver(i)}
+              onDropOn={drop}
             />
+          ))}
+          {uploads.map((u) => (
+            <UploadTile key={u.key} upload={u} onDismiss={() => dismiss(u.key)} />
           ))}
         </ul>
       )}
-      {list.some((m) => m.status === "quarantined") && (
-        <p className="text-xs text-ink-subtle" role="status">
-          Analyse de sécurité en cours : la liste se met à jour automatiquement.
-        </p>
+
+      {editing && (
+        <GalleryAltModal
+          key={editing.media.id}
+          isOpen
+          initialAlt={editing.media.alt ?? ""}
+          position={editing.index + 1}
+          onClose={() => setEditing(null)}
+          onSave={async (alt) => {
+            setError("");
+            try {
+              await actions.alt.mutateAsync({ id: editing.media.id, alt });
+              setEditing(null);
+            } catch (e) {
+              setError(getApiErrorMessage(e, "Le texte alternatif n'a pas pu être enregistré."));
+              setEditing(null);
+            }
+          }}
+        />
       )}
 
       <ConfirmDialog

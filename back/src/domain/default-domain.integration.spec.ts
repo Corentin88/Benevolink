@@ -115,7 +115,6 @@ describe('Domaine par défaut des associations (intégration)', () => {
           postal_code: '54000',
           country: 'France',
         },
-        media: [],
       },
       ownerId,
       true,

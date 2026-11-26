@@ -18,7 +18,9 @@ import {
   organization_verification,
   ownership_transfer_status,
   user_role,
+  image_asset_purpose,
 } from 'prisma/generated/prisma/enums';
+import { imageView } from 'src/image-asset/image-asset.service';
 import { UserService } from '../user/user.service';
 import {
   AdminClubSummary,
@@ -125,6 +127,19 @@ const CLUB_SELECT = {
     select: { id: true, title: true, url: true },
     orderBy: { id: 'asc' },
   },
+  // Logo et couverture téléversés EN SERVICE (une image par usage)
+  images: {
+    where: { active_slot: { not: null } },
+    select: {
+      id: true,
+      purpose: true,
+      status: true,
+      storage_key: true,
+      width: true,
+      height: true,
+      variants: true,
+    },
+  },
 } as const satisfies Prisma.organizationSelect;
 
 /** Invitation encore utilisable (ni acceptée, ni refusée, ni révoquée, non expirée). */
@@ -139,11 +154,18 @@ const pendingInvitationWhere = (now: Date) =>
 type ClubRow = Prisma.organizationGetPayload<{ select: typeof CLUB_SELECT }>;
 
 const toClubResponse = (club: ClubRow): ClubResponse => {
-  const { domain_organization, media_association, ...rest } = club;
+  const { domain_organization, media_association, images, ...rest } = club;
+  const image = (purpose: image_asset_purpose) => {
+    const row = images.find((i) => i.purpose === purpose);
+    return row ? imageView(row) : null;
+  };
   return {
     ...rest,
     domains: domain_organization.map((domain) => domain.domain_name),
+    // Anciennes images par URL : affichées seulement à défaut d'image téléversée
     medias: media_association,
+    logo: image(image_asset_purpose.organization_logo),
+    cover: image(image_asset_purpose.organization_cover),
   };
 };
 
@@ -181,7 +203,6 @@ export class ClubService {
     const {
       address,
       domains,
-      media,
       is_public: _ignoredIsPublic,
       ...rest
     } = createClubDto;
@@ -194,10 +215,6 @@ export class ClubService {
     for (const domain of clubDomains) {
       await this.domainService.findOne(domain); // lève NotFoundException si le domaine n'existe pas
     }
-    const DEFAULT_CLUB_IMAGE_URL =
-      'https://www.bing.com/th/id/OIP.hhG7Yv-MdGWW_ZPqs18FlAHaCl?w=417&h=211&c=8&rs=1&qlt=90&o=6&dpr=1.2&pid=3.1&rm=2';
-    const mediaUrls =
-      media && media.length > 0 ? media : [DEFAULT_CLUB_IMAGE_URL];
 
     return this.prismaService.organization.create({
       data: {
@@ -208,12 +225,6 @@ export class ClubService {
         address: { connect: { id: createdAddress.id } },
         domain_organization: {
           create: clubDomains.map((domain) => ({ domain_name: domain })),
-        },
-        media_association: {
-          create: mediaUrls.map((url, index) => ({
-            title: `Image ${index + 1} du club`,
-            url,
-          })),
         },
       },
       select: {
@@ -386,7 +397,6 @@ export class ClubService {
     const {
       domains,
       address,
-      media,
       is_public: _ignoredIsPublic,
       ...clubData
     } = updateClubDto;
@@ -406,17 +416,6 @@ export class ClubService {
           create: clubDomains.map((domain) => ({ domain_name: domain })),
         },
         ...(address ? { address: { update: addressData } } : {}),
-        ...(media && media.length > 0
-          ? {
-              media_association: {
-                deleteMany: { event_id: null },
-                create: media.map((url, index) => ({
-                  title: `Image ${index + 1} du club`,
-                  url,
-                })),
-              },
-            }
-          : {}),
       },
     });
   }

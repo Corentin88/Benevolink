@@ -3,7 +3,6 @@ import {
   IsBoolean,
   IsNotEmpty,
   IsArray,
-  IsUrl,
   IsOptional,
   ValidateNested,
 } from 'class-validator';
@@ -32,8 +31,5 @@ export class CreateClubDto {
   @IsOptional()
   @IsString({ each: true })
   domains?: string[];
-  @IsArray()
-  @IsOptional()
-  @IsUrl({}, { each: true })
-  media: string[];
+  // Images : téléversement (POST /club/:id/images/:kind), plus aucune URL externe acceptée
 }

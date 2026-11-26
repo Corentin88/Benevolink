@@ -1,20 +1,21 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   CalendarCheck,
   ClipboardList,
   HandHeart,
+  Compass,
   ListChecks,
+  Map as MapIcon,
   MapPin,
   Plus,
   RefreshCw,
+  Settings2,
   SlidersHorizontal,
   Star,
   UserCheck,
 } from "lucide-react";
-import Carousel from "../components/discovery/Carousel";
-import EventCard from "../components/discovery/EventCard";
-import MissionCard from "../components/discovery/MissionCard";
+import HomeTabs from "../components/discovery/HomeTabs";
 import PlaceField, { type PlaceValue } from "../components/discovery/PlaceField";
 import SearchBox from "../components/discovery/SearchBox";
 import Alert from "../components/ui/Alert";
@@ -24,10 +25,10 @@ import LoadingState from "../components/ui/LoadingState";
 import { buttonClasses } from "../components/ui/button.styles";
 import { useAuthStore } from "../store/auth.store";
 import { useHome, useHomeSections } from "../services/hooks/use-discovery.service";
-import type { EventCardData, HomeSection, HomeShortcuts, MissionCardData } from "../interfaces/Discovery";
+import type { HomeSection, HomeShortcuts } from "../interfaces/Discovery";
 import { formatMissionWhen } from "../utils/discovery-format";
 import { searchUrl, serializeCriteria } from "../utils/search-criteria";
-import { homeBlocks } from "../utils/home-sections";
+import { homeGroup, homeLayout } from "../utils/home-sections";
 
 interface Shortcut {
   key: string;
@@ -41,8 +42,8 @@ function shortcutList(s: HomeShortcuts): Shortcut[] {
   const icon = "h-4 w-4";
   return [
     { key: "managed", label: "Mes événements à venir", count: s.managedEvents, to: "/mes-evenements", icon: <CalendarCheck className={icon} aria-hidden="true" /> },
-    { key: "decide", label: "Candidatures à traiter", count: s.managedToDecide, to: "/mes-evenements", icon: <ClipboardList className={icon} aria-hidden="true" /> },
-    { key: "attendance", label: "Présences à enregistrer", count: s.attendanceToRecord, to: "/mes-evenements", icon: <UserCheck className={icon} aria-hidden="true" /> },
+    { key: "decide", label: "Candidatures à traiter", count: s.managedToDecide, to: s.decideEventId ? `/event/${s.decideEventId}/candidatures` : "/mes-evenements", icon: <ClipboardList className={icon} aria-hidden="true" /> },
+    { key: "attendance", label: "Présences à enregistrer", count: s.attendanceToRecord, to: s.attendanceEventId ? `/event/${s.attendanceEventId}/presences` : "/mes-evenements", icon: <UserCheck className={icon} aria-hidden="true" /> },
     { key: "apps", label: "Mes candidatures", count: s.myApplications, to: "/mes-candidatures", icon: <ListChecks className={icon} aria-hidden="true" /> },
     { key: "offers", label: "Propositions de place", count: s.offers, to: "/mes-candidatures", icon: <HandHeart className={icon} aria-hidden="true" /> },
     { key: "reconf", label: "Reconfirmations à faire", count: s.reconfirmations, to: "/mes-reconfirmations", icon: <RefreshCw className={icon} aria-hidden="true" /> },
@@ -51,69 +52,58 @@ function shortcutList(s: HomeShortcuts): Shortcut[] {
 }
 
 const SLOGAN = "L’endroit où l’envie d’aider prend vie, pour faire vivre ensemble chaque événement.";
+/** Mise en valeur typographique seulement : le texte affiché reste exactement le slogan. */
+const HIGHLIGHT = "prend vie";
+const SLOGAN_PARTS = SLOGAN.split(HIGHLIGHT) as [string, string];
 
-const SectionItems = ({ section, compact = false }: { section: HomeSection; compact?: boolean }) => {
-  const items =
-    section.kind === "missions"
-      ? (section.items as MissionCardData[]).map((m) => ({ id: m.slotId, node: <MissionCard mission={m} /> }))
-      : (section.items as EventCardData[]).map((e) => ({ id: e.id, node: <EventCard event={e} /> }));
-  return (
-    <Carousel
-      title={section.title}
-      items={items}
-      seeAllTo={section.seeAll ? searchUrl(section.seeAll) : null}
-      layout={compact ? "grid" : "scroll"}
-    />
-  );
-};
-
-/** Présentation Bénévolink : logo et slogan, animation d'entrée jouée une fois (index.css). */
+/**
+ * Présentation Bénévolink : logo animé (entrée + reflet, joués une fois, index.css) et slogan.
+ * Mobile : empilés et centrés ; à partir de sm : logo à gauche, slogan à droite.
+ */
 const HomeHero = () => (
-  <div className="flex flex-col items-center text-center">
-    <h1 className="bl-hero-logo">
-      <span className="bl-hero-shine relative block aspect-[3/2] w-40 overflow-hidden sm:w-52">
+  <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:gap-8 sm:text-left">
+    <h1 className="bl-hero-logo shrink-0">
+      <span className="bl-hero-shine relative block aspect-[3/2] w-44 overflow-hidden sm:w-56 lg:w-64">
         {/* Logo carré à marges transparentes : cadrage 3:2 centré sur le dessin */}
         <img src="/logo.png" alt="Bénévolink" width={1024} height={1024} className="h-full w-full object-cover" />
       </span>
     </h1>
-    <p className="bl-hero-slogan mt-2 max-w-xl text-balance text-lg font-medium text-ink sm:text-xl">{SLOGAN}</p>
+    <div className="bl-hero-slogan flex min-w-0 flex-col items-center gap-3 sm:items-start">
+      <span aria-hidden="true" className="h-1 w-12 rounded-full bg-brand-600" />
+      <p className="max-w-xl text-balance text-[1.35rem] font-semibold leading-snug tracking-tight text-ink sm:text-2xl lg:text-[1.75rem]">
+        {SLOGAN_PARTS[0]}
+        <span className="text-brand-700">{HIGHLIGHT}</span>
+        {SLOGAN_PARTS[1]}
+      </p>
+    </div>
   </div>
 );
 
-
-/** Vrai quand l'élément approche de l'écran (ou après un court délai) : chargement progressif. */
-function useNearViewport(): [React.RefObject<HTMLDivElement | null>, boolean] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setNear(true), 1200);
-    const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") return () => window.clearTimeout(timer);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setNear(true);
-      },
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(el);
-    return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, []);
-  return [ref, near];
-}
-
-/** Accueil de découverte : recherche, raccourcis du compte, sections d'événements et de missions. */
+/** Accueil de découverte : recherche, raccourcis du compte, « À découvrir » en onglets, suivi, thèmes. */
 const HomePage = () => {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const [query, setQuery] = useState("");
   const [place, setPlace] = useState<PlaceValue | null>(null);
   const home = useHome({ lat: place?.lat, lng: place?.lng });
-  const [sentinel, near] = useNearViewport();
-  const pending = home.data?.pending ?? [];
-  const more = useHomeSections(pending, { lat: place?.lat, lng: place?.lng }, near && home.isSuccess);
+  const data = home.data;
+
+  // Sections annoncées par l'API : seules celles affichées en cartes sont chargées (les thèmes
+  // ne sont que des liens vers la recherche complète)
+  const allKeys = useMemo(() => [...(data?.sections ?? []).map((s) => s.key), ...(data?.pending ?? [])], [data]);
+  const pendingCards = (data?.pending ?? []).filter((k) => homeGroup(k) !== "themes");
+  const more = useHomeSections(pendingCards, { lat: place?.lat, lng: place?.lng }, home.isSuccess);
+
+  const byKey = useMemo(() => {
+    const map = new Map<string, HomeSection>();
+    for (const s of [...(data?.sections ?? []), ...(more.data?.sections ?? [])]) map.set(s.key, s);
+    return map;
+  }, [data, more.data]);
+  const layout = useMemo(() => {
+    const titles = new Map<string, string>((data?.availableSections ?? []).map((a) => [a.key, a.title]));
+    for (const [key, s] of byKey) titles.set(key, s.title);
+    return homeLayout(allKeys, titles);
+  }, [allKeys, byKey, data?.availableSections]);
 
   const goSearch = (text: string) => {
     const params = serializeCriteria({
@@ -123,28 +113,46 @@ const HomePage = () => {
     navigate(`/recherche${params.toString() ? `?${params}` : ""}`);
   };
 
-  const data = home.data;
-  const sections: HomeSection[] = [...(data?.sections ?? []), ...(more.data?.sections ?? [])];
-  const waitingMore = !!data && pending.length > 0 && !more.data && !more.isError;
+  const loadingMore = pendingCards.length > 0 && more.isLoading;
   const shortcuts = data?.shortcuts ? shortcutList(data.shortcuts) : [];
   const next = data?.nextMission;
+  const nothing = !!data && allKeys.length === 0;
+  const linkClass =
+    "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500";
 
   return (
     <div className="px-4 py-6 sm:py-8">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8">
-        <section aria-label="Rechercher une mission" className="flex flex-col gap-4">
-          <HomeHero />
-          <Card elevated className="flex flex-col gap-3">
-            <SearchBox value={query} onChange={setQuery} onSubmit={goSearch} />
-            <PlaceField value={place} onChange={setPlace} />
-          </Card>
-          {data?.location?.label && (
-            <p className="flex items-center gap-1.5 text-sm text-ink-muted" data-cy="home-location">
-              <MapPin className="h-4 w-4 text-brand-600" aria-hidden="true" />
-              Suggestions autour de {data.location?.label}
-              {data.location?.source === "place" && " (votre lieu principal)"}
-            </p>
-          )}
+      <div className="mx-auto flex max-w-6xl flex-col gap-10">
+        <section
+          aria-label="Rechercher une mission"
+          className="relative overflow-hidden rounded-3xl border border-line bg-surface px-4 py-7 shadow-card sm:px-10 sm:py-10"
+        >
+          {/* Halo très léger derrière le logo (aucun grand dégradé) */}
+          <span aria-hidden="true" className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-brand-100/60 blur-3xl" />
+          <div className="relative flex flex-col gap-7">
+            <HomeHero />
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-gray-50/70 p-3 sm:p-4">
+              <SearchBox value={query} onChange={setQuery} onSubmit={goSearch} />
+              <PlaceField value={place} onChange={setPlace} />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Link to="/recherche" className={linkClass} data-cy="home-search-link">
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  Recherche avec filtres
+                </Link>
+                <Link to="/geo-localisation" className={linkClass} data-cy="home-map-link">
+                  <MapIcon className="h-4 w-4" aria-hidden="true" />
+                  Voir la carte
+                </Link>
+                {data?.location?.label && (
+                  <span className="flex items-center gap-1.5 text-xs text-ink-muted sm:ml-auto" data-cy="home-location">
+                    <MapPin className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
+                    Suggestions autour de {data.location.label}
+                    {data.location.source === "place" && " (votre lieu principal)"}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </section>
 
         {home.isLoading && <LoadingState label="Chargement des suggestions…" className="py-10" />}
@@ -174,9 +182,14 @@ const HomePage = () => {
                     <p className="text-xs text-ink-muted">{formatMissionWhen(next.start, next.end, next.timezone)}</p>
                   </div>
                 </div>
-                <Link to={`/event/${next.eventId}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                  Voir l'événement
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/mes-engagements" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+                    Mes engagements
+                  </Link>
+                  <Link to={`/event/${next.eventId}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                    Voir l'événement
+                  </Link>
+                </div>
               </Card>
             )}
             <ul className="flex flex-wrap gap-2">
@@ -205,26 +218,55 @@ const HomePage = () => {
         )}
 
         {data && (
-          <div className="flex flex-col gap-8" data-cy="home-sections">
-            {homeBlocks(sections).map((block) =>
-              block.compact ? (
-                <div key={block.sections.map((s) => s.key).join("+")} className="grid gap-8 lg:grid-cols-2">
-                  {block.sections.map((section) => (
-                    <SectionItems key={section.key} section={section} compact />
+          <div className="flex flex-col gap-10" data-cy="home-sections">
+            <HomeTabs
+              dataCy="home-discover"
+              title="À découvrir"
+              description={
+                data.personalized
+                  ? "Une sélection selon votre profil, votre zone et les besoins du moment."
+                  : "Les événements et missions qui ont besoin de bénévoles."
+              }
+              tabs={layout.discover}
+              sections={byKey}
+              loading={loadingMore}
+              failed={more.isError}
+            />
+            {user && (
+              <HomeTabs
+                dataCy="home-personal"
+                title="Votre suivi"
+                description="Vos favoris, les associations que vous suivez et vos recherches enregistrées."
+                tabs={layout.personal}
+                sections={byKey}
+                loading={loadingMore}
+                failed={more.isError}
+              />
+            )}
+            {layout.themes.length > 0 && (
+              <section aria-labelledby="home-themes" className="flex flex-col gap-3" data-cy="home-themes">
+                <h2 id="home-themes" className="text-lg font-semibold tracking-tight text-ink">
+                  Explorer par thème
+                </h2>
+                <ul className="flex flex-wrap gap-2">
+                  {layout.themes.map((t) => (
+                    <li key={t.key}>
+                      <Link
+                        to={searchUrl(t.criteria)}
+                        className="ds-motion inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm text-ink hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                      >
+                        <Compass className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
+                        {t.label}
+                      </Link>
+                    </li>
                   ))}
-                </div>
-              ) : (
-                <SectionItems key={block.section.key} section={block.section} />
-              ),
+                </ul>
+              </section>
             )}
           </div>
         )}
 
-        <div ref={sentinel} aria-hidden="true" />
-        {waitingMore && <LoadingState label="Chargement des autres suggestions…" className="py-4" />}
-        {more.isError && <Alert>Certaines suggestions n'ont pas pu être chargées.</Alert>}
-
-        {data && !waitingMore && !more.isFetching && sections.every((s) => s.items.length === 0) && (
+        {nothing && (
           <UiEmptyState
             title="Rien à proposer pour le moment"
             description="Aucun événement ni mission ne correspond à votre zone pour l'instant. Élargissez la recherche pour découvrir d'autres opportunités."
@@ -232,17 +274,14 @@ const HomePage = () => {
           />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <Link to="/recherche" className={buttonClasses({ variant: "secondary", size: "sm" })}>
-            Voir tous les événements
-          </Link>
-          {user && (
-            <Link to="/parametres#accueil" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded">
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+        {user && (
+          <div className="flex justify-end border-t border-line pt-4">
+            <Link to="/parametres#accueil" className={linkClass}>
+              <Settings2 className="h-4 w-4" aria-hidden="true" />
               Personnaliser l'accueil
             </Link>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

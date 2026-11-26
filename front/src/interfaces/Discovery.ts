@@ -160,6 +160,9 @@ export interface MapPoint {
   urgency: Urgency;
   freeSeats: number;
   specificAddress: boolean;
+  /** Début de l'événement (ou premier créneau de la mission) */
+  start?: string | null;
+  organizationName?: string | null;
 }
 
 export interface MapResponse {
@@ -195,6 +198,10 @@ export interface HomeSection {
 
 export interface HomeShortcuts {
   managedToDecide: number;
+  /** Événement unique concerné par les candidatures à traiter (lien direct), sinon null */
+  decideEventId?: number | null;
+  /** Événement unique concerné par les présences à enregistrer, sinon null */
+  attendanceEventId?: number | null;
   managedEvents: number;
   myApplications: number;
   offers: number;

@@ -1,7 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Eye, ListChecks, Lock, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import PendingGallery from "../../components/discovery/PendingGallery";
+import { useLeaveWarning } from "../../components/images/useLeaveWarning";
+import { DiscoveryApi } from "../../services/api/Discovery.api";
+import { failureSummary, finalizeGallery, type PendingImage } from "../../utils/pending-images";
+import { uploadErrorMessage } from "../../utils/image-src";
+import EventManageNav from "../../components/events/EventManageNav";
 import PageHeader from "../../components/Header";
 import AddressForm, { Address_Rules } from "../../components/AddressForm";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
@@ -21,7 +28,7 @@ import type { EventPayload } from "../../services/api/Event.api";
 import { useCreateEvent, useOneEvent, usePatchEvent } from "../../services/hooks/use-event.service";
 import { useMyClubs } from "../../services/hooks/use-club.service";
 import { useGetDomain } from "../../services/hooks/use-domain.service";
-import { getApiErrorMessage } from "../../services/utils/api-error";
+import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
 import { DEFAULT_EVENT_TIMEZONE, isoToZonedInput, zonedInputToIso } from "../../utils/event-time";
 
 const LIST_PATH = "/mes-evenements";
@@ -57,6 +64,15 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
   const navigate = useNavigate();
   const location = useLocation();
   const justSaved = (location.state as { saved?: boolean } | null)?.saved === true;
+  const navState = location.state as { created?: boolean; imageError?: string; photos?: number } | null;
+  const justCreated = navState?.created === true;
+  const imageError = navState?.imageError ?? "";
+  const queryClient = useQueryClient();
+  // Création : galerie préparée localement, envoyée juste après l'enregistrement du brouillon
+  const [pendingPhotos, setPendingPhotos] = useState<PendingImage[]>([]);
+  const [finalizing, setFinalizing] = useState("");
+  useLeaveWarning(pendingPhotos.length > 0 && !finalizing);
+  const toPhotos = new URLSearchParams(location.search).get("etape") === "photos";
   const isEdit = eventId !== null;
   const { data: domainList = [] } = useGetDomain();
   const createEvent = useCreateEvent();
@@ -125,10 +141,31 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
 
     try {
       const saved = isEdit ? await patchEvent.mutateAsync(payload) : await createEvent.mutateAsync(payload);
-      navigate(goToPreview ? `/event/${saved.id}` : `/event/${saved.id}/edit`, {
-        replace: !isEdit,
-        state: { saved: true },
-      });
+      if (isEdit) {
+        navigate(goToPreview ? `/event/${saved.id}` : `/event/${saved.id}/edit`, { state: { saved: true } });
+        return;
+      }
+      // Création en une seule étape : brouillon, puis photos choisies (route de l'équipe, quotas et
+      // antivirus inchangés). Le brouillon reste privé ; un échec de photo n'annule pas la création.
+      let imageError = "";
+      let photos = 0;
+      if (pendingPhotos.length) {
+        const result = await finalizeGallery(
+          pendingPhotos,
+          (file, index) => {
+            setFinalizing(`Envoi des photos : ${index + 1}/${pendingPhotos.length}…`);
+            return DiscoveryApi.uploadEventMedia(saved.id, file);
+          },
+          (media, alt) => DiscoveryApi.updateMedia(media.id, alt),
+          (e) => uploadErrorMessage(getApiErrorCode(e), getApiErrorMessage(e, "envoi impossible")),
+        );
+        setFinalizing("");
+        photos = result.uploaded;
+        imageError = failureSummary(result.failures);
+        queryClient.invalidateQueries({ queryKey: ["event-media", saved.id] });
+      }
+      const target = imageError ? `/event/${saved.id}/edit?etape=photos` : goToPreview ? `/event/${saved.id}` : `/event/${saved.id}/edit`;
+      navigate(target, { replace: true, state: { saved: true, created: true, imageError, photos } });
     } catch (error) {
       setSubmitError(getApiErrorMessage(error, "L'enregistrement de l'événement a échoué."));
     }
@@ -139,10 +176,36 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
 
   const startValue = useWatch({ control, name: "start" });
 
+  // Arrivée après création (?etape=photos) : la galerie est mise en vue et reçoit le focus
+  useEffect(() => {
+    if (!isEdit || !toPhotos) return;
+    const gallery = document.getElementById("photos");
+    if (!gallery) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    gallery.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    gallery.focus({ preventScroll: true });
+  }, [isEdit, toPhotos]);
+
   return (
       <form onSubmit={handleSubmit((values) => onSubmit(values, false))} className="flex flex-col gap-6" noValidate>
-        {justSaved && !submitError && (
-          <Alert tone="success">{isDraft ? "Brouillon enregistré." : "Modifications enregistrées."}</Alert>
+        {justSaved && !submitError && imageError && <Alert tone="warning">Brouillon enregistré. {imageError}</Alert>}
+        {justSaved && !submitError && !imageError && (
+          <Alert tone="success">
+            {justCreated && isEdit ? (
+              <>
+                Brouillon enregistré
+                {navState?.photos ? ` avec ${navState.photos} photo${navState.photos > 1 ? "s" : ""}` : ""}. Étape suivante :{" "}
+                <Link to={`/event/${eventId}/taches`} className="font-medium underline">
+                  définir les tâches et créneaux
+                </Link>
+                .
+              </>
+            ) : isDraft ? (
+              "Brouillon enregistré."
+            ) : (
+              "Modifications enregistrées."
+            )}
+          </Alert>
         )}
         {isEdit && event && (
           <div className="flex flex-wrap items-center gap-3">
@@ -246,8 +309,11 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
             <h2 id="evt-dates" className="text-lg font-semibold text-ink">
               Dates et horaires
             </h2>
-            <span className="text-xs text-ink-subtle">Heure locale : {timezone}</span>
+            <span className="text-xs text-ink-subtle">Heure locale : {timezone === "Europe/Paris" ? "heure de Paris" : timezone}</span>
           </div>
+          <p id="evt-dates-hint" className="text-xs text-ink-muted">
+            Choisissez la date avec l'icône de calendrier ou saisissez-la au clavier (jour, mois, année, heures, minutes).
+          </p>
           {datesLocked && (
             <Alert tone="warning">L'événement a commencé : ses dates ne sont plus modifiables.</Alert>
           )}
@@ -272,6 +338,7 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
                 type="datetime-local"
                 className={fieldClasses}
                 disabled={datesLocked}
+                aria-describedby="evt-dates-hint"
                 {...register("start")}
               />
             </div>
@@ -286,9 +353,14 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
                 disabled={datesLocked}
                 min={startValue || undefined}
                 aria-invalid={!!errors.end}
+                aria-describedby={errors.end ? "evt-end-error evt-dates-hint" : "evt-dates-hint"}
                 {...register("end")}
               />
-              {errors.end && <span className="text-red-700 text-xs mt-1 block">{errors.end.message}</span>}
+              {errors.end && (
+                <span id="evt-end-error" role="alert" className="text-red-700 text-xs mt-1 block">
+                  {errors.end.message}
+                </span>
+              )}
             </div>
           </div>
         </section>
@@ -302,7 +374,11 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
           <PracticalInfoFields value={practical} onChange={setPractical} legend="Ce que les bénévoles doivent savoir (facultatif)" />
         </section>
 
-        {isEdit && eventId !== null && <EventGalleryManager eventId={eventId} />}
+        {isEdit && eventId !== null ? (
+          <EventGalleryManager eventId={eventId} />
+        ) : (
+          <PendingGallery value={pendingPhotos} onChange={setPendingPhotos} disabled={isSubmitting} />
+        )}
 
         <section aria-labelledby="evt-tasks" className={sectionClasses}>
           <h2 id="evt-tasks" className="text-lg font-semibold text-ink border-b border-line pb-2">
@@ -328,6 +404,11 @@ const EventForm = ({ eventId, event, activeClubs }: { eventId: number | null; ev
         </section>
 
         {submitError && <Alert>{submitError}</Alert>}
+        {finalizing && (
+          <p role="status" className="text-sm text-ink-muted">
+            Brouillon enregistré. {finalizing}
+          </p>
+        )}
 
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
           <Link to={isEdit ? `/event/${eventId}` : LIST_PATH} className={buttonClasses({ variant: "ghost" })}>
@@ -410,7 +491,10 @@ const EventFormPage = () => {
         }}
       />
       <div className="px-4 py-6 sm:py-8">
-        <div className="max-w-5xl mx-auto">{content}</div>
+        <div className="max-w-5xl mx-auto flex flex-col gap-6">
+          {isEdit && eventId !== null && <EventManageNav eventId={eventId} />}
+          {content}
+        </div>
       </div>
     </>
   );

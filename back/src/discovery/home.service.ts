@@ -449,6 +449,17 @@ export class HomeService {
       status: { not: task_slot_status.cancelled },
       end: { gt: now },
     };
+    const toDecide = {
+      state: user_apply_task_state.in_progress,
+      slot: { ...liveSlot, task: { event: managed } },
+    };
+    const toRecord = {
+      status: assignment_status.active,
+      slot: {
+        end: { lte: now, gt: new Date(now.getTime() - 14 * 86_400_000) },
+        task: { event: managed },
+      },
+    };
     const [
       managedEvents,
       managedToDecide,
@@ -465,12 +476,7 @@ export class HomeService {
           status: { in: ['draft', 'published', 'in_progress'] },
         },
       }),
-      this.prisma.user_apply_task.count({
-        where: {
-          state: user_apply_task_state.in_progress,
-          slot: { ...liveSlot, task: { event: managed } },
-        },
-      }),
+      this.prisma.user_apply_task.count({ where: toDecide }),
       this.prisma.user_apply_task.count({
         where: {
           user_id: userId,
@@ -492,15 +498,7 @@ export class HomeService {
       this.prisma.assignment_reconfirmation.count({
         where: { user_id: userId, status: reconfirmation_status.pending },
       }),
-      this.prisma.task_assign.count({
-        where: {
-          status: assignment_status.active,
-          slot: {
-            end: { lte: now, gt: new Date(now.getTime() - 14 * 86_400_000) },
-            task: { event: managed },
-          },
-        },
-      }),
+      this.prisma.task_assign.count({ where: toRecord }),
       this.reviews.volunteerToDoCount(userId, now),
       this.prisma.organization.count({
         where: {
@@ -509,8 +507,33 @@ export class HomeService {
         },
       }),
     ]);
+    // Tout concerne un seul événement : le raccourci mène directement à sa page de gestion
+    const [decideEventId, attendanceEventId] = await Promise.all([
+      managedToDecide
+        ? this.singleEvent(
+            this.prisma.user_apply_task.findMany({
+              where: toDecide,
+              select: { task_id: true },
+              distinct: ['task_id'],
+              take: 50,
+            }),
+          )
+        : null,
+      attendanceToRecord
+        ? this.singleEvent(
+            this.prisma.task_assign.findMany({
+              where: toRecord,
+              select: { task_id: true },
+              distinct: ['task_id'],
+              take: 50,
+            }),
+          )
+        : null,
+    ]);
     return {
       managedToDecide,
+      decideEventId,
+      attendanceEventId,
       managedEvents,
       myApplications,
       offers,
@@ -519,6 +542,19 @@ export class HomeService {
       reviewsToDo,
       canCreateEvent: canCreateEvent > 0,
     };
+  }
+
+  /** Identifiant de l'événement si toutes les tâches données en relèvent, sinon null. */
+  private async singleEvent(groups: Promise<{ task_id: number }[]>) {
+    const taskIds = (await groups).map((g) => g.task_id);
+    if (taskIds.length === 0 || taskIds.length >= 50) return null;
+    const events = await this.prisma.task.findMany({
+      where: { id: { in: taskIds } },
+      select: { event_id: true },
+      distinct: ['event_id'],
+      take: 2,
+    });
+    return events.length === 1 ? events[0].event_id : null;
   }
 
   async nextMission(userId: number, now: Date) {

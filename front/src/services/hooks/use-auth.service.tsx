@@ -56,7 +56,7 @@ export function useRefreshToken() {
 }
 
 export function useLogout() {
-  const { clearAuth } = useAuthStore();
+  const signOut = useAuthStore((state) => state.signOut);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -64,8 +64,10 @@ export function useLogout() {
     mutationFn: () => AuthApi.logout(),
     // onSettled : la session locale est vidée même si l'API échoue (jeton expiré,
     // réseau coupé) — sinon l'utilisateur resterait « connecté » côté interface.
+    // `signOut` (et non clearAuth) : la page privée quittée renvoie vers l'accueil, pas vers
+    // /login (<PrivateRoute> lit `signedOut`).
     onSettled: () => {
-      clearAuth();
+      signOut();
       queryClient.clear();
       navigate("/", { replace: true });
     },

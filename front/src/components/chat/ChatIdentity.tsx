@@ -1,7 +1,7 @@
-import { useState } from "react";
 import type { ChatRole, FeaturedBadge, PresenceStatus, PublicIdentity } from "../../interfaces/Chat";
 import type { BadgeTier } from "../../interfaces/Engagement";
-import { initialsOf, PRESENCE_LABELS, roleLabel } from "../../utils/chat";
+import { PRESENCE_LABELS, roleLabel } from "../../utils/chat";
+import UiAvatar from "../ui/Avatar";
 import Badge, { type BadgeTone } from "../ui/Badge";
 import BadgeMedal from "../engagement/BadgeMedal";
 
@@ -17,38 +17,14 @@ export const RoleBadge = ({ role }: { role: ChatRole | null | undefined }) => (
   <Badge tone={role ? ROLE_TONES[role] : "neutral"}>{roleLabel(role)}</Badge>
 );
 
-const SIZES = { sm: "w-8 h-8 text-xs", md: "w-10 h-10 text-sm", lg: "w-14 h-14 text-base" } as const;
-
-/** Photo (URL) ou initiales ; repli sur les initiales si l'image est illisible. */
+/** Photo (chemin de l'API ou URL historique) ou initiales : avatar du Design System. */
 export const Avatar = ({
   identity,
   size = "md",
 }: {
   identity: Pick<PublicIdentity, "firstName" | "lastInitial" | "photo"> | null;
-  size?: keyof typeof SIZES;
-}) => {
-  const [failed, setFailed] = useState(false);
-  const photo = identity?.photo && !failed ? identity.photo : null;
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 font-semibold text-brand-700 ${SIZES[size]}`}
-      aria-hidden="true"
-    >
-      {photo ? (
-        <img
-          src={photo}
-          alt=""
-          className="h-full w-full object-cover"
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        initialsOf(identity)
-      )}
-    </span>
-  );
-};
+  size?: "sm" | "md" | "lg";
+}) => <UiAvatar src={identity?.photo} first={identity?.firstName} last={identity?.lastInitial} size={size} />;
 
 const PRESENCE_DOTS: Record<PresenceStatus, string> = {
   online: "bg-brand-600",

@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { preferredMapHome } from "../../utils/map-home";
 import { DiscoveryApi } from "../api/Discovery.api";
 import { useAuthStore } from "../../store/auth.store";
 import type {
@@ -171,4 +172,17 @@ export function useClubFollowers(organizationId: number) {
     queryFn: () => DiscoveryApi.followers(organizationId),
     enabled: Number.isFinite(organizationId),
   });
+}
+
+/**
+ * Zone d'ouverture de la carte (lieu principal du compte). `ready` = la réponse est connue : la
+ * carte n'est montée qu'ensuite, pour ne jamais recentrer après un déplacement de l'utilisateur.
+ */
+export function useMapHome() {
+  const userId = useSessionUserId();
+  const places = useMyPlaces();
+  return {
+    ready: userId === null || !places.isLoading,
+    home: preferredMapHome(places.data),
+  };
 }

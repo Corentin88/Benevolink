@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { X, Mail, Phone, MapPin, Building2, CalendarDays, Pencil, Trash2, UserRound } from "lucide-react";
+import { X, Mail, Phone, MapPin, Building2, CalendarDays, Pencil, Trash2 } from "lucide-react";
 import {
   useGetUserDetails,
   useUpdateUserRole,
@@ -11,6 +11,7 @@ import { usePagination } from "../../../../services/hooks/use-pagination";
 import PaginationButtons from "../shared/Paginationbuttons";
 import Alert from "../../../../components/ui/Alert";
 import Badge from "../../../../components/ui/Badge";
+import Avatar from "../../../../components/ui/Avatar";
 import { getApiErrorMessage } from "../../../../services/utils/api-error";
 import Button from "../../../../components/ui/Button";
 import LoadingState from "../../../../components/ui/LoadingState";
@@ -139,13 +140,7 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
               {/* ── Identité ── */}
               <section>
                 <div className="flex items-center gap-4 mb-4">
-                  {profil?.profil_picture ? (
-                    <img src={profil.profil_picture} className="w-14 h-14 rounded-full object-cover" alt="" />
-                  ) : (
-                    <span className="w-14 h-14 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
-                      <UserRound className="w-7 h-7" />
-                    </span>
-                  )}
+                  <Avatar src={profil?.profil_picture} first={profil?.first_name} last={profil?.last_name} size="lg" />
                   <div className="min-w-0">
                     <p className="font-semibold text-ink truncate">
                       {profil ? `${profil.first_name} ${profil.last_name}` : "Sans profil"}

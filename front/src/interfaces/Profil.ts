@@ -6,5 +6,5 @@ export interface Profil{
     phone_number?: string;
     address?: Address;
     description?: string;
-    profil_picture: string;
+    profil_picture?: string | null;
 }

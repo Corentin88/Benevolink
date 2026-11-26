@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { Check, CircleAlert, ClipboardList, Download, FileText, History, Hourglass, LogOut, Pencil, UserX, X } from "lucide-react";
+import { useParams } from "react-router";
+import { Check, CircleAlert, Download, FileText, History, Hourglass, LogOut, Pencil, UserX, X } from "lucide-react";
+import EventManageNav from "../../components/events/EventManageNav";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { RecordAttendanceModal, ResolveClaimModal } from "../../components/attendance/AttendanceModals";
@@ -14,7 +15,6 @@ import FilterChips from "../../components/ui/FilterChips";
 import LoadingState from "../../components/ui/LoadingState";
 import StatCard from "../../components/ui/StatCard";
 import UiEmptyState from "../../components/ui/EmptyState";
-import { buttonClasses } from "../../components/ui/button.styles";
 import { attendanceMeta, formatMinutes } from "../../config/applicationDisplay";
 import type { EventStatus } from "../../interfaces/Event";
 import type {
@@ -127,15 +127,10 @@ const EventAttendancePage = () => {
       />
       <div className="px-4 py-6 sm:py-8">
         <div className="max-w-5xl mx-auto flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
-              <EventStatusBadge status={data.event.status as EventStatus} />
-              <span>Heure locale : {tz}</span>
-            </div>
-            <Link to={`/event/${data.event.id}/candidatures`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-              <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
-              Candidatures
-            </Link>
+          <EventManageNav eventId={data.event.id} />
+          <div className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
+            <EventStatusBadge status={data.event.status as EventStatus} />
+            <span>Heure locale : {tz}</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

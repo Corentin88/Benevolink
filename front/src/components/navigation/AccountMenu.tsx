@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleUser, ShieldCheck } from "lucide-react";
 import { useAuthStore } from "../../store/auth.store";
-import { getMenuGroups, getUserSpaces, groupForPath, SPACE_LABELS, type MenuGroupKey } from "../../config/navigation";
+import { getAccountLinks, getMenuGroups, getUserSpaces, groupForPath, SPACE_LABELS, type MenuGroupKey } from "../../config/navigation";
 import { useIsOrganizationMember, useIsOrganizer } from "../../services/hooks/use-account.service";
 import { useDismiss } from "../../services/hooks/use-dismiss";
+import { useProfil } from "../../services/hooks/use-profil.service";
+import Avatar from "../ui/Avatar";
 import LogoutButton from "./LogoutButton";
 import { navRowClasses } from "./navLinkClasses";
 
@@ -14,8 +16,10 @@ interface AccountMenuProps {
 }
 
 /**
- * Menu « Mon compte » compact : quatre rubriques au plus (config/navigation.ts, droits réels du
- * compte), chacune ouverte en sous-menu dans le même panneau avec retour au menu principal.
+ * Menu « Mon compte » compact : rubriques des espaces (config/navigation.ts, droits réels du
+ * compte), chacune ouverte en sous-menu dans le même panneau avec retour au menu principal, puis
+ * trois liens directs (Mon profil, Paramètres, Invitations). Bouton : photo de profil réelle
+ * (cache du profil partagé, mis à jour après modification), initiales à défaut.
  * Déconnexion toujours visible en pied de panneau ; une seule zone défilante (liste), jamais la
  * page derrière (overscroll contenu). Fermeture : clic extérieur, Échap, navigation.
  */
@@ -23,6 +27,7 @@ const AccountMenu = ({ onOpenChange }: AccountMenuProps) => {
   const user = useAuthStore((state) => state.user);
   const isOrganizer = useIsOrganizer();
   const isMember = useIsOrganizationMember();
+  const profile = useProfil(!!user?.id).data;
   const location = useLocation();
   // Le menu est lié à la page où il a été ouvert : il se ferme à la navigation
   const [openAt, setOpenAt] = useState<string | null>(null);
@@ -58,6 +63,7 @@ const AccountMenu = ({ onOpenChange }: AccountMenuProps) => {
 
   if (!user) return null;
   const groups = getMenuGroups(user, isOrganizer, isMember);
+  const accountLinks = getAccountLinks(user);
   const activeGroup = groupForPath(groups, location.pathname);
   const current = view ? groups.find((g) => g.key === view) : undefined;
   // Activités cumulées, ex. « Espace bénévole · Espace organisateur »
@@ -84,9 +90,15 @@ const AccountMenu = ({ onOpenChange }: AccountMenuProps) => {
         onClick={toggle}
         className="inline-flex items-center gap-2 h-10 pl-1.5 pr-2 sm:pr-3 rounded-full border border-line-strong bg-surface text-ink hover:border-gray-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       >
-        <span className="w-7 h-7 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
-          <CircleUser className="w-5 h-5" />
-        </span>
+        {/* Taille fixe : aucun décalage de la barre entre initiales et photo */}
+        {profile ? (
+          <Avatar src={profile.profil_picture} first={profile.first_name} last={profile.last_name} size="xs" />
+        ) : (
+          // Profil en chargement ou absent (compte admin) : pictogramme par défaut, même taille
+          <span className="w-7 h-7 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
+            <CircleUser className="w-5 h-5" />
+          </span>
+        )}
         <span className="hidden sm:inline text-sm font-medium">Mon compte</span>
         <ChevronDown
           className={`w-4 h-4 text-ink-subtle transition-transform ${open ? "rotate-180" : ""}`}
@@ -181,6 +193,18 @@ const AccountMenu = ({ onOpenChange }: AccountMenuProps) => {
                       );
                     })}
                   </ul>
+                  {accountLinks.length > 0 && (
+                    <ul className="mt-1 border-t border-line pt-1" aria-label="Compte" data-cy="account-links">
+                      {accountLinks.map((item) => (
+                        <li key={item.to}>
+                          <NavLink to={item.to} end={item.end} onClick={close} className={navRowClasses}>
+                            <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 truncate">{item.label}</span>
+                          </NavLink>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </nav>
               </>
             )}

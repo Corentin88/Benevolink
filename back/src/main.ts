@@ -34,6 +34,7 @@ async function bootstrap() {
   // const configService = app.get(ConfigService);
   // app.useGlobalInterceptors(new LoggingInterceptor(natsService, configService));
 
-  await app.listen(3000);
+  // PORT : seulement pour un backend lancé hors Docker (recette E2E isolée) ; Docker = 3000
+  await app.listen(Number(process.env.PORT) || 3000);
 }
 void bootstrap();

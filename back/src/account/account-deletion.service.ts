@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
+import { ImageAssetService } from 'src/image-asset/image-asset.service';
 import {
   organization_status,
   ownership_transfer_status,
@@ -287,6 +288,8 @@ export class AccountDeletionService {
         },
       });
       await tx.user_domain.deleteMany({ where: { user_id: userId } });
+      // Avatar téléversé hors service (fichiers repris par le balayage des orphelins)
+      await ImageAssetService.anonymize(tx, userId);
       await tx.user_token.deleteMany({ where: { user_id: userId } });
       const addressIds = account.profil
         .map((p) => p.address_id)

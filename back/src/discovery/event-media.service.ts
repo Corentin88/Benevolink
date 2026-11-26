@@ -8,7 +8,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from 'prisma/prisma.service';
 import {
   event_media_status,
@@ -16,53 +16,26 @@ import {
   organization_status,
 } from 'prisma/generated/prisma/enums';
 import {
-  AntivirusService,
-  nextScanDelay,
-  SCAN_GIVE_UP_MS,
-} from 'src/antivirus/antivirus.service';
-import { AntivirusUnavailableError } from 'src/antivirus/clamd';
-import { FileStorageService } from 'src/antivirus/file-storage.service';
-import { FileRejectedError, inspectFile } from 'src/antivirus/file-inspection';
-import {
-  processVariants,
-  VARIANT_WIDTHS,
-  type ImageFormat,
-  type VariantWidth,
-} from 'src/antivirus/image-processing';
+  ImagePipelineService,
+  pickWidth,
+  widthsOf,
+  type ScanUpdate,
+  type UploadedImage,
+} from 'src/antivirus/image-pipeline.service';
 import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 
 /** Fichier reçu (multer, mémoire) */
-export interface UploadedMedia {
-  buffer: Buffer;
-  size: number;
-  originalname?: string;
-}
+export type UploadedMedia = UploadedImage;
 
 export const MEDIA_MAX = 10;
 export const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
 const TICK_MS = 60_000;
-const ORPHAN_GRACE_MS = 3_600_000;
 
 const conflict = (message: string, code: string) =>
   new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
-const badRequest = (message: string, code: string) =>
-  new BadRequestException({
-    statusCode: 400,
-    error: 'Bad Request',
-    message,
-    code,
-  });
-
-const variantKey = (key: string, w: VariantWidth) => `${key}-w${w}`;
-const widthsOf = (raw: unknown): VariantWidth[] =>
-  Array.isArray(raw)
-    ? raw.filter((w): w is VariantWidth =>
-        (VARIANT_WIDTHS as readonly number[]).includes(w as number),
-      )
-    : [];
 
 /**
  * Galerie des événements (6.7, 6.15) : couverture (position 0) + 9 photos, JPEG/PNG/WebP, 10 Mo
@@ -72,6 +45,9 @@ const widthsOf = (raw: unknown): VariantWidth[] =>
  * servi ; lecture publique seulement si l'événement est visible (`canViewEvent`), avec cache privé
  * pour un brouillon. Antivirus indisponible : nouvel essai (1 → 30 min), abandon à 24 h.
  */
+/** Report d'une analyse en échec inattendu (fichier absent, erreur disque) */
+const RESCAN_FAILURE_DELAY_MS = 10 * 60_000;
+
 @Injectable()
 export class EventMediaService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventMediaService.name);
@@ -80,8 +56,7 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly storage: FileStorageService,
-    private readonly antivirus: AntivirusService,
+    private readonly images: ImagePipelineService,
     private readonly access: ResourceAccessService,
   ) {}
 
@@ -100,7 +75,8 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       await this.rescan();
-      await this.sweepOrphans();
+      // Balayage commun aux zones `media` (galerie, logos, couvertures, avatars)
+      await this.images.sweepOrphans();
     } catch {
       this.logger.warn('Traitement de la galerie interrompu');
     } finally {
@@ -159,34 +135,9 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
     file: UploadedMedia | undefined,
   ) {
     await this.access.assertCanManageEvent(eventId, user, 'edit');
-    if (!file?.buffer?.length)
-      throw badRequest('Fichier manquant.', 'FILE_EMPTY');
-    if (file.size > MEDIA_MAX_BYTES)
-      throw badRequest('Image de 10 Mo au plus.', 'FILE_TOO_LARGE');
-    let format: ImageFormat;
-    let variants: Awaited<ReturnType<typeof processVariants>>;
-    try {
-      const inspected = inspectFile(file.buffer, file.originalname ?? '', [
-        'jpeg',
-        'png',
-        'webp',
-      ]);
-      format = inspected.format as ImageFormat;
-      variants = await processVariants(inspected.buffer, format);
-    } catch (error) {
-      if (error instanceof FileRejectedError)
-        throw badRequest(error.message, error.code);
-      throw error;
-    }
-    const key = this.storage.newKey();
-    const widths = [...variants.files.keys()];
-    const total = [...variants.files.values()].reduce(
-      (s, b) => s + b.length,
-      0,
-    );
-    const sha = createHash('sha256')
-      .update(variants.files.get(widths[widths.length - 1])!)
-      .digest('hex');
+    const image = await this.images.prepare(file, {
+      maxBytes: MEDIA_MAX_BYTES,
+    });
 
     // Réservation sous verrou de l'événement : 10 photos au plus, même en concurrence
     const row = await this.prisma.$transaction(async (tx) => {
@@ -214,19 +165,18 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
         data: {
           event_id: eventId,
           uploader_id: user.userId,
-          storage_key: key,
+          storage_key: image.key,
           position: (last._max.position ?? -1) + 1,
-          width: variants.width,
-          height: variants.height,
-          variants: widths,
-          size_bytes: total,
-          sha256: sha,
+          width: image.width,
+          height: image.height,
+          variants: image.widths,
+          size_bytes: image.size,
+          sha256: image.sha256,
         },
       });
     });
     try {
-      for (const [w, data] of variants.files)
-        await this.storage.write('media_quarantine', variantKey(key, w), data);
+      await this.images.stage(image);
     } catch (error) {
       await this.prisma.event_media.update({
         where: { id: row.id },
@@ -235,91 +185,45 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
           rejected_reason: 'STORAGE',
         },
       });
-      await this.removeFiles(key, widths);
       throw error;
     }
-    await this.scan(row.id, key, widths, [...variants.files.values()]);
+    await this.scan(row, [...image.files.values()]);
     const fresh = await this.prisma.event_media.findUniqueOrThrow({
       where: { id: row.id },
     });
     return this.view(fresh, true);
   }
 
-  /** Analyse : sain → zone publique ; infecté → supprimé ; indisponible → nouvel essai. */
+  /** Analyse (pipeline commun) : sain → zone publique ; infecté → supprimé ; sinon nouvel essai. */
   private async scan(
-    id: number,
-    key: string,
-    widths: VariantWidth[],
+    row: {
+      id: number;
+      storage_key: string;
+      variants: unknown;
+      created_at: Date;
+      scan_attempts: number;
+    },
     buffers?: Buffer[],
   ) {
-    const now = new Date();
-    try {
-      const contents =
-        buffers ??
-        (await Promise.all(
-          widths.map((w) =>
-            this.storage.read('media_quarantine', variantKey(key, w)),
-          ),
-        ));
-      for (const content of contents) {
-        const verdict = await this.antivirus.scan(content);
-        if (verdict.status !== 'clean') {
-          await this.prisma.event_media.update({
-            where: { id },
-            data: {
-              status: event_media_status.infected,
-              rejected_reason: 'INFECTED',
-              next_scan_at: null,
-            },
-          });
-          await this.removeFiles(key, widths);
-          return;
-        }
-      }
-      for (const w of widths)
-        await this.storage.move(
-          'media_quarantine',
-          'media',
-          variantKey(key, w),
-        );
-      await this.prisma.event_media.update({
-        where: { id },
-        data: {
+    const update = async (data: ScanUpdate) => {
+      await this.prisma.event_media.update({ where: { id: row.id }, data });
+    };
+    await this.images.scan(
+      {
+        key: row.storage_key,
+        widths: widthsOf(row.variants),
+        createdAt: row.created_at,
+        attempts: row.scan_attempts,
+      },
+      update,
+      () =>
+        update({
           status: event_media_status.available,
           next_scan_at: null,
           scan_claim: null,
-        },
-      });
-    } catch (error) {
-      if (!(error instanceof AntivirusUnavailableError)) throw error;
-      const row = await this.prisma.event_media.findUnique({
-        where: { id },
-        select: { scan_attempts: true, created_at: true },
-      });
-      if (!row) return;
-      if (now.getTime() - row.created_at.getTime() >= SCAN_GIVE_UP_MS) {
-        await this.prisma.event_media.update({
-          where: { id },
-          data: {
-            status: event_media_status.rejected,
-            rejected_reason: 'SCAN_UNAVAILABLE',
-            next_scan_at: null,
-          },
-        });
-        await this.removeFiles(key, widths);
-        return;
-      }
-      await this.prisma.event_media.update({
-        where: { id },
-        data: {
-          scan_attempts: { increment: 1 },
-          next_scan_at: new Date(
-            now.getTime() + nextScanDelay(row.scan_attempts),
-          ),
-          scan_claim: null,
-        },
-      });
-    }
+        }),
+      buffers,
+    );
   }
 
   /** Reprise des analyses en attente (réservation par jeton : un seul traitement par photo). */
@@ -329,7 +233,13 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
         status: event_media_status.quarantined,
         next_scan_at: { lte: now },
       },
-      select: { id: true, storage_key: true, variants: true },
+      select: {
+        id: true,
+        storage_key: true,
+        variants: true,
+        created_at: true,
+        scan_attempts: true,
+      },
       take: 20,
     });
     let done = 0;
@@ -344,17 +254,25 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
         data: { scan_claim: claim },
       });
       if (!count) continue;
-      await this.scan(m.id, m.storage_key, widthsOf(m.variants));
-      done++;
+      try {
+        await this.scan(m);
+        done++;
+      } catch (error) {
+        // Une photo en échec (fichier absent, erreur disque) ne bloque jamais les suivantes :
+        // réservation libérée, nouvel essai plus tard, statut inchangé
+        this.logger.warn(
+          `Analyse de la photo ${m.id} reportée : ${(error as { code?: string }).code ?? 'ERREUR'}`,
+        );
+        await this.prisma.event_media.updateMany({
+          where: { id: m.id, scan_claim: claim },
+          data: {
+            scan_claim: null,
+            next_scan_at: new Date(now.getTime() + RESCAN_FAILURE_DELAY_MS),
+          },
+        });
+      }
     }
     return done;
-  }
-
-  private async removeFiles(key: string, widths: VariantWidth[]) {
-    for (const w of widths) {
-      await this.storage.remove('media_quarantine', variantKey(key, w));
-      await this.storage.remove('media', variantKey(key, w));
-    }
   }
 
   private async owned(mediaId: number, user: AuthUser) {
@@ -422,7 +340,7 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
       where: { id: m.id },
       data: { status: event_media_status.deleted, next_scan_at: null },
     });
-    await this.removeFiles(m.storage_key, widthsOf(m.variants));
+    await this.images.removeFiles(m.storage_key, widthsOf(m.variants));
     return { deleted: true };
   }
 
@@ -466,58 +384,20 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
       )
         throw new NotFoundException('Photo introuvable');
     }
-    const widths = widthsOf(m.variants).sort((a, b) => a - b);
-    const width =
-      widths.find((w) => w >= rawWidth) ?? widths[widths.length - 1];
+    const width = pickWidth(m.variants, rawWidth);
     if (!width) throw new NotFoundException('Photo introuvable');
     const isPublic =
       m.event.status !== event_status.draft &&
       (!m.event.organization ||
         m.event.organization.status === organization_status.active);
     return {
-      stream: this.storage.stream('media', variantKey(m.storage_key, width)),
+      stream: this.images.stream(m.storage_key, width),
       cacheControl: isPublic ? 'public, max-age=3600' : 'private, no-store',
     };
   }
 
-  /** Fichiers de la zone `media` sans photo disponible correspondante (abandon, crash). */
-  async sweepOrphans() {
-    let removed = 0;
-    for (const area of ['media', 'media_quarantine'] as const) {
-      const names = await this.storage.list(area, ORPHAN_GRACE_MS);
-      const keys = [
-        ...new Set(
-          names
-            .map((n) => n.slice(0, 32))
-            .filter((k) => /^[a-f0-9]{32}$/.test(k)),
-        ),
-      ];
-      for (let i = 0; i < keys.length; i += 200) {
-        const chunk = keys.slice(i, i + 200);
-        const live = new Set(
-          (
-            await this.prisma.event_media.findMany({
-              where: {
-                storage_key: { in: chunk },
-                status:
-                  area === 'media'
-                    ? event_media_status.available
-                    : event_media_status.quarantined,
-              },
-              select: { storage_key: true },
-            })
-          ).map((r) => r.storage_key),
-        );
-        for (const name of names)
-          if (
-            chunk.includes(name.slice(0, 32)) &&
-            !live.has(name.slice(0, 32))
-          ) {
-            await this.storage.remove(area, name);
-            removed++;
-          }
-      }
-    }
-    return removed;
+  /** Orphelins des zones `media` (balayage commun à toutes les images, voir le pipeline). */
+  sweepOrphans() {
+    return this.images.sweepOrphans();
   }
 }
