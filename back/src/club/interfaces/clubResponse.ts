@@ -22,11 +22,23 @@ export interface ClubResponse {
     country: string;
   };
   domains: string[];
+  /** Anciennes images par URL (lecture seule, à défaut d'image téléversée) */
   medias: {
     id: number;
     title: string;
     url: string;
   }[];
+  logo: OrganizationImage | null;
+  cover: OrganizationImage | null;
+}
+
+/** Image téléversée en service : `src` + `/w/<largeur>` (largeurs dans `variants`). */
+export interface OrganizationImage {
+  id: number;
+  src: string | null;
+  variants: number[];
+  width: number;
+  height: number;
 }
 
 /** GET /club/mine : association avec le rôle de l'utilisateur courant. */

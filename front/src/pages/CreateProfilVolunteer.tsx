@@ -10,7 +10,6 @@ interface ProfileFormValues {
     last_name: string;
     phone_number: string;
     description: string;
-    profil_picture: string;
     address: {
       num: string;
       street: string;
@@ -46,7 +45,6 @@ const ProfilePage = () => {
         setValue("profil.last_name", profile.last_name);
         setValue("profil.phone_number", profile.phone_number);
         setValue("profil.description", profile.description);
-        setValue("profil.profil_picture", profile.profil_picture);
         setValue("profil.address.num" , profile.address?.num);
         setValue("profil.address.street", profile.address?.street);
         setValue("profil.address.city", profile.address?.city);

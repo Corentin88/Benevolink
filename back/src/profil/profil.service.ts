@@ -30,7 +30,8 @@ export class ProfilService {
       throw new ConflictException('Profil already exists');
     }
     // Sépare l'adresse des autres données
-    const { address, ...profilData } = createProfilDto;
+    // Photo : téléversement seul (POST /account/avatar) ; une URL transmise est ignorée
+    const { address, profil_picture: _url, ...profilData } = createProfilDto;
     let addressId: number | undefined;
     // Si une adresse est fournie, elle est créée en même temps que le profil
     if (address) {
@@ -76,7 +77,8 @@ export class ProfilService {
   ): Promise<profil> {
     const profil = await this.findOneByOwnerId(userId);
 
-    const { address, ...profilData } = updateProfilDto;
+    // Photo : téléversement seul (POST /account/avatar) ; une URL transmise est ignorée
+    const { address, profil_picture: _url, ...profilData } = updateProfilDto;
     let newAddressId: number | undefined;
 
     if (address) {

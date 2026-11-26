@@ -1003,7 +1003,12 @@ export class ReviewService {
           task: { event_id: eventId },
           status: { not: 'cancelled' },
         },
-        select: { user_id: true, task: { select: { name: true } } },
+        select: {
+          user_id: true,
+          task: { select: { id: true, name: true } },
+          slot: { select: { id: true, start: true, end: true } },
+        },
+        orderBy: { id: 'asc' },
       }),
     ]);
     const profileOf = new Map(profiles.map((p) => [p.user_id, p]));
@@ -1029,6 +1034,16 @@ export class ReviewService {
                 .map((a) => a.task.name),
             ),
           ],
+          /** Missions et créneaux (non annulés) du bénévole : filtres de la vue d'évaluation */
+          missions: assignments
+            .filter((a) => a.user_id === w.volunteer_id)
+            .map((a) => ({
+              taskId: a.task.id,
+              taskName: a.task.name,
+              slotId: a.slot?.id ?? null,
+              start: a.slot?.start.toISOString() ?? null,
+              end: a.slot?.end.toISOString() ?? null,
+            })),
           window: {
             id: w.id,
             openedAt: w.opened_at,

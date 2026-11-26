@@ -11,7 +11,7 @@ const TABS = [
 /** Espace bénévole : onglets Profil / Compétences / Historique. */
 const ProfileLayout = () => (
   <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-    <h1 className="text-2xl sm:text-3xl font-bold text-ink mb-4">Mon espace bénévole</h1>
+    <h1 className="text-2xl sm:text-3xl font-bold text-ink mb-4">Mon profil</h1>
 
     <nav aria-label="Espace bénévole" className="mb-6 border-b border-line">
       <ul className="flex gap-1 overflow-x-auto pb-2">

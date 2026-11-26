@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useForm } from "react-hook-form";
-import { LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
+import { Bell, LogOut, Mail, ShieldAlert, ShieldCheck, UserRound } from "lucide-react";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
@@ -22,6 +22,7 @@ import NotificationPreferencesSection from "./NotificationPreferencesSection";
 import ChatPreferencesSection from "./ChatPreferencesSection";
 import HomePreferencesSection from "./HomePreferencesSection";
 import PrivacySection from "./PrivacySection";
+import AccessibilitySettingsSection from "./AccessibilitySettingsSection";
 import PlacesSection from "../../components/places/PlacesSection";
 
 const inputClass = "input input-bordered w-full bg-surface text-ink";
@@ -261,6 +262,32 @@ const SessionSection = () => {
   );
 };
 
+/**
+ * Aide et modération : accès retirés du menu « Mon compte » (finitions UX), conservés ici.
+ * Décisions de modération et signalements déposés (/moderation), historique des notifications.
+ */
+const HelpSection = () => (
+  <Card as="section" id="aide" aria-labelledby="aide-title">
+    <h2 id="aide-title" className="text-lg font-semibold text-ink mb-3">
+      Aide et modération
+    </h2>
+    <ul className="space-y-1">
+      <li>
+        <Link to="/moderation" className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500" data-cy="settings-moderation">
+          <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+          Modération et signalements
+        </Link>
+      </li>
+      <li>
+        <Link to="/mes-notifications" className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <Bell className="h-4 w-4" aria-hidden="true" />
+          Toutes mes notifications
+        </Link>
+      </li>
+    </ul>
+  </Card>
+);
+
 /** Paramètres du compte : adresse e-mail, mot de passe, notifications, lieux, accueil, confidentialité, session, suppression (/parametres). */
 const SettingsPage = () => (
   <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
@@ -280,6 +307,8 @@ const SettingsPage = () => (
     <PlacesSection />
     <HomePreferencesSection />
     <PrivacySection />
+    <AccessibilitySettingsSection />
+    <HelpSection />
     <SessionSection />
     <DeleteAccountSection />
   </div>

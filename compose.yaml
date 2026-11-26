@@ -27,10 +27,13 @@ services:
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
       CLAMAV_CONCURRENCY: ${CLAMAV_CONCURRENCY:-2}
+      # Alerte d'occupation du disque du stockage (journal + GET /admin/storage)
+      STORAGE_ALERT_PERCENT: ${STORAGE_ALERT_PERCENT:-80}
     volumes:
       - files:/data/files
-    ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-3000}:3000"
+    # AUCUN port publié : l'API est jointe par le navigateur via le proxy nginx du frontend
+    # (/api/ → backend:3000), sur le réseau interne. Évite aussi tout conflit sur le port 3000
+    # de l'hôte avec un autre projet.
     networks:
       - default
       - sgbd
@@ -47,7 +50,9 @@ services:
       context: ./front
       dockerfile: dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+        # URL relative : même origine que la page (http://127.0.0.1 ou http://localhost),
+        # relayée par nginx vers le backend (voir front/nginx.conf)
+        VITE_API_URL: ${VITE_API_URL:-/api}
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-80}:80"

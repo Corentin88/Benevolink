@@ -73,11 +73,11 @@ const AddressForm = <T extends FieldValues>({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Numéro */}
         <div>
-          <label className="text-sm font-medium text-black block mb-1">
+          <label htmlFor="num" className="text-sm font-medium text-black block mb-1">
             Numéro
           </label>
           <input
-            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
+            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-500"
             placeholder="12"
             id="num"
             {...register(`${prefix}.num` as Path<T>)}
@@ -86,12 +86,12 @@ const AddressForm = <T extends FieldValues>({
 
         {/* Rue */}
         <div>
-          <label className="text-sm font-medium text-black block mb-1">
+          <label htmlFor="street" className="text-sm font-medium text-black block mb-1">
             Rue
-            {requireAddress.street && <span className="text-red-500">*</span>} {/* champ requis avec preset "clubOrEvent" */}
+            {requireAddress.street && (<><span className="text-red-700" aria-hidden="true">*</span><span className="sr-only"> (obligatoire)</span></>)} {/* champ requis avec preset "clubOrEvent" */}
           </label>
           <input
-            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
+            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-500"
             placeholder="rue de la Solidarité"
             id="street"
             {...register(
@@ -100,7 +100,7 @@ const AddressForm = <T extends FieldValues>({
             )}
           />
           {nestedErrors.street && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span role="alert" className="text-red-700 text-xs mt-1 block">
               {nestedErrors.street.message}
             </span>
           )}
@@ -108,24 +108,25 @@ const AddressForm = <T extends FieldValues>({
 
         {/* Ville */}
         <div>
-          <label className="text-sm font-medium text-black block mb-1">
+          <label htmlFor="city" className="text-sm font-medium text-black block mb-1">
             Ville{" "}
             {requireAddress.city && (
               <>
-                <span className="text-red-500">*</span>
+                <span className="text-red-700" aria-hidden="true">*</span><span className="sr-only"> (obligatoire)</span>
                 {showToolTips && (
                 <span
                   title="Nous en avons besoin pour vous trouver les événements les plus proche de vous"
-                  className="inline-flex items-center ml-1 text-gray-400 cursor-help"
+                  className="inline-flex items-center ml-1 text-gray-500 cursor-help"
                 >
-                  <RiQuestionLine />
+                  <RiQuestionLine aria-hidden="true" />
+                  <span className="sr-only"> (utilisé pour vous proposer les événements proches)</span>
                 </span>
                 )}
               </>
             )}
           </label>
           <input
-            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
+            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-500"
             placeholder="Paris"
             id="city"
             {...register(
@@ -134,7 +135,7 @@ const AddressForm = <T extends FieldValues>({
             )}
           />
           {nestedErrors.city && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span role="alert" className="text-red-700 text-xs mt-1 block">
               {nestedErrors.city.message}
             </span>
           )}
@@ -142,24 +143,25 @@ const AddressForm = <T extends FieldValues>({
 
         {/* Code postal */}
         <div>
-          <label className="text-sm font-medium text-black block mb-1">
+          <label htmlFor="postal_code" className="text-sm font-medium text-black block mb-1">
             Code postal{" "}
             {requireAddress.postal_code && (
               <>
-                <span className="text-red-500">*</span>
+                <span className="text-red-700" aria-hidden="true">*</span><span className="sr-only"> (obligatoire)</span>
                 {showToolTips && (
                 <span
                   title="Nous en avons besoin pour vous trouver les événements les plus proche de vous"
-                  className="inline-flex items-center ml-1 text-gray-400 cursor-help"
+                  className="inline-flex items-center ml-1 text-gray-500 cursor-help"
                 >
-                  <RiQuestionLine />
+                  <RiQuestionLine aria-hidden="true" />
+                  <span className="sr-only"> (utilisé pour vous proposer les événements proches)</span>
                 </span>
                 )}
               </>
             )}
           </label>
           <input
-            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
+            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-500"
             placeholder="75000"
             id="postal_code"
             {...register(
@@ -168,7 +170,7 @@ const AddressForm = <T extends FieldValues>({
             )}
           />
           {nestedErrors.postal_code && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span role="alert" className="text-red-700 text-xs mt-1 block">
               {nestedErrors.postal_code.message}
             </span>
           )}
@@ -176,27 +178,28 @@ const AddressForm = <T extends FieldValues>({
 
         {/* Pays */}
         <div className="md:col-span-2">
-          <label
+          <label htmlFor="country"
             className="text-sm font-medium text-black block mb-1"
 
           >
             Pays{" "}
             {requireAddress.country && (
               <>
-                <span className="text-red-500">*</span>
+                <span className="text-red-700" aria-hidden="true">*</span><span className="sr-only"> (obligatoire)</span>
                 {showToolTips && (
                 <span
                   title="Nous en avons besoin pour vous trouver les événements les plus proche de vous"
-                  className="inline-flex items-center ml-1 text-gray-400 cursor-help"
+                  className="inline-flex items-center ml-1 text-gray-500 cursor-help"
                 >
-                  <RiQuestionLine />
+                  <RiQuestionLine aria-hidden="true" />
+                  <span className="sr-only"> (utilisé pour vous proposer les événements proches)</span>
                 </span>
                 )}
               </>
             )}
           </label>
           <input
-            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
+            className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-500"
             placeholder="France"
             id="country"
             {...register(
@@ -205,7 +208,7 @@ const AddressForm = <T extends FieldValues>({
             )}
           />
           {nestedErrors.country && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span role="alert" className="text-red-700 text-xs mt-1 block">
               {nestedErrors.country.message}
             </span>
           )}

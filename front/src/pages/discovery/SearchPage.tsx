@@ -16,7 +16,7 @@ import LoadingState from "../../components/ui/LoadingState";
 import SectionHeader from "../../components/ui/SectionHeader";
 import { DiscoveryApi } from "../../services/api/Discovery.api";
 import { useDiscoverySearch } from "../../services/hooks/use-discovery.service";
-import { useDiscoveryFilters, useDiscoveryPreferences, useSavedSearchActions, useSavedSearches } from "../../services/hooks/use-personal-space.service";
+import { useDiscoveryFilters, useDiscoveryPreferences, useMapHome, useSavedSearchActions, useSavedSearches } from "../../services/hooks/use-personal-space.service";
 import { useCategoryLabel } from "../../services/hooks/use-mission-category.service";
 import { getApiErrorCode, getApiErrorMessage } from "../../services/utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
@@ -77,6 +77,7 @@ const SearchPage = () => {
   const savedId = Number(params.get("saved")) || null;
 
   const prefs = useDiscoveryPreferences();
+  const mapHome = useMapHome();
   const filters = useDiscoveryFilters();
   const savedList = useSavedSearches();
   const savedActions = useSavedSearchActions();
@@ -260,12 +261,17 @@ const SearchPage = () => {
 
   const map = (
     <Suspense fallback={<LoadingState label="Chargement de la carte…" className="py-10" />}>
+      {mapHome.ready ? (
       <DiscoveryMap
         criteria={criteria}
+        home={mapHome.home}
         onSearchArea={(bbox) => update({ bbox })}
         highlightEventId={hovered}
-        className="h-[60vh] min-h-72 lg:sticky lg:top-4 lg:h-[75vh]"
+        className="h-[60vh] min-h-72 lg:sticky lg:top-20 lg:h-[75vh]"
       />
+      ) : (
+        <LoadingState label="Chargement de la carte…" className="py-10" />
+      )}
     </Suspense>
   );
 

@@ -1,10 +1,21 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate, useParams } from "react-router";
-import { Check, Save } from "lucide-react";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Building2, Check, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { CreateClubForm } from "../interfaces/CreateClubForm";
 import DomainSelector from "../components/DomainSelector";
-import ImageUpload from "../components/ImageUpload";
+import ClubImagesSection from "../components/images/ClubImagesSection";
+import PendingImageField from "../components/images/PendingImageField";
+import { useLeaveWarning } from "../components/images/useLeaveWarning";
+import { ImagesApi } from "../services/api/Images.api";
+import {
+  COVER_MAX_BYTES,
+  failureSummary,
+  LOGO_MAX_BYTES,
+  type FinalizeFailure,
+  type PendingImage,
+} from "../utils/pending-images";
 import AddressForm, { Address_Rules } from "../components/AddressForm";
 import PageHeader from "../components/Header";
 import Button from "../components/ui/Button";
@@ -12,7 +23,8 @@ import Alert from "../components/ui/Alert";
 import LoadingState from "../components/ui/LoadingState";
 import EmailNotVerifiedAlert from "../components/EmailNotVerifiedAlert";
 import { useCreateClub, useUpdateClub, useClubId } from "../services/hooks/use-club.service";
-import { getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
+import { getApiErrorCode, getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
+import { uploadErrorMessage } from "../utils/image-src";
 import { useAuthStore } from "../store/auth.store";
 
 const LIST_PATH = "/mes-associations";
@@ -28,6 +40,16 @@ const fieldClasses =
 const CreateClubPage = () => {
   const params = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navState = location.state as { created?: boolean; imageError?: string } | null;
+  const justCreated = navState?.created === true;
+  const imageError = navState?.imageError ?? "";
+  const queryClient = useQueryClient();
+  // Création : logo et couverture choisis localement, envoyés juste après la création
+  const [logo, setLogo] = useState<PendingImage | null>(null);
+  const [cover, setCover] = useState<PendingImage | null>(null);
+  const [finalizing, setFinalizing] = useState("");
+  useLeaveWarning(Boolean(logo || cover) && !finalizing);
 
   const clubId = params.id ? Number(params.id) : null;
   const isEdit = clubId !== null;
@@ -54,6 +76,16 @@ const CreateClubPage = () => {
     },
   });
 
+  // Arrivée après création (#images) : la section des images est mise en vue
+  useEffect(() => {
+    if (!isEdit || location.hash !== "#images" || !club) return;
+    const section = document.getElementById("images");
+    if (!section) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    section.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    section.focus({ preventScroll: true });
+  }, [isEdit, location.hash, club]);
+
   // Remplir le formulaire en mode édition
   useEffect(() => {
     if (club) {
@@ -69,19 +101,41 @@ const CreateClubPage = () => {
   const onSubmit = async (data: CreateClubForm) => {
     setSubmitError("");
     setVerificationRequired(false);
-    // mediaUrl (champ du formulaire) → media (tableau attendu par l'API)
-    const { mediaUrl, ...rest } = data;
-    const payload: CreateClubForm = {
-      ...rest,
-      media: mediaUrl ? [mediaUrl] : undefined,
-    };
+    const payload: CreateClubForm = data;
     try {
       if (clubId) {
         await updateClub.mutateAsync({ id: clubId, payload });
+        navigate(LIST_PATH);
       } else {
-        await createClub.mutateAsync(payload);
+        // Une seule étape pour l'utilisateur : création, puis envoi des images choisies (routes de
+        // l'équipe, droits et antivirus inchangés). Un échec d'image n'annule pas la création.
+        const created = await createClub.mutateAsync(payload);
+        const failures: FinalizeFailure[] = [];
+        for (const [kind, image, label] of [
+          ["logo", logo, "Envoi du logo…"],
+          ["cover", cover, "Envoi de la couverture…"],
+        ] as const) {
+          if (!image) continue;
+          setFinalizing(label);
+          try {
+            await ImagesApi.uploadClubImage(created.id, kind, image.file);
+          } catch (e) {
+            failures.push({
+              name: kind === "logo" ? "Logo" : "Couverture",
+              message: uploadErrorMessage(getApiErrorCode(e), getApiErrorMessage(e, "envoi impossible")),
+            });
+          }
+        }
+        setFinalizing("");
+        queryClient.invalidateQueries({ queryKey: ["club"] });
+        queryClient.invalidateQueries({ queryKey: ["club-images", created.id] });
+        if (failures.length)
+          navigate(`/club/${created.id}/edit#images`, {
+            replace: true,
+            state: { created: true, imageError: failureSummary(failures) },
+          });
+        else navigate(`/club/${created.id}`, { replace: true, state: { created: true } });
       }
-      navigate(LIST_PATH);
     } catch (error) {
       if (!isEdit && isEmailNotVerifiedError(error)) {
         setVerificationRequired(true);
@@ -129,6 +183,11 @@ const CreateClubPage = () => {
             <Alert>{blocker}</Alert>
           ) : (
             <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-8">
+              {isEdit && justCreated && imageError && <Alert tone="warning">Association créée. {imageError}</Alert>}
+              {isEdit && justCreated && !imageError && (
+                <Alert tone="success">Association créée — ajoutez maintenant son logo et sa couverture.</Alert>
+              )}
+
               {/* Création seulement : la modification d'une association existante n'est pas concernée */}
               {!isEdit && emailNotVerified && !verificationRequired && (
                 <EmailNotVerifiedAlert action="créer une association" />
@@ -191,13 +250,55 @@ const CreateClubPage = () => {
                   <DomainSelector watch={watch} setValue={setValue} error={errors.domains?.message} />
                 </section>
 
-                {/* Image */}
-                <ImageUpload setValue={setValue} initialPreview={club?.medias[0]?.url} />
+                {/* Logo et couverture */}
+                <section
+                  id="images"
+                  tabIndex={-1}
+                  aria-labelledby="club-images"
+                  className="lg:w-96 flex flex-col gap-4 bg-surface border border-line rounded-2xl shadow-card p-4 sm:p-6 focus-visible:outline-none"
+                >
+                  <h2 id="club-images" className="text-lg font-semibold text-ink border-b border-line pb-2">
+                    Logo et couverture
+                  </h2>
+                  {isEdit && clubId !== null ? (
+                    <ClubImagesSection clubId={clubId} legacy={club?.medias} />
+                  ) : (
+                    <div className="flex flex-col gap-6" data-cy="club-images-pending">
+                      <PendingImageField
+                        dataCy="club-logo-pending"
+                        title="Logo"
+                        description="Image carrée conseillée, affichée sur la fiche et les listes."
+                        shape="square"
+                        maxBytes={LOGO_MAX_BYTES}
+                        value={logo}
+                        onChange={setLogo}
+                        disabled={isSubmitting}
+                        placeholder={<Building2 className="h-10 w-10 text-brand-600" aria-hidden="true" />}
+                      />
+                      <PendingImageField
+                        dataCy="club-cover-pending"
+                        title="Couverture"
+                        description="Image large affichée en haut de la fiche de l'association."
+                        shape="wide"
+                        maxBytes={COVER_MAX_BYTES}
+                        value={cover}
+                        onChange={setCover}
+                        disabled={isSubmitting}
+                        placeholder={<Building2 className="h-10 w-10 text-brand-600" aria-hidden="true" />}
+                      />
+                    </div>
+                  )}
+                </section>
               </div>
 
               <AddressForm register={register} errors={errors} requireAddress={Address_Rules.clubOrEvent} />
 
               {submitError && <Alert>{submitError}</Alert>}
+              {finalizing && (
+                <p role="status" className="text-sm text-ink-muted">
+                  Association créée. {finalizing}
+                </p>
+              )}
               {verificationRequired && <EmailNotVerifiedAlert action="créer une association" />}
 
               <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">

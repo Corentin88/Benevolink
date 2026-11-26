@@ -32,6 +32,8 @@ import GeoCodingLocation from "./pages/geoLocalisation/GeoCodingLocation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import PrivateRoute from "./services/utils/PrivatesRoute";
+import VolunteerDashboardPage from "./pages/dashboard/VolunteerDashboardPage";
+import AccessibilityPage from "./pages/AccessibilityPage";
 import NotificationsPage from "./pages/NotificationPage";
 import FeedbackPage from "./pages/feedbackOrganisator/FeedbackPage";
 import ConditionsPage from "./pages/ConditionsPage";
@@ -105,6 +107,8 @@ const App = () => {
               {/* Lot 8 : recherche publique (liste, carte, combinée) */}
               <Route path="/recherche" element={<SearchPage />} />
               <Route path="/conditions" element={<ConditionsPage />} />
+              {/* Accessibilité : démarche, réglages d'affichage (visiteurs compris), signalement */}
+              <Route path="/accessibilite" element={<AccessibilityPage />} />
               <Route path="/verifier-email" element={<VerifyEmailPage />} />
               <Route path="/mot-de-passe-oublie" element={<ForgotPasswordPage />} />
               <Route path="/reinitialiser-mot-de-passe" element={<ResetPasswordPage />} />
@@ -144,6 +148,8 @@ const App = () => {
                 <Route path="/mes-conversations/:roomId?" element={<ChatPage />} />
                 {/* Décisions de modération du compte et signalements déposés (sans accès au salon requis) */}
                 <Route path="/moderation" element={<ModerationPage />} />
+                {/* Tableau de bord du bénévole (recette UX 3) */}
+                <Route path="/mon-espace" element={<VolunteerDashboardPage />} />
                 <Route path="/mon-engagement" element={<EngagementLayout />}>
                   <Route index element={<EngagementOverviewPage />} />
                   <Route path="badges" element={<MyBadgesPage />} />

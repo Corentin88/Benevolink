@@ -512,7 +512,6 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         clubs.create(
           {
             name: 'Refusée',
-            media: [],
             description: 'x',
             address: {
               street: 'Rue du Test',

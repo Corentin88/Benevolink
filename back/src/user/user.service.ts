@@ -64,7 +64,8 @@ export class UserService {
         addressId = createdAddress.id;
       }
 
-      const { address, ...profilData } = profil; // on retire l'address du profil pour pouvoir l'ajouter après
+      // Adresse ajoutée après ; photo : téléversement seul (une URL transmise est ignorée)
+      const { address, profil_picture: _url, ...profilData } = profil;
       // Crée le profil et connecte l'adresse
       await this.prismaService.profil.create({
         data: {

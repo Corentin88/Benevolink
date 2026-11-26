@@ -1,3 +1,4 @@
+import Avatar from "../ui/Avatar";
 import { useId } from "react";
 import { MessageSquareReply } from "lucide-react";
 import type { VolunteerProfileInEvent } from "../../interfaces/Engagement";
@@ -61,16 +62,7 @@ function ProfileContent({ profile, eventId }: { profile: VolunteerProfileInEvent
   return (
     <>
       <section aria-label="Présentation" className="flex items-start gap-3">
-        {volunteer.picture ? (
-          <img src={volunteer.picture} alt="" className="w-14 h-14 rounded-full object-cover shrink-0" />
-        ) : (
-          <span
-            className="w-14 h-14 rounded-full bg-brand-50 text-brand-700 flex items-center justify-center font-semibold shrink-0"
-            aria-hidden="true"
-          >
-            {volunteer.name.charAt(0)}
-          </span>
-        )}
+        <Avatar src={volunteer.picture} first={volunteer.name} size="lg" />
         <div className="min-w-0 space-y-2">
           {volunteer.description ? (
             <p className="text-sm text-ink-muted whitespace-pre-line break-words">{volunteer.description}</p>

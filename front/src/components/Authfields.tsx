@@ -118,7 +118,7 @@ const AuthFields = <T extends FieldValues>({
           J'accepte les{" "}
           <Link
             to="/conditions"
-            className="text-green-600 hover:underline font-semibold"
+            className="text-green-700 hover:underline font-semibold"
           >
             conditions d'utilisation
           </Link>

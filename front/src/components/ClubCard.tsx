@@ -1,10 +1,11 @@
 import { Link } from "react-router";
-import { Building2, MapPin, Pencil, Settings2, TriangleAlert } from "lucide-react";
+import { MapPin, Pencil, Settings2, TriangleAlert } from "lucide-react";
 import { getDomainStyle } from "../config/DomainStyle";
 import type { MyClub } from "../interfaces/Club";
 import Card from "./ui/Card";
 import Badge from "./ui/Badge";
 import { buttonClasses } from "./ui/button.styles";
+import ClubVisual from "./images/ClubVisual";
 import { ClubRoleBadge, ClubStatusBadge, ClubVerifiedBadge } from "./ClubBadges";
 
 interface ClubCardProps {
@@ -17,7 +18,6 @@ interface ClubCardProps {
  * se fait depuis la page de gestion.
  */
 const ClubCard = ({ club }: ClubCardProps) => {
-  const cover = club.medias?.[0];
   const domains = club.domains.length > 0 ? club.domains : ["Autre"];
   const clubUrl = `/club/${club.id}`;
   const suspended = club.status === "suspended";
@@ -28,18 +28,7 @@ const ClubCard = ({ club }: ClubCardProps) => {
       {/* Visuel : lien décoratif (le titre porte le lien accessible) */}
       <Link to={clubUrl} tabIndex={-1} aria-hidden="true" className="block">
         <div className="h-44 sm:h-48 bg-brand-50 overflow-hidden">
-          {cover ? (
-            <img
-              src={cover.url}
-              alt=""
-              loading="lazy"
-              className="ds-motion w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-brand-600">
-              <Building2 className="w-12 h-12" />
-            </div>
-          )}
+          <ClubVisual club={club} variant="card" />
         </div>
       </Link>
 

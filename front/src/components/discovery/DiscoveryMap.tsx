@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Map, Layer, NavigationControl, FullscreenControl, Popup, Source, type MapRef } from "@vis.gl/react-maplibre";
 import type { MapLayerMouseEvent } from "@vis.gl/react-maplibre";
-import { LocateFixed, MapPinOff, Navigation, Search } from "lucide-react";
+import { CalendarDays, LocateFixed, MapPinOff, Navigation, Search } from "lucide-react";
 import EventCard from "./EventCard";
 import Button from "../ui/Button";
 import { buttonClasses } from "../ui/button.styles";
@@ -20,6 +20,9 @@ import {
   webglAvailable,
   zoomForRadius,
 } from "../../config/map";
+import type { MapHome } from "../../utils/map-home";
+import { groupStacks, shouldListCluster, sortStack, stackKey } from "../../utils/map-stacks";
+import { formatCardDates } from "../../utils/discovery-format";
 import { bboxString, circlePolygon, clampZoom, directionsUrl, parseBbox } from "../../utils/map-geometry";
 
 interface DiscoveryMapProps {
@@ -29,24 +32,39 @@ interface DiscoveryMapProps {
   /** Événement survolé dans la liste (mise en évidence du marqueur) */
   highlightEventId?: number | null;
   className?: string;
+  /** Zone habituelle (lieu principal) quand la recherche n'a ni lieu ni zone ; null = France */
+  home?: MapHome | null;
 }
 
 const HIGHLIGHT_LAYER = "event-highlight";
 const LAYERS = { cluster: "clusters", point: "unclustered", serverCluster: "server-clusters" } as const;
 
-function pointsToGeoJson(points: MapPoint[]) {
+/** Zoom au-delà duquel MapLibre ne regroupe plus (points superposés : liste de choix) */
+const CLUSTER_MAX_ZOOM = 14;
+
+function pointsToGeoJson(points: MapPoint[], stacks: Map<string, MapPoint[]>) {
   return {
     type: "FeatureCollection" as const,
-    features: points.map((p) => ({
-      type: "Feature" as const,
-      geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
-      properties: { eventId: p.eventId, kind: p.kind, name: p.name },
-    })),
+    features: points.map((p, index) => {
+      const key = stackKey(p);
+      return {
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
+        properties: { eventId: p.eventId, kind: p.kind, name: p.name, index, stack: key, stackSize: stacks.get(key)?.length ?? 1 },
+      };
+    }),
   };
 }
 
+/** Liste des points superposés ouverte dans la bulle */
+interface StackChoice {
+  lng: number;
+  lat: number;
+  points: MapPoint[];
+}
+
 /** Carte de découverte : clusters, aperçu au clic, rayon, recherche par zone. Chargée à la demande (React.lazy). */
-const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, className = "" }: DiscoveryMapProps) => {
+const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, className = "", home = null }: DiscoveryMapProps) => {
   const mapRef = useRef<MapRef | null>(null);
   const loadedRef = useRef(false);
   const [supported] = useState(() => webglAvailable());
@@ -54,6 +72,7 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [dirty, setDirty] = useState(false);
   const [selected, setSelected] = useState<{ eventId: number; lng: number; lat: number } | null>(null);
+  const [stack, setStack] = useState<StackChoice | null>(null);
   const [cursor, setCursor] = useState("");
   const coarse = useMemo(() => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches, []);
 
@@ -66,6 +85,7 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
   const initialViewState = useMemo(() => {
     if (bbox) return { bounds: [bbox[0], bbox[1], bbox[2], bbox[3]] as [number, number, number, number] };
     if (hasCenter) return { longitude: criteria.lng as number, latitude: criteria.lat as number, zoom: zoomForRadius(criteria.radius) };
+    if (home) return { longitude: home.lng, latitude: home.lat, zoom: zoomForRadius(home.radiusKm) };
     return { longitude: DEFAULT_CENTER[0], latitude: DEFAULT_CENTER[1], zoom: DEFAULT_ZOOM };
     // Vue initiale seulement : les changements de critères recentrent via l'effet ci-dessous
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,6 +99,8 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
       map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 20, duration: 400 });
     } else if (hasCenter) {
       map.easeTo({ center: [criteria.lng as number, criteria.lat as number], zoom: zoomForRadius(criteria.radius), duration: 500 });
+    } else if (home) {
+      map.easeTo({ center: [home.lng, home.lat], zoom: zoomForRadius(home.radiusKm), duration: 500 });
     } else if (data && data.points.length > 0) {
       const lngs = data.points.map((p) => p.lng);
       const lats = data.points.map((p) => p.lat);
@@ -87,7 +109,7 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
       map.easeTo({ center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM, duration: 500 });
     }
     setDirty(false);
-  }, [bbox, hasCenter, criteria.lat, criteria.lng, criteria.radius, data]);
+  }, [bbox, hasCenter, criteria.lat, criteria.lng, criteria.radius, data, home]);
 
   // Nouveau lieu / nouvelle zone choisis dans les filtres : la vue suit (pas à chaque déplacement manuel)
   const geoKey = `${criteria.bbox ?? ""}|${criteria.lat ?? ""}|${criteria.lng ?? ""}|${criteria.radius ?? ""}`;
@@ -103,12 +125,13 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
   // Sans lieu, première réponse : cadrage sur les résultats
   const fitted = useRef(false);
   useEffect(() => {
-    if (fitted.current || !data || data.points.length === 0 || hasCenter || bbox) return;
+    if (fitted.current || !data || data.points.length === 0 || hasCenter || bbox || home) return;
     fitted.current = true;
     recenter();
-  }, [data, hasCenter, bbox, recenter]);
+  }, [data, hasCenter, bbox, home, recenter]);
 
-  const geojson = useMemo(() => pointsToGeoJson(data?.points ?? []), [data?.points]);
+  const stacks = useMemo(() => groupStacks(data?.points ?? []), [data?.points]);
+  const geojson = useMemo(() => pointsToGeoJson(data?.points ?? [], stacks), [data?.points, stacks]);
   const serverClusters = useMemo(
     () => ({
       type: "FeatureCollection" as const,
@@ -130,19 +153,39 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
     const map = mapRef.current;
     if (!feature || !map) {
       setSelected(null);
+      setStack(null);
       return;
     }
     const geometry = feature.geometry as unknown as { coordinates: [number, number] };
     const [lng, lat] = geometry.coordinates;
     const layer = feature.layer.id;
     if (layer === LAYERS.cluster) {
-      const source = map.getSource("events") as unknown as { getClusterExpansionZoom: (id: number) => Promise<number> };
-      const target = await source.getClusterExpansionZoom(Number(feature.properties?.cluster_id));
-      map.easeTo({ center: [lng, lat], zoom: target + 0.5, duration: 400 });
+      const source = map.getSource("events") as unknown as {
+        getClusterExpansionZoom: (id: number) => Promise<number>;
+        getClusterLeaves: (id: number, limit: number, offset: number) => Promise<{ properties: { index: number; stack: string } }[]>;
+      };
+      const clusterId = Number(feature.properties?.cluster_id);
+      const [target, leaves] = await Promise.all([source.getClusterExpansionZoom(clusterId), source.getClusterLeaves(clusterId, 200, 0)]);
+      // Mêmes coordonnées (ou zoom maximal atteint) : liste de choix, jamais de boucle de zoom
+      if (shouldListCluster(leaves.map((l) => l.properties.stack), target, map.getZoom(), CLUSTER_MAX_ZOOM)) {
+        const all = data?.points ?? [];
+        setSelected(null);
+        setStack({ lng, lat, points: leaves.map((l) => all[l.properties.index]).filter(Boolean) });
+      } else {
+        setStack(null);
+        map.easeTo({ center: [lng, lat], zoom: target + 0.5, duration: 400 });
+      }
     } else if (layer === LAYERS.serverCluster) {
       map.easeTo({ center: [lng, lat], zoom: map.getZoom() + 2, duration: 400 });
     } else if (layer === LAYERS.point) {
-      setSelected({ eventId: Number(feature.properties?.eventId), lng, lat });
+      const same = stacks.get(String(feature.properties?.stack)) ?? [];
+      if (same.length > 1) {
+        setSelected(null);
+        setStack({ lng, lat, points: same });
+      } else {
+        setStack(null);
+        setSelected({ eventId: Number(feature.properties?.eventId), lng, lat });
+      }
     }
   };
 
@@ -208,7 +251,7 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
           </Source>
         )}
 
-        <Source id="events" type="geojson" data={geojson} cluster clusterMaxZoom={14} clusterRadius={50}>
+        <Source id="events" type="geojson" data={geojson} cluster clusterMaxZoom={CLUSTER_MAX_ZOOM} clusterRadius={50}>
           <Layer
             id={LAYERS.cluster}
             type="circle"
@@ -237,6 +280,20 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
               "circle-stroke-width": 3,
               "circle-stroke-color": "#ffffff",
             }}
+          />
+          {/* Points superposés hors regroupement : nombre affiché sur le marqueur */}
+          <Layer
+            id="stack-count"
+            type="symbol"
+            filter={["all", ["!", ["has", "point_count"]], [">", ["get", "stackSize"], 1]]}
+            layout={{
+              "text-field": ["to-string", ["get", "stackSize"]],
+              "text-font": MAP_FONT,
+              "text-size": 11,
+              "text-offset": [0.9, -0.9],
+              "text-allow-overlap": true,
+            }}
+            paint={{ "text-color": "#ffffff", "text-halo-color": MAP_COLORS.event, "text-halo-width": 4 }}
           />
           <Layer
             id={HIGHLIGHT_LAYER}
@@ -270,6 +327,27 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
               paint={{ "text-color": "#ffffff" }}
             />
           </Source>
+        )}
+
+        {stack && (
+          <Popup
+            longitude={stack.lng}
+            latitude={stack.lat}
+            anchor="bottom"
+            offset={18}
+            maxWidth="300px"
+            closeButton
+            closeOnClick={false}
+            onClose={() => setStack(null)}
+          >
+            <StackList
+              points={stack.points}
+              onPreview={(p) => {
+                setStack(null);
+                setSelected({ eventId: p.eventId, lng: p.lng, lat: p.lat });
+              }}
+            />
+          </Popup>
         )}
 
         {selected && (
@@ -367,5 +445,39 @@ const DiscoveryMap = ({ criteria, onSearchArea, highlightEventId = null, classNa
     </div>
   );
 };
+
+/**
+ * Choix parmi des résultats au même endroit : titre, date, association, accès à la fiche.
+ * Liste de liens ordinaires (clavier, lecteur d'écran) ; le focus est placé sur son titre à l'ouverture.
+ */
+function StackList({ points, onPreview }: { points: MapPoint[]; onPreview: (p: MapPoint) => void }) {
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => titleRef.current?.focus(), []);
+  const sorted = sortStack(points);
+  return (
+    <div className="flex w-65 max-w-full flex-col gap-2" data-cy="map-stack">
+      <h3 ref={titleRef} tabIndex={-1} className="pr-6 text-sm font-semibold text-ink outline-none">
+        {points.length} résultats à cet endroit
+      </h3>
+      <ul className="flex max-h-64 flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1" aria-label="Résultats à cet endroit">
+        {sorted.map((p) => (
+          <li key={`${p.kind}:${p.eventId}:${p.name}`} className="rounded-lg border border-line p-2" data-cy="map-stack-item">
+            <Link to={`/event/${p.eventId}`} className="block text-sm font-medium text-ink underline-offset-2 hover:underline">
+              {p.name}
+            </Link>
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
+              <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {formatCardDates(p.start ?? null, null)}
+            </p>
+            {p.organizationName && <p className="text-xs text-ink-muted">{p.organizationName}</p>}
+            <button type="button" className="mt-1 text-xs font-medium text-primary underline-offset-2 hover:underline" onClick={() => onPreview(p)}>
+              Aperçu<span className="sr-only"> : {p.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export default DiscoveryMap;

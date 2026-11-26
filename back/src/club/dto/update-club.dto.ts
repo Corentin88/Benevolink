@@ -5,7 +5,6 @@ import {
   IsArray,
   ArrayNotEmpty,
   IsOptional,
-  IsUrl,
   IsInt,
   ValidateNested,
 } from 'class-validator';
@@ -51,11 +50,5 @@ export class UpdateClubDto {
   @Type(() => UpdateClubAddressDto)
   address: UpdateClubAddressDto;
 
-  @IsNotEmpty()
-  @IsOptional()
-  @IsArray()
-  @ArrayNotEmpty()
-  @IsOptional()
-  @IsUrl({}, { each: true })
-  media: string[];
+  // Images : téléversement (POST /club/:id/images/:kind), plus aucune URL externe acceptée
 }

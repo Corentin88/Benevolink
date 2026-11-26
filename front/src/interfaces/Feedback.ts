@@ -46,6 +46,8 @@ export interface FeedbackVolunteer {
   last_name: string;
   profil_picture: string | null;
   tasks: string[];
+  /** Missions et créneaux non annulés (filtres de la vue d'évaluation) */
+  missions?: { taskId: number; taskName: string; slotId: number | null; start: string | null; end: string | null }[];
   window: {
     id: number;
     openedAt: string;

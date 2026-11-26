@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useCategoryLabel } from "../../services/hooks/use-mission-category.service";
 import { Ban, CalendarClock, ClipboardList, ListPlus, Lock, LockOpen, Pencil, Plus, Trash2, Users } from "lucide-react";
+import EventManageNav from "../../components/events/EventManageNav";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { SlotRow } from "../../components/tasks/TaskPublicCard";
@@ -125,6 +126,7 @@ const EventTasksPage = () => {
       />
       <div className="px-4 py-6 sm:py-8">
         <div className="max-w-5xl mx-auto flex flex-col gap-6">
+          <EventManageNav eventId={event.id} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
               <EventStatusBadge status={event.status} />

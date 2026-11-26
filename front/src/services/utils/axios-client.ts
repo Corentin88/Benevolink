@@ -64,10 +64,10 @@ function axiosClient(): AxiosInstance {
           originalRequest.headers.Authorization = `Bearer ${accessToken}`;
           return api(originalRequest);
         } catch (refreshError) {
-          // Session réellement expirée (refresh refusé) : retour à la connexion, une seule fois
-          if (!useAuthStore.getState().accessToken && !["/login", "/choose-signup"].includes(window.location.pathname)) {
-            window.location.href = "/login";
-          }
+          // Session réellement expirée : `refreshSession` vide la session, et <PrivateRoute>
+          // renvoie alors les pages privées vers /login (avec retour à la page demandée). Plus de
+          // redirection forcée ici : une requête encore en cours après une déconnexion renvoyait
+          // l'utilisateur vers /login depuis une page publique.
           return Promise.reject(refreshError);
         }
       }

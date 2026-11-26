@@ -13,7 +13,6 @@ interface EditUserFormValues {
     last_name: string;
     phone_number?: string;
     description?: string;
-    profil_picture?: string;
     address?: {
       num?: string;
       street?: string;
@@ -43,7 +42,6 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
           last_name:      user.profil?.[0]?.last_name      ?? "",
           phone_number:   user.profil?.[0]?.phone_number   ?? "",
           description:    user.profil?.[0]?.description    ?? "",
-          profil_picture: user.profil?.[0]?.profil_picture ?? "",
           address: {
             num:         user.profil?.[0]?.address?.num         ?? "",
             street:      user.profil?.[0]?.address?.street      ?? "",
@@ -134,7 +132,7 @@ export default function EditUserModal({ user, onClose, onSuccess }: EditUserModa
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 transition"
                 {...register("password")}
               />
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-500">
                 Minimum 8 caractères. Laisser vide pour conserver le mot de passe actuel.
               </p>
             </div>

@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
-import { ListChecks, UserCheck } from "lucide-react";
+import { useParams } from "react-router";
+import EventManageNav from "../../components/events/EventManageNav";
 import PageHeader from "../../components/Header";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { ApplicationsPanel, WaitlistPanel, WithdrawalsPanel } from "../../components/applications/OrganizerPanels";
 import Alert from "../../components/ui/Alert";
 import FilterChips from "../../components/ui/FilterChips";
 import LoadingState from "../../components/ui/LoadingState";
-import { buttonClasses } from "../../components/ui/button.styles";
 import type { EventStatus } from "../../interfaces/Event";
 import { useEventApplications, useEventWithdrawals } from "../../services/hooks/use-application.service";
 import { getApiErrorMessage, getApiErrorStatus } from "../../services/utils/api-error";
@@ -55,23 +54,10 @@ const EventApplicationsPage = () => {
       />
       <div className="px-4 py-6 sm:py-8">
         <div className="max-w-5xl mx-auto flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
-              <EventStatusBadge status={data.event.status as EventStatus} />
-              <span>Heure locale : {data.event.timezone}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link to={`/event/${data.event.id}/taches`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
-                Tâches et créneaux
-              </Link>
-              {data.event.status !== "published" && (
-                <Link to={`/event/${data.event.id}/presences`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                  <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  Participations
-                </Link>
-              )}
-            </div>
+          <EventManageNav eventId={data.event.id} />
+          <div className="flex flex-wrap items-center gap-3 text-sm text-ink-muted">
+            <EventStatusBadge status={data.event.status as EventStatus} />
+            <span>Heure locale : {data.event.timezone}</span>
           </div>
           {readOnly && (
             <Alert tone="info">Événement terminé ou annulé : candidatures et listes d'attente sont consultables, plus modifiables. Les désistements tardifs restent à examiner.</Alert>

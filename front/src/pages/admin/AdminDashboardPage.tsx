@@ -6,6 +6,7 @@ import SectionHeader from "../../components/ui/SectionHeader";
 import StatCard from "../../components/ui/StatCard";
 import Card from "../../components/ui/Card";
 import Badge from "../../components/ui/Badge";
+import StorageCard from "./StorageCard";
 import { ClubStatusBadge } from "../../components/ClubBadges";
 import LoadingState from "../../components/ui/LoadingState";
 import { useGetUsers } from "../../services/hooks/use-user.service";
@@ -87,6 +88,8 @@ const AdminDashboardPage = () => {
           <StatCard label="Signalements du chat" icon={ShieldAlert} value={chatReports.data?.open} detail="En attente d'examen par l'administration" />
         </Link>
       </section>
+
+      <StorageCard />
 
       {(users.isError || clubs.isError || domains.isError) && (
         <p role="alert" className="mb-6 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">

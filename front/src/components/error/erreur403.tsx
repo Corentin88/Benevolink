@@ -16,7 +16,7 @@ export default function ErrorPage({
   fallbackLabel = "Retour",
 }: ErrorPageProps) {
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+    <div className="min-h-[calc(100dvh-4rem)] bg-gray-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center max-w-sm w-full shadow">
         <div className="text-5xl mb-4">{icon}</div>
         <h2 className="text-lg font-semibold text-gray-900 mb-2">{title}</h2>

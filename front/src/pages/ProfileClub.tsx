@@ -1,5 +1,9 @@
-import { Link, useParams } from "react-router";
-import { Building2, Check, Heart, Info, MapPin, Settings2, Users } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { CalendarPlus, Check, Heart, Info, MapPin, Pencil, Settings2, Users } from "lucide-react";
+import Alert from "../components/ui/Alert";
+import { useClubImages } from "../services/hooks/use-images.service";
 import PageHeader from "../components/Header";
 import Card from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
@@ -15,6 +19,7 @@ import { useFavoriteToggle } from "../services/hooks/use-favorites";
 import { useClubFollowers } from "../services/hooks/use-personal-space.service";
 import { useAuthStore } from "../store/auth.store";
 import EventCard from "../components/discovery/EventCard";
+import ClubVisual from "../components/images/ClubVisual";
 import { useDiscoverySearch } from "../services/hooks/use-discovery.service";
 import type { EventCardData } from "../interfaces/Discovery";
 
@@ -94,6 +99,46 @@ const FollowBox = ({ clubId, clubName }: { clubId: number; clubName: string }) =
 };
 
 /**
+ * Arrivée juste après la création : confirmation, suites directes (modifier, créer un événement)
+ * et rafraîchissement de la fiche dès que l'antivirus a validé le logo et la couverture envoyés.
+ */
+const CreatedNotice = ({ clubId, canCreateEvent }: { clubId: number; canCreateEvent: boolean }) => {
+  const images = useClubImages(clubId);
+  const queryClient = useQueryClient();
+  const analysing = Boolean(images.data?.logo.pending || images.data?.cover.pending);
+  const wasAnalysing = useRef(false);
+  useEffect(() => {
+    if (analysing) wasAnalysing.current = true;
+    else if (wasAnalysing.current) {
+      wasAnalysing.current = false;
+      queryClient.invalidateQueries({ queryKey: ["club"] });
+    }
+  }, [analysing, queryClient]);
+  return (
+    <Alert tone="success">
+      <span className="flex flex-col gap-2">
+        <span>
+          Association créée.
+          {analysing && " Analyse de sécurité des images en cours : elles apparaîtront dans quelques secondes."}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          {canCreateEvent && (
+            <Link to="/event/create" className={buttonClasses({ variant: "primary", size: "sm" })}>
+              <CalendarPlus className="w-4 h-4" aria-hidden="true" />
+              Créer un premier événement
+            </Link>
+          )}
+          <Link to={`/club/${clubId}/edit`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+            <Pencil className="w-4 h-4" aria-hidden="true" />
+            Modifier la fiche
+          </Link>
+        </span>
+      </span>
+    </Alert>
+  );
+};
+
+/**
  * Fiche publique d'une association. Une association non active n'est renvoyée par
  * l'API qu'à ses membres et aux admins (sinon 404 → page 404 via axios-client).
  */
@@ -101,6 +146,7 @@ const ProfileClub = () => {
   const { id } = useParams();
   const { data: club, isLoading, isError } = useClubId(Number(id));
   const isAdmin = useAuthStore((state) => state.user?.role === "admin");
+  const justCreated = (useLocation().state as { created?: boolean } | null)?.created === true;
 
   if (isLoading) {
     return <LoadingState label="Chargement de l'association…" className="min-h-[60vh]" />;
@@ -116,7 +162,6 @@ const ProfileClub = () => {
     );
   }
 
-  const cover = club.medias?.[0];
   const domains = club.domains.length > 0 ? club.domains : ["Autre"];
   const street = [club.address.num, club.address.street].filter(Boolean).join(" ");
   const fullAddress = [street, [club.address.postal_code, club.address.city].filter(Boolean).join(" ")]
@@ -146,19 +191,10 @@ const ProfileClub = () => {
       </PageHeader>
 
       <div className="max-w-5xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        {justCreated && club.myRole && <CreatedNotice clubId={club.id} canCreateEvent={club.status === "active"} />}
         <Card flush elevated>
           <div className="bg-brand-50 flex items-center justify-center max-h-96 overflow-hidden">
-            {cover ? (
-              <img
-                src={cover.url}
-                alt={cover.title ? `${cover.title} — ${club.name}` : `Visuel de l'association ${club.name}`}
-                className="w-full max-h-96 object-cover"
-              />
-            ) : (
-              <div className="h-48 w-full flex items-center justify-center text-brand-600" aria-hidden="true">
-                <Building2 className="w-14 h-14" />
-              </div>
-            )}
+            <ClubVisual club={club} variant="banner" />
           </div>
 
           <div className="p-4 sm:p-6 space-y-4">

@@ -152,7 +152,6 @@ describe('ClubService (intégration)', () => {
             postal_code: '75001',
             country: 'France',
           },
-          media: [], // vide → image par défaut appliquée par le service
         },
         testUserId,
       );
@@ -174,8 +173,8 @@ describe('ClubService (intégration)', () => {
       expect(result.domain_organization).toHaveLength(1);
       expect(result.domain_organization[0].domain_name).toBe('Sport');
 
-      // L'image par défaut a bien été créée (media était vide)
-      expect(result.media_association).toHaveLength(1);
+      // Plus aucune image externe par défaut : images = téléversement uniquement
+      expect(result.media_association).toHaveLength(0);
 
       // L'utilisateur est bien lié au club
       expect(result.user.id).toBe(testUserId);

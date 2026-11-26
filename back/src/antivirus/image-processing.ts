@@ -156,12 +156,14 @@ export interface ImageVariants {
 export async function processVariants(
   input: Buffer,
   format: ImageFormat,
+  /** Largeurs souhaitées (ordre croissant) : toutes par défaut ; avatar / logo : 400 et 800 */
+  widths: readonly VariantWidth[] = VARIANT_WIDTHS,
 ): Promise<ImageVariants> {
   const base = await processImage(input, format);
   return slot(async () => {
     const files = new Map<VariantWidth, Buffer>();
     const longest = Math.max(base.width, base.height);
-    for (const w of VARIANT_WIDTHS) {
+    for (const w of widths) {
       const target = Math.min(w, longest);
       try {
         const data = await sharp(base.buffer, { failOn: 'error', pages: 1 })

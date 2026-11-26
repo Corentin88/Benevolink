@@ -18,8 +18,13 @@ const ConfirmEmailChangePage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
-  const confirm = useConfirmEmailChange();
-  const { mutate: confirmToken } = confirm;
+  const { mutateAsync: confirmToken } = useConfirmEmailChange();
+  // Résultat gardé dans l'état de la page (même défaut que la vérification d'adresse : état de la
+  // mutation non répercuté après la réponse)
+  type Outcome = Awaited<ReturnType<typeof confirmToken>>;
+  const [outcome, setOutcome] = useState<{ status: "pending" | "success" | "error"; data?: Outcome; error?: unknown }>({
+    status: "pending",
+  });
 
   const [token] = useState(consumeUrlToken);
   const requested = useRef(false);
@@ -31,11 +36,14 @@ const ConfirmEmailChangePage = () => {
   useEffect(() => {
     if (!token || requested.current) return;
     requested.current = true;
-    confirmToken(token);
+    confirmToken(token).then(
+      (data) => setOutcome({ status: "success", data }),
+      (error: unknown) => setOutcome({ status: "error", error }),
+    );
   }, [token, confirmToken]);
 
-  const isPending = !!token && (confirm.isPending || confirm.isIdle);
-  const status = getApiErrorStatus(confirm.error);
+  const isPending = !!token && outcome.status === "pending";
+  const status = getApiErrorStatus(outcome.error);
   const isInvalidLink = !token || status === 400;
   const isTaken = status === 409;
 
@@ -56,7 +64,7 @@ const ConfirmEmailChangePage = () => {
       <Card elevated className="max-w-md mx-auto text-center">
         {isPending ? (
           <LoadingState label="Confirmation de votre nouvelle adresse…" className="py-10" />
-        ) : confirm.isSuccess ? (
+        ) : outcome.status === "success" && outcome.data ? (
           <div className="py-4">
             <div
               className="w-14 h-14 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center mx-auto mb-4"
@@ -66,7 +74,7 @@ const ConfirmEmailChangePage = () => {
             </div>
             <h1 className="text-xl sm:text-2xl font-semibold text-ink mb-2">Adresse e-mail modifiée</h1>
             <p role="status" className="text-sm text-ink-muted mb-6 break-words">
-              Votre nouvelle adresse est <strong className="text-ink break-all">{confirm.data.mail}</strong>. Utilisez-la
+              Votre nouvelle adresse est <strong className="text-ink break-all">{outcome.data.mail}</strong>. Utilisez-la
               désormais pour vous connecter.
             </p>
             <Link to={user ? "/parametres" : "/login"} className={buttonClasses({ variant: "primary" })}>

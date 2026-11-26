@@ -14,6 +14,8 @@ import { useMyBadges, useMyKarma, useMyReviews } from "../../services/hooks/use-
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { criterionValue, formatScore, nextBadges, reviewsToDo } from "../../utils/engagement";
 
+const signedPoints = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} pts`;
+
 const dateFr = (iso: string) => new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 
 const linkClasses =
@@ -82,6 +84,37 @@ export default function EngagementOverviewPage() {
           <StatCard label="Badges obtenus" value={earned.length} icon={Award} />
         </div>
       </div>
+
+      <section aria-labelledby="engagement-how" data-cy="engagement-how">
+        <h2 id="engagement-how" className="text-lg font-semibold text-ink mb-3">
+          Comment ça marche
+        </h2>
+        <dl className="grid gap-3 md:grid-cols-3">
+          <Card>
+            <dt className="font-medium text-ink">Karma : votre fiabilité</dt>
+            <dd className="mt-1 text-sm text-ink-muted">
+              Départ à {scale.initial} points, entre {scale.min} et {scale.max}. Participation validée {signedPoints(scale.rules.participation)},
+              remplacement de dernière minute {signedPoints(scale.rules.lateReplacement)}, désistement tardif retenu{" "}
+              {signedPoints(scale.rules.lateWithdrawal)}, absence non justifiée {signedPoints(scale.rules.noShow)}. Les équipes
+              d'organisation voient le nombre seul, jamais le détail.
+            </dd>
+          </Card>
+          <Card>
+            <dt className="font-medium text-ink">Badges : vos jalons</dt>
+            <dd className="mt-1 text-sm text-ink-muted">
+              Obtenus avec vos missions validées (nombre d'événements, catégories, domaines, associations). Une baisse de
+              karma ne retire aucun badge.
+            </dd>
+          </Card>
+          <Card>
+            <dt className="font-medium text-ink">Évaluations : l'avis des associations</dt>
+            <dd className="mt-1 text-sm text-ink-muted">
+              Après chaque événement, vous et l'association vous évaluez mutuellement. Les avis sont révélés quand les deux
+              sont déposés, ou à l'échéance. Aucun classement public.
+            </dd>
+          </Card>
+        </dl>
+      </section>
 
       <section aria-label="Derniers badges">
         <SectionHeader

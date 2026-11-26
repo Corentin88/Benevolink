@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
-import { Outlet } from "react-router"; // Outlet = là où React Router affiche la page active
+import { Outlet, useLocation } from "react-router"; // Outlet = là où React Router affiche la page active
 import NavigationBar from "../components/navigation/NavigationBar";
 import SkipLink from "../components/navigation/SkipLink";
 import EmailVerificationBanner from "../components/EmailVerificationBanner";
 import ChatRealtimeBridge from "../components/chat/ChatRealtimeBridge";
-import { useScrollStore } from "../store/scroll.store";
+import useScrollReset from "./useScrollReset";
+import useDocumentTitle from "./useDocumentTitle";
+import SiteFooter from "../components/navigation/SiteFooter";
 
 interface AppLayoutProps {
   /**
@@ -16,29 +17,28 @@ interface AppLayoutProps {
 
 /** Layout du site : visiteur, espace bénévole et espace organisateur. */
 const AppLayout = ({ hideEmailBanner = false }: AppLayoutProps) => {
-  // Ref vers <main> : c'est lui qui défile (la navbar se masque au défilement)
-  const mainRef = useRef<HTMLElement>(null);
-  const setMainRef = useScrollStore((state) => state.setMainRef);
-
-  useEffect(() => {
-    setMainRef(mainRef);
-  }, [setMainRef]);
-
+  useScrollReset();
+  useDocumentTitle();
+  const { pathname } = useLocation();
+  // Pied de page absent de la 404 (identité visuelle inchangée) et de la messagerie (pleine hauteur)
+  const footer = !hideEmailBanner && !pathname.startsWith("/mes-conversations");
+  // Le DOCUMENT défile (une seule barre de défilement) ; la barre de navigation est fixe et
+  // <main> réserve sa hauteur (pt-16). Aucun conteneur de hauteur imposée autour des pages.
   return (
-    <div className="h-screen flex flex-col bg-canvas text-ink">
+    <div className="min-h-dvh flex flex-col bg-canvas text-ink">
       <SkipLink />
       <ChatRealtimeBridge />
       <NavigationBar />
 
       <main
         id="contenu"
-        ref={mainRef}
         tabIndex={-1}
-        className="flex-1 overflow-y-auto pt-16 focus:outline-none"
+        className="flex-1 pt-16 focus:outline-none"
       >
         {!hideEmailBanner && <EmailVerificationBanner />}
         <Outlet />
       </main>
+      {footer && <SiteFooter />}
     </div>
   );
 };

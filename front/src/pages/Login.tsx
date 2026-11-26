@@ -5,7 +5,7 @@ import { FaEye, FaEyeSlash } from "react-icons/fa";
 import { useLocation, useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
-import { getApiErrorCode, getApiErrorMessage } from "../services/utils/api-error";
+import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from "../services/utils/api-error";
 
 const Login = () => {
 
@@ -35,10 +35,13 @@ const Login = () => {
     }
     catch (error) {
       // Compte suspendu (403) : le message de l'API est affiché tel quel
+      // 429 : trop de tentatives (limite de l'API), à ne pas confondre avec un mot de passe faux
       setFormError(
         getApiErrorCode(error) === "ACCOUNT_SUSPENDED"
           ? getApiErrorMessage(error, "Ce compte est suspendu.")
-          : "Email ou mot de passe incorrect",
+          : getApiErrorStatus(error) === 429
+            ? "Trop de tentatives de connexion. Patientez une minute avant de réessayer."
+            : "Email ou mot de passe incorrect",
       );
       return;
     }
@@ -73,12 +76,12 @@ const Login = () => {
             />
           </div>
           {errors.mail?.type === "required" && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span className="text-red-700 text-xs mt-1 block">
               Email requis
             </span>
           )}
           {errors.mail?.type === "pattern" && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span className="text-red-700 text-xs mt-1 block">
               Email invalide
             </span>
           )}
@@ -101,18 +104,21 @@ const Login = () => {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 text-gray-500 hover:text-gray-700"
+              aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+              aria-pressed={showPassword}
+              aria-controls="password"
+              className="absolute right-2 rounded text-gray-600 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700"
             >
-              {showPassword ? <FaEyeSlash /> : <FaEye />}
+              {showPassword ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
             </button>
           </div>
           {errors.password?.type === "required" && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span className="text-red-700 text-xs mt-1 block">
               Mot de passe requis
             </span>
           )}
           {errors.password?.type === "minLength" && (
-            <span className="text-red-500 text-xs mt-1 block">
+            <span className="text-red-700 text-xs mt-1 block">
               Mot de passe trop court (min 8 caractères)
             </span>
           )}
@@ -134,11 +140,11 @@ const Login = () => {
           </button>
           <p className="text-sm text-black mt-2">
             Pas encore de compte ?{" "}
-            <Link to="/Choose-signup" className="text-green-600 hover:underline">
+            <Link to="/Choose-signup" className="text-green-700 underline-offset-2 hover:underline">
               S'inscrire
             </Link>
           </p>
-          {formError && <span className="text-red-500 text-xs mt-1 block">{formError}</span>}
+          {formError && <span role="alert" data-cy="login-error" className="text-red-700 text-xs mt-1 block">{formError}</span>}
         </div>
       </form>
     </div>

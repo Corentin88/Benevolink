@@ -1,4 +1,5 @@
 import type { Image } from "./Image";
+import type { PublicImage } from "./ImageAsset";
 import type { Address } from "./Address";
 
 /** Cycle de vie d'une association (jalon 2a). */
@@ -18,7 +19,11 @@ export interface Club {
     status: ClubStatus;
     verification: ClubVerification;
     domains: string[];
+    /** Anciennes images par URL externe (lecture seule) */
     medias: Image[];
+    /** Images téléversées en service */
+    logo?: PublicImage | null;
+    cover?: PublicImage | null;
     myRole?: ClubRole | null;
     /** Exposé uniquement aux membres et aux admins */
     suspension_reason?: string | null;

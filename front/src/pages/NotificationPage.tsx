@@ -85,18 +85,18 @@ export default function NotificationsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <p className="text-sm text-gray-400">Chargement…</p>
+      <div className="min-h-[calc(100dvh-4rem)] bg-gray-50 flex items-center justify-center">
+        <p className="text-sm text-gray-500">Chargement…</p>
       </div>
     );
   }
 
   if (isError) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+      <div className="min-h-[calc(100dvh-4rem)] bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl border border-gray-100 p-6 text-center max-w-sm w-full">
           <p className="text-sm text-red-500 mb-3">Impossible de charger les évaluations.</p>
-          <button onClick={() => refetch()} className="text-sm text-gray-400 underline">
+          <button onClick={() => refetch()} className="text-sm text-gray-600 underline">
             Réessayer
           </button>
         </div>
@@ -105,7 +105,7 @@ export default function NotificationsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
+    <div className="min-h-[calc(100dvh-4rem)] bg-gray-50 bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
       <PageHeader
         title="Évaluations à faire"
         subtitle={`${toDo.length} événement${toDo.length > 1 ? "s" : ""} en attente d'évaluation`}

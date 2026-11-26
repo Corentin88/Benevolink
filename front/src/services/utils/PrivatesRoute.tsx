@@ -18,10 +18,13 @@ interface PrivateRouteProps {
 export default function PrivateRoute({ allowedRoles }: PrivateRouteProps) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
+  const signedOut = useAuthStore((state) => state.signedOut);
   const location = useLocation();
   const { isLoading } = useRefreshToken();
 
   if (!accessToken) {
+    // Déconnexion volontaire depuis une page privée : accueil, pas d'invitation à se reconnecter
+    if (signedOut) return <Navigate to="/" replace />;
     if (isLoading) return <LoadingState label="Vérification de la session…" className="min-h-[60vh]" />;
     return <Navigate to="/login" replace state={{ from: `${location.pathname}${location.search}` }} />;
   }

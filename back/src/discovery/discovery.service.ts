@@ -440,6 +440,9 @@ export class DiscoveryService {
       urgency: Hit['urgency'];
       freeSeats: number;
       specificAddress: boolean;
+      /** Début (événement, ou premier créneau de la mission) : liste des points superposés */
+      start: string | null;
+      organizationName: string | null;
     };
     const points = new Map<string, Point>();
     const add = (key: string, p: Point) => {
@@ -447,6 +450,8 @@ export class DiscoveryService {
       if (existing) {
         existing.slotIds.push(...p.slotIds);
         existing.freeSeats += p.freeSeats;
+        if (p.start && (!existing.start || p.start < existing.start))
+          existing.start = p.start;
       } else points.set(key, p);
     };
     for (const h of hits) {
@@ -464,6 +469,8 @@ export class DiscoveryService {
           urgency: h.urgency,
           freeSeats: h.kind === 'event' ? h.freeSeats : h.freeSeats,
           specificAddress: false,
+          start: c.start ? c.start.toISOString() : null,
+          organizationName: c.organization?.name ?? null,
         });
       for (const v of views)
         if (v.task.place)
@@ -477,6 +484,8 @@ export class DiscoveryService {
             urgency: v.urgency,
             freeSeats: v.availability === 'open' ? v.slot.free : 0,
             specificAddress: true,
+            start: v.slot.start.toISOString(),
+            organizationName: c.organization?.name ?? null,
           });
     }
     const list = [...points.values()];

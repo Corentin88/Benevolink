@@ -474,6 +474,9 @@ describe('Évaluations réciproques (intégration)', () => {
     const page = await reviews.eventVolunteers(s.eventId, users.owner);
     const v1 = page.volunteers.find((v) => v.id === users.v1.userId)!;
     expect(v1.tasks).toHaveLength(2);
+    // Filtres de la vue d'évaluation : une ligne par mission et créneau non annulés
+    expect(v1.missions.length).toBeGreaterThanOrEqual(2);
+    expect(v1.missions.every((m) => typeof m.taskId === 'number')).toBe(true);
     expect(v1.canSubmit).toBe(true);
     await reviews.submitVolunteerReview(
       s.eventId,
