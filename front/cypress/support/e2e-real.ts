@@ -5,7 +5,18 @@
 
 export const API = "http://localhost:3100";
 export const MAILPIT = "http://127.0.0.1:8026";
-export const PASSWORD = "E2e-Benevolink-2026!";
+
+/**
+ * Mot de passe des comptes de test (comptes de recette ET comptes @e2e.test créés par les tests) :
+ * lu dans CYPRESS_SEED_PASSWORD, jamais écrit dans le dépôt ni affiché dans le journal Cypress.
+ */
+const seedPassword = (): Cypress.Chainable<string> =>
+  cy.env<{ SEED_PASSWORD?: string }>(["SEED_PASSWORD"], { log: false }).then(({ SEED_PASSWORD }) => {
+    if (typeof SEED_PASSWORD !== "string" || SEED_PASSWORD.length < 8) {
+      throw new Error("Variable CYPRESS_SEED_PASSWORD absente ou trop courte : la définir avant de lancer la recette E2E.");
+    }
+    return SEED_PASSWORD;
+  });
 
 /**
  * Image de test : fixture PNG 64 × 64 réelle (cypress/fixtures/e2e-image.png), chargée sous l'alias
@@ -26,7 +37,7 @@ declare global {
       signupApi(prefix: string): Chainable<E2eUser>;
       /** Ouvre le lien de vérification reçu dans Mailpit (parcours réel de l'utilisateur). */
       verifyEmailFromMailpit(mail: string): Chainable<void>;
-      /** Connexion par le formulaire. */
+      /** Connexion par le formulaire (mot de passe par défaut : CYPRESS_SEED_PASSWORD). */
       loginUi(mail: string, password?: string): Chainable<void>;
       /** Compte vérifié et connecté, prêt pour un parcours. */
       verifiedSession(prefix: string): Chainable<E2eUser>;
@@ -51,15 +62,22 @@ const unique = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6
 Cypress.Commands.add("signupApi", (prefix: string) => {
   const mail = `${prefix}-${unique()}@e2e.test`;
   const firstName = `E2E${prefix.slice(0, 8)}`;
-  return cy
-    .request("POST", `${API}/auth/signup`, {
-      mail,
-      password: PASSWORD,
-      profil: { first_name: firstName, last_name: "Recette", address: { city: "Nancy", postal_code: "54000", country: "France" } },
-    })
-    .its("status")
-    .should("eq", 201)
-    .then(() => ({ mail, firstName }));
+  return seedPassword().then((password) =>
+    cy
+      .request({
+        method: "POST",
+        url: `${API}/auth/signup`,
+        log: false,
+        body: {
+          mail,
+          password,
+          profil: { first_name: firstName, last_name: "Recette", address: { city: "Nancy", postal_code: "54000", country: "France" } },
+        },
+      })
+      .its("status")
+      .should("eq", 201)
+      .then(() => ({ mail, firstName })),
+  );
 });
 
 Cypress.Commands.add("verifyEmailFromMailpit", (mail: string) => {
@@ -83,13 +101,15 @@ Cypress.Commands.add("verifyEmailFromMailpit", (mail: string) => {
   );
 });
 
-Cypress.Commands.add("loginUi", (mail: string, password = PASSWORD) => {
+Cypress.Commands.add("loginUi", (mail: string, password?: string) => {
   // L'API limite les connexions (5/min/IP) : sur 429, une seule nouvelle tentative après le délai
   // indiqué par l'en-tête Retry-After (consigne du serveur, pas une attente arbitraire)
   cy.intercept("POST", "**/auth/login").as("login");
   cy.visit("/login");
   cy.get("#mail").type(mail);
-  cy.get("#password").type(password, { log: false });
+  (password ? cy.wrap(password, { log: false }) : seedPassword()).then((value) => {
+    cy.get("#password").type(value, { log: false });
+  });
   cy.get('button[type="submit"]').click();
   cy.wait("@login").then(({ response }) => {
     if (response?.statusCode !== 429) return;

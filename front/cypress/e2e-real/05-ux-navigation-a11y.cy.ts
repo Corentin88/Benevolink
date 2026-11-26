@@ -138,10 +138,7 @@ describe("Évaluation des bénévoles (organisatrice de recette, benevolink_test
   const organizer = "claire.robert@recette.benevolink.test";
 
   it("vue collective : filtres, progression, saisie individuelle et enregistrement", () => {
-    cy.env<{ SEED_PASSWORD?: string }>(["SEED_PASSWORD"], { log: false }).then(({ SEED_PASSWORD }) => {
-      expect(SEED_PASSWORD, "CYPRESS_SEED_PASSWORD fourni").to.be.a("string");
-      cy.loginUi(organizer, SEED_PASSWORD as string);
-    });
+    cy.loginUi(organizer);
     // Navigation DANS l'application (un rechargement relance /auth/refresh-token, limité par l'API)
     cy.contains("h2", "À découvrir").should("be.visible");
     cy.get("[data-cy=profile-dropdown]").click();

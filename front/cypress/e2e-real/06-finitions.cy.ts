@@ -60,10 +60,7 @@ describe("Profil, avatar et menu « Mon compte »", () => {
 
 describe("Évaluation collective (comptes de recette, benevolink_test)", () => {
   const openEvaluations = (mail: string, eventName: string) => {
-    cy.env<{ SEED_PASSWORD?: string }>(["SEED_PASSWORD"], { log: false }).then(({ SEED_PASSWORD }) => {
-      expect(SEED_PASSWORD, "CYPRESS_SEED_PASSWORD fourni").to.be.a("string");
-      cy.loginUi(mail, SEED_PASSWORD as string);
-    });
+    cy.loginUi(mail); // mot de passe : CYPRESS_SEED_PASSWORD
     cy.contains("h2", "À découvrir").should("be.visible");
     cy.get("[data-cy=profile-dropdown]").click();
     cy.get("[data-cy=menu-group-organizer]").click();
