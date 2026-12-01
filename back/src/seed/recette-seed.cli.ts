@@ -1,52 +1,43 @@
 /**
- * Seed de RECETTE (tests manuels dans le navigateur), reproductible et datée relativement à
- * l'exécution. Sans `--apply` : contrôles des préconditions seulement, aucune écriture.
- *   npx ts-node -r tsconfig-paths/register src/seed/recette-seed.cli.ts [--apply]
+ * Seed de RECETTE (tests manuels et recette Cypress de bout en bout), reproductible et datée
+ * relativement à l'exécution. Sans `--apply` : contrôles des préconditions seulement, aucune écriture.
  *   (conteneur : node dist/src/seed/recette-seed.cli.js [--apply])
- * Variables : DATABASE_URL, FILE_STORAGE_DIR, SEED_STORAGE_VOLUME (volume prévu pour la base,
- * vérifié par le marqueur `.benevolink-volume`), SEED_PASSWORD (≥ 12, jamais affiché),
- * SEED_REPORT_DIR, SEED_TIMEOUT_MINUTES (90 par défaut), SEED_ALLOW_MAIN (= « benevolink »
- * pour autoriser la base principale). Lancement normal : `ops/recette/reset-recette.ps1`.
+ * Base autorisée : `benevolink_e2e` UNIQUEMENT (jamais la base principale ni celle des tests
+ * d'intégration), vide de tout compte. Variables : DATABASE_URL, FILE_STORAGE_DIR,
+ * SEED_STORAGE_ID (identifiant du stockage, vérifié par le marqueur `.benevolink-storage`),
+ * SEED_PASSWORD (≥ 12, jamais affiché), SEED_REPORT_DIR, SEED_TIMEOUT_MINUTES (90 par défaut).
+ * Lancement normal : `ops/recette/reset-recette.ps1` (appelé par `ops/e2e/start-e2e.ps1`).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { PrismaService } from 'prisma/prisma.service';
 import { AppModule } from 'src/app.module';
-import { SEED_DOMAIN, SeedContext } from './seed-context';
+import {
+  E2E_DATABASE,
+  databaseErrors,
+  databaseName,
+  mailErrors,
+} from 'src/testing/environment-guards';
+import { SeedContext } from './seed-context';
 import { runSeed } from './seed-run';
 
-function databaseName(url: string | undefined) {
-  if (!url) return null;
-  try {
-    return decodeURIComponent(new URL(url).pathname.replace(/^\//, '')) || null;
-  } catch {
-    return null;
-  }
-}
-
-/** Stockage attendu pour chaque base : jamais le volume de production pour la base de test. */
-const STORAGE_FOR: Record<string, string> = {
-  benevolink_test: 'benevolink_files_recette',
-  benevolink: 'benevolink_files',
-};
-/** Marqueur écrit par `ops/recette/reset-recette.ps1` à la racine du volume monté. */
-export const STORAGE_MARKER = '.benevolink-volume';
+/** Identifiant attendu du stockage de recette (`back/storage/e2e`, écrit par le reset). */
+export const STORAGE_ID = 'benevolink_e2e';
+/** Marqueur écrit par `ops/recette/reset-recette.ps1` à la racine du stockage. */
+export const STORAGE_MARKER = '.benevolink-storage';
 
 /**
- * Stockage isolé VÉRIFIÉ : `FILE_STORAGE_DIR` explicite, `SEED_STORAGE_VOLUME` = volume prévu
- * pour la base, et marqueur présent dans le dossier monté portant ce même nom.
+ * Stockage isolé VÉRIFIÉ : `FILE_STORAGE_DIR` explicite, `SEED_STORAGE_ID` attendu et marqueur
+ * présent dans ce dossier, portant ce même identifiant.
  */
-function storageErrors(database: string | null): string[] {
+function storageErrors(): string[] {
   const dir = process.env.FILE_STORAGE_DIR;
-  const volume = process.env.SEED_STORAGE_VOLUME;
-  const expected = database ? STORAGE_FOR[database] : undefined;
   if (!dir)
     return ['FILE_STORAGE_DIR non défini (stockage isolé obligatoire).'];
-  if (!expected) return [];
-  if (volume !== expected)
+  if (process.env.SEED_STORAGE_ID !== STORAGE_ID)
     return [
-      `SEED_STORAGE_VOLUME doit valoir « ${expected} » pour la base ${database} (reçu : « ${volume ?? ''} »).`,
+      `SEED_STORAGE_ID doit valoir « ${STORAGE_ID} » (reçu : « ${process.env.SEED_STORAGE_ID ?? ''} »).`,
     ];
   const marker = join(resolve(dir), STORAGE_MARKER);
   if (!existsSync(marker))
@@ -54,8 +45,8 @@ function storageErrors(database: string | null): string[] {
       `Marqueur ${STORAGE_MARKER} absent de ${dir} : stockage non vérifié (utiliser reset-recette.ps1).`,
     ];
   const found = readFileSync(marker, 'utf8').trim();
-  if (found !== expected)
-    return [`Stockage monté = « ${found} », attendu « ${expected} ».`];
+  if (found !== STORAGE_ID)
+    return [`Stockage monté = « ${found} », attendu « ${STORAGE_ID} ».`];
   return [];
 }
 
@@ -65,22 +56,18 @@ function timeoutMinutes() {
   return Number.isFinite(n) && n > 0 ? n : 90;
 }
 
-/** Contrôles bloquants : base autorisée, migrée, sans compte autre qu'administrateur. */
+/** Contrôles bloquants : base `benevolink_e2e`, migrée, sans aucun compte, e-mails locaux. */
 async function preconditions(apply: boolean) {
   const errors: string[] = [];
   const database = databaseName(process.env.DATABASE_URL);
-  const allowed = [
-    'benevolink_test',
-    ...(process.env.SEED_ALLOW_MAIN === 'benevolink' ? ['benevolink'] : []),
-  ];
-  if (!database || !allowed.includes(database))
-    errors.push(
-      `Base « ${database ?? '?'} » refusée : seules ${allowed.join(', ')} sont acceptées (SEED_ALLOW_MAIN=benevolink pour la base principale).`,
-    );
+  errors.push(
+    ...databaseErrors(process.env.DATABASE_URL, E2E_DATABASE, 'Seed'),
+    ...mailErrors(process.env, 'Seed'),
+  );
   const password = process.env.SEED_PASSWORD ?? '';
   if (password.length < 12)
     errors.push('SEED_PASSWORD absent ou trop court (12 caractères minimum).');
-  errors.push(...storageErrors(database));
+  errors.push(...storageErrors());
   if (!process.env.SEED_REPORT_DIR) errors.push('SEED_REPORT_DIR non défini.');
   if (errors.length) return { errors, database, password };
 
@@ -92,21 +79,14 @@ async function preconditions(apply: boolean) {
     if (Number(migrated.n) === 0)
       errors.push('Base non migrée (table image_asset absente).');
     else {
-      const others = await prisma.user.count({
-        where: { role: { not: 'admin' } },
-      });
-      if (others > 0)
+      // Base remise à zéro par le reset : aucun compte, administrateurs compris (fictifs, créés ici)
+      const accounts = await prisma.user.count();
+      if (accounts > 0)
         errors.push(
-          `${others} compte(s) non administrateur(s) présent(s) : la seed exige une base réinitialisée.`,
+          `${accounts} compte(s) présent(s) : la seed exige une base réinitialisée (reset-recette.ps1).`,
         );
-      const demo = await prisma.user.count({
-        where: { mail: { endsWith: `@${SEED_DOMAIN}` } },
-      });
-      if (demo > 0)
-        errors.push(`${demo} compte(s) @${SEED_DOMAIN} déjà présent(s).`);
-      const admins = await prisma.user.count({ where: { role: 'admin' } });
       console.log(
-        `Préconditions : base ${database}, migrée, ${admins} administrateur(s) conservé(s), mode ${apply ? 'apply' : 'contrôle'}.`,
+        `Préconditions : base ${database}, migrée, vide, mode ${apply ? 'apply' : 'contrôle'}.`,
       );
     }
   } finally {
@@ -139,7 +119,7 @@ async function main() {
   setTimeout(
     () => {
       console.error(
-        `ARRÊT FORCÉ : délai de ${minutes} min + 5 min dépassé (action bloquée). Base de test à recréer.`,
+        `ARRÊT FORCÉ : délai de ${minutes} min + 5 min dépassé (action bloquée). Base de recette à recréer (reset-recette.ps1).`,
       );
       process.exit(3);
     },
@@ -196,7 +176,7 @@ void main()
   .then(() => process.exit(0))
   .catch((error) => {
     console.error(
-      'ÉCHEC de la seed de recette (base de test à recréer avec reset-recette.ps1) :',
+      'ÉCHEC de la seed de recette (base de recette à recréer avec reset-recette.ps1) :',
     );
     console.error(error);
     process.exit(1);

@@ -3,9 +3,8 @@
 // Lot 8 (découverte) — tests de RENDU à API simulées (cy.intercept) : affichage et navigation à partir
 // de réponses figées, sans réseau externe (style, tuiles et images interceptés). Ce ne sont PAS des
 // tests de bout en bout : filtres, droits et calculs réels sont couverts côté back.
-// Prérequis : routes `/recherche` (SearchPage) et accueil branchées dans App.tsx.
+// Prérequis : routes "/recherche" (SearchPage) et accueil branchées dans App.tsx.
 
-const APP = "http://localhost:5173";
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const card = (id: number, name: string, extra: Record<string, unknown> = {}) => ({
@@ -45,7 +44,7 @@ describe("Accueil visiteur (rendu, API simulées)", () => {
       },
     }).as("home");
     cy.viewport(375, 800);
-    cy.visit(APP);
+    cy.visit("/");
     cy.wait("@home");
     // Accueil en onglets : la section « urgent » devient l'onglet « Urgents » de « À découvrir »
     cy.contains("h2", "À découvrir").should("be.visible");
@@ -63,7 +62,7 @@ describe("Accueil visiteur (rendu, API simulées)", () => {
     cy.intercept("GET", "**/discovery/home*", {
       body: { sections: [section("urgent", "Besoins urgents", [card(1, "Fête de quartier")])], pending: [], personalized: false, location: { label: null, source: null }, shortcuts: null, nextMission: null, availableSections: [] },
     });
-    cy.visit(APP);
+    cy.visit("/");
     cy.get("[data-cy=favorite-button]").first().click();
     cy.location("pathname").should("eq", "/login");
   });
@@ -80,7 +79,7 @@ describe("Recherche (rendu, API simulées)", () => {
     cy.intercept("GET", "**/discovery/map*", { body: { total: 0, clustered: false, unlocated: 0, points: [], clusters: [] } });
     cy.intercept("GET", "**/discovery/search*", { body: results([card(1, "Fête de quartier")]) }).as("search");
     cy.viewport(1280, 900);
-    cy.visit(`${APP}/recherche?types=Culture&period=week&organizations=4`);
+    cy.visit("/recherche?types=Culture&period=week&organizations=4");
     cy.wait("@search").its("request.url").should("include", "types=Culture").and("include", "organizations=4");
     cy.get("[data-cy=result-count]").should("contain", "1 événement");
     cy.get("[data-cy=active-filters]").within(() => {
@@ -103,7 +102,7 @@ describe("Recherche (rendu, API simulées)", () => {
           : results([card(2, "Collecte alimentaire")]),
       );
     });
-    cy.visit(`${APP}/recherche?period=today`);
+    cy.visit("/recherche?period=today");
     cy.get("[data-cy=no-results]").should("be.visible");
     cy.get("[data-cy=widen]").contains("Retirer la période").click();
     cy.location("search").should("not.include", "period");
@@ -116,7 +115,7 @@ describe("Recherche (rendu, API simulées)", () => {
     cy.intercept("GET", "**/discovery/map*", { statusCode: 500, body: {} });
     cy.intercept("GET", "**/discovery/search*", { body: results([card(1, "Fête de quartier")]) });
     cy.viewport(1280, 900);
-    cy.visit(`${APP}/recherche`);
+    cy.visit("/recherche");
     cy.contains("Fête de quartier").should("be.visible");
     cy.get("[data-cy=map-unavailable]").should("contain", "La liste des résultats reste utilisable");
   });
@@ -144,7 +143,7 @@ describe("Fiche événement (rendu, API simulées)", () => {
   });
 
   it("affiche galerie, informations pratiques, événements similaires et le partage avec QR code", () => {
-    cy.visit(`${APP}/event/9`);
+    cy.visit("/event/9");
     cy.get("[data-cy=event-gallery]").should("be.visible");
     cy.get("[data-cy=event-gallery] img").first().should("have.attr", "alt", "Stand de livres");
     cy.contains("Repas fourni").scrollIntoView().should("be.visible");
@@ -158,7 +157,7 @@ describe("Fiche événement (rendu, API simulées)", () => {
   });
 
   it("agrandit la galerie et navigue au clavier", () => {
-    cy.visit(`${APP}/event/9`);
+    cy.visit("/event/9");
     cy.get("[data-cy=event-gallery]").find("button[aria-label='Agrandir la photo']").click();
     cy.get("[role=dialog]").should("contain", "Photo 1 sur 2");
     cy.get("body").type("{rightarrow}");
@@ -168,7 +167,7 @@ describe("Fiche événement (rendu, API simulées)", () => {
   });
 
   it("le cœur de l'événement renvoie un visiteur vers la connexion", () => {
-    cy.visit(`${APP}/event/9`);
+    cy.visit("/event/9");
     cy.get("[data-cy=favorite-button]").first().click();
     cy.location("pathname").should("eq", "/login");
   });
@@ -190,7 +189,7 @@ describe("Fiche association : événements à venir (rendu, API simulées)", () 
       expect(req.query.organizations).to.eq("4");
       req.reply({ body: { mode: "events", total: 8, page: 1, pageSize: 6, pages: 2, items: [card(1, "Marché solidaire"), card(2, "Collecte d'hiver")], unlocated: 0, corrections: [], widen: [] } });
     }).as("search");
-    cy.visit(`${APP}/club/4`);
+    cy.visit("/club/4");
     cy.wait("@search");
     cy.get("[data-cy=club-upcoming-events]").within(() => {
       cy.contains("Marché solidaire");

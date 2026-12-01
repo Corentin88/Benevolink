@@ -71,6 +71,8 @@ describe('Moteur de badges (intégration)', () => {
   const users: Record<Who, AuthUser> = {} as never;
   const crowd: AuthUser[] = [];
   const all = () => [...Object.values(users), ...crowd];
+  /** Plus grand identifiant de définition avant la suite (relevé avant la première purge). */
+  let definitionsBefore = Number.MAX_SAFE_INTEGER;
 
   const purge = async () => {
     const ids = (
@@ -149,11 +151,17 @@ describe('Moteur de badges (intégration)', () => {
       where: { name: { contains: ' 6b ' } },
     });
     await prisma.domain.deleteMany({ where: { name: { contains: ' 6b ' } } });
-    // Seule cette suite utilise les badges : base de test rendue sans catalogue ni attribution
-    // (les autres suites ne produisent alors aucune notification de badge)
-    await prisma.badge_award.deleteMany({});
-    await prisma.achievement_fact.deleteMany({});
-    await prisma.badge_definition.deleteMany({});
+    // Définitions créées par CETTE suite seulement (catalogue, versions, définitions admin) :
+    // id postérieur au relevé de `beforeAll`, ou référence propre à la suite (« 6b »). Les
+    // définitions déjà présentes, et leurs attributions, ne sont jamais touchées.
+    const own = {
+      OR: [
+        { id: { gt: definitionsBefore } },
+        { ref_key: { contains: ' 6b ' } },
+      ],
+    };
+    await prisma.badge_award.deleteMany({ where: { definition: own } });
+    await prisma.badge_definition.deleteMany({ where: own });
   };
 
   /**
@@ -380,6 +388,9 @@ describe('Moteur de badges (intégration)', () => {
     attendance = moduleRef.get(AttendanceService);
     karma = moduleRef.get(KarmaService);
     badges = moduleRef.get(BadgeService);
+    definitionsBefore =
+      (await prisma.badge_definition.aggregate({ _max: { id: true } }))._max
+        .id ?? 0;
     await purge();
     const mk = async (name: string, role: user_role = user_role.volunteer) => {
       const u = await prisma.user.create({

@@ -1,5 +1,5 @@
 /// <reference types="cypress" />
-// Finitions UX, backend RÉEL (benevolink_test) : identité et accès direct au profil depuis
+// Finitions UX, backend RÉEL (benevolink_e2e) : identité et accès direct au profil depuis
 // /mon-espace, avatar du bouton « Mon compte », menu compte réorganisé et déconnexion,
 // évaluation collective (mission, créneau, événement, exclusion, absence de doublon, refus).
 // Les connexions suivies de navigations internes évitent la limite /auth/refresh-token (30/min).
@@ -58,20 +58,25 @@ describe("Profil, avatar et menu « Mon compte »", () => {
   });
 });
 
-describe("Évaluation collective (comptes de recette, benevolink_test)", () => {
-  const openEvaluations = (mail: string, eventName: string) => {
+describe("Évaluation collective (comptes de recette, benevolink_e2e)", () => {
+  /**
+   * Ouvre un événement de la liste « Évaluations à faire » : par son titre quand la seed le fixe
+   * (`seed-event-plan.ts`), sinon le premier de la section indiquée (titres générés).
+   */
+  const openEvaluations = (mail: string, target: { title: string } | { section: string }) => {
     cy.loginUi(mail); // mot de passe : CYPRESS_SEED_PASSWORD
     cy.contains("h2", "À découvrir").should("be.visible");
     cy.get("[data-cy=profile-dropdown]").click();
     cy.get("[data-cy=menu-group-organizer]").click();
     cy.get("[data-cy=account-menu]").contains("a", "Évaluations à faire").click();
-    cy.contains(eventName).click();
+    if ("title" in target) cy.contains(target.title).click();
+    else cy.get(`section[aria-label="${target.section}"] > div > *`).first().click();
     cy.get("[data-cy=review-mode]").contains("button", "Évaluation collective").click();
     cy.get("[data-cy=collective-panel]").should("be.visible");
   };
 
   it("mission, créneau, événement : sélection, exclusion, récapitulatif, enregistrement distinct, sans doublon", () => {
-    openEvaluations(RECETTE("camille.martin"), "Grande collecte d’automne");
+    openEvaluations(RECETTE("camille.martin"), { title: "Grande collecte d’automne" });
     cy.checkA11y("évaluation collective");
 
     // Événement complet : chaque bénévole une seule fois (missions multiples comprises)
@@ -131,7 +136,23 @@ describe("Évaluation collective (comptes de recette, benevolink_test)", () => {
   });
 
   it("refus : aucun bénévole proposé quand tous sont déjà évalués", () => {
-    openEvaluations(RECETTE("claire.robert"), "Bourse aux vélos — Marseille");
+    // État produit par le test lui-même (jamais supposé dans la seed) : les bénévoles restants
+    // de l'événement sont d'abord évalués collectivement, puis le groupe doit être vide.
+    openEvaluations(RECETTE("camille.martin"), { title: "Grande collecte d’automne" });
+    cy.intercept("POST", "**/reviews/volunteers/*").as("save");
+    cy.get("[data-cy=collective-panel]").then(($panel) => {
+      if ($panel.find("[data-cy=collective-volunteer]").length === 0) return;
+      cy.contains("button", "Tout sélectionner").click();
+      for (const i of [1, 2, 3]) cy.get("[data-cy=collective-panel] fieldset").eq(i).find("input[value=4]").check({ force: true });
+      cy.get("[data-cy=collective-apply]").should("not.be.disabled").click();
+      cy.get("[data-cy=collective-count]").invoke("text").then((text) => {
+        const n = Number(text.match(/\d+/)?.[0]);
+        cy.get("[data-cy=collective-confirm]").click();
+        for (let i = 0; i < n; i++) cy.wait("@save").its("response.statusCode").should("be.oneOf", [200, 201]);
+        cy.get("[data-cy=collective-done]").should("contain", `${n} évaluation`);
+      });
+      cy.contains("button", "Évaluer un autre groupe").click();
+    });
     cy.get("[data-cy=collective-panel]").should("contain", "Aucun bénévole à évaluer dans ce groupe").and("contain", "déjà évalué");
     cy.get("[data-cy=collective-apply]").should("be.disabled");
   });

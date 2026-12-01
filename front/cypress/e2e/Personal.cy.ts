@@ -5,7 +5,6 @@
 // bout : les règles métier et les droits réels sont couverts par les tests d'intégration du back.
 // Prérequis : routes /mes-favoris, /mes-recherches, /mes-engagements branchées dans App.tsx.
 
-const APP = "http://localhost:5173";
 
 /** Session restaurée au chargement (refresh simulé) pour un bénévole. */
 function session(id = 1) {
@@ -79,7 +78,7 @@ describe("Mes favoris (rendu, API simulées)", () => {
       } else req.reply({ items: [], total: 0, page: 1, pages: 1 });
     });
 
-    cy.visit(`${APP}/mes-favoris`);
+    cy.visit("/mes-favoris");
     cy.get('[role="tab"]').should("have.length", 3);
     cy.contains("Fête du sport").should("be.visible");
 
@@ -139,7 +138,7 @@ describe("Mes recherches (rendu, API simulées)", () => {
       req.reply({ ...list[0], name: req.body.name, version: 4 });
     }).as("rename");
 
-    cy.visit(`${APP}/mes-recherches`);
+    cy.visit("/mes-recherches");
     cy.get('[data-cy="saved-count"]').should("have.text", "20/20");
     cy.contains("Limite de 20 recherches atteinte").should("be.visible");
     cy.get('[data-cy="saved-search"]').should("have.length", 20);
@@ -171,7 +170,7 @@ describe("Mes recherches (rendu, API simulées)", () => {
 
   it("aucune recherche : état vide avec lien vers la recherche", () => {
     cy.intercept("GET", "**/saved-searches", { body: [] });
-    cy.visit(`${APP}/mes-recherches`);
+    cy.visit("/mes-recherches");
     cy.contains("Aucune recherche enregistrée").should("be.visible");
     cy.get('[data-cy="saved-count"]').should("have.text", "0/20");
   });
@@ -212,7 +211,7 @@ describe("Mes engagements (rendu, API simulées)", () => {
       body: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n",
     }).as("ics");
 
-    cy.visit(`${APP}/mes-engagements?vue=agenda`);
+    cy.visit("/mes-engagements?vue=agenda");
     cy.wait("@calendar");
     cy.get('[data-cy="calendar-legend"] li').should("have.length", 8);
     cy.get('[data-cy="calendar-legend"]').within(() => {
@@ -249,7 +248,7 @@ describe("Mes engagements (rendu, API simulées)", () => {
       body: { items: [entry("a", "assignment", 9, "Distribution alimentaire")] },
     });
     cy.viewport(320, 700);
-    cy.visit(`${APP}/mes-engagements`);
+    cy.visit("/mes-engagements");
     cy.contains("Mes engagements").should("be.visible");
     cy.get("body").then(($body) => {
       expect($body[0].scrollWidth).to.be.at.most(321);
@@ -259,7 +258,7 @@ describe("Mes engagements (rendu, API simulées)", () => {
 
   it("aucun engagement : message explicite et lien vers la recherche", () => {
     cy.intercept("GET", "**/engagements/calendar?*", { body: { items: [] } });
-    cy.visit(`${APP}/mes-engagements?vue=agenda`);
+    cy.visit("/mes-engagements?vue=agenda");
     cy.contains("Aucun engagement sur cette période").should("exist");
   });
 });
@@ -299,7 +298,7 @@ describe("Paramètres : lieux et préférences (rendu, API simulées)", () => {
   });
 
   it("5 lieux : limite atteinte, plus d'ajout possible, principal signalé", () => {
-    cy.visit(`${APP}/parametres#lieux`);
+    cy.visit("/parametres#lieux");
     cy.get("#lieux").within(() => {
       cy.contains("5/5").should("exist");
       cy.contains("Limite de 5 lieux atteinte").should("be.visible");
@@ -315,7 +314,7 @@ describe("Paramètres : lieux et préférences (rendu, API simulées)", () => {
       req.reply({ personalization: true, searchHistory: true, rememberFilters: false, homeSections: null, preferredCategories: [], ...req.body }),
     ).as("discovery");
 
-    cy.visit(`${APP}/parametres`);
+    cy.visit("/parametres");
     cy.contains("Favoris et associations suivies").should("exist");
     cy.contains("Rappel de favori").scrollIntoView().should("be.visible");
     cy.contains("label", "Rappel de favori").parent().find("input[role=switch]").should("not.be.checked").check();

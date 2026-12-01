@@ -42,6 +42,7 @@ lerna-debug.log*
 .env.*
 !.env.example
 !.env.docker.example
+!.env.e2e.example
 
 # temp directory
 .temp

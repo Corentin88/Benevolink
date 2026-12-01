@@ -1,84 +1,96 @@
 # Bénévolink — environnement de recette de BOUT EN BOUT (Cypress), isolé de la base principale.
-#   pwsh -File ops/e2e/start-e2e.ps1          # démarre backend :3100 + front (build) :5174
+#   $env:SEED_PASSWORD = '<mot de passe de démonstration>'   # = CYPRESS_SEED_PASSWORD
+#   pwsh -File ops/e2e/start-e2e.ps1          # reset (base + stockage + seed) puis backend + front
 #   pwsh -File ops/e2e/start-e2e.ps1 -Stop    # arrête les deux processus
 # Puis : cd front ; npx cypress run --config-file cypress.e2e-real.config.ts
+# Chaque démarrage repart du MÊME état initial (seed rejouée, limites d'API en mémoire remises à
+# zéro par le nouveau processus) : une campagne = start → cypress run → -Stop.
 #
-# Garde-fous :
-#  - base lue dans back/.env.test et REFUSÉE si ce n'est pas `benevolink_test` ;
+# Garde-fous (ops/e2e/common-e2e.ps1) :
+#  - base lue dans back/.env.e2e, REFUSÉE si ce n'est pas `benevolink_e2e` avec l'utilisateur dédié ;
 #  - le backend tourne depuis un dossier sans .env (aucune variable de la base principale chargée) ;
-#  - fichiers dans back/storage/e2e (ignoré par Git), jamais dans le volume `benevolink_files` ;
-#  - e-mails vers Mailpit seul (127.0.0.1:1026, aucun relais) ;
-#  - ClamAV n'est pas joignable depuis l'hôte : les images restent « en analyse » (attendu).
-# Attention : le backend exécute ses traitements planifiés sur `benevolink_test` (cycle de vie,
-# outbox → Mailpit). Ne pas lancer les tests d'intégration en même temps.
-param([switch]$Stop)
+#  - fichiers dans back/storage/e2e (marqué, ignoré par Git), jamais dans un volume Docker ;
+#  - e-mails vers Mailpit local seul (127.0.0.1, aucun identifiant, aucun relais) ;
+#  - ClamAV n'est pas joignable depuis l'hôte : les images déposées restent « en analyse » (attendu).
+param(
+  [switch]$Stop,
+  # Réutilise l'état courant de benevolink_e2e (pas de reset) : campagne NON rejouable
+  [switch]$SkipReset,
+  [switch]$AdoptStorage,
+  [int]$ApiPort = 3100,
+  [int]$FrontPort = 5174,
+  [int]$SmtpPort = 1026
+)
 
-$ErrorActionPreference = 'Stop'
-Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'common-e2e.ps1')
 
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$back = Join-Path $repo 'back'
-$front = Join-Path $repo 'front'
-$run = Join-Path $back 'storage\e2e-run'
-$storage = Join-Path $back 'storage\e2e'
-$pidFile = Join-Path $run 'pids.json'
+$back = Join-Path $RepoRoot 'back'
+$front = Join-Path $RepoRoot 'front'
 
 function Stop-E2e {
-  if (-not (Test-Path $pidFile)) { Write-Host 'Aucun environnement E2E en cours.'; return }
-  $pids = Get-Content $pidFile | ConvertFrom-Json
+  if (-not (Test-Path $E2ePidFile)) { Write-Host 'Aucun environnement E2E en cours.'; return }
+  $pids = Get-Content $E2ePidFile | ConvertFrom-Json
   foreach ($p in @($pids.backend, $pids.front)) {
     # Arbre complet (npm → vite) : taskkill /T
     if ($p -and (Get-Process -Id $p -ErrorAction SilentlyContinue)) { taskkill /PID $p /T /F | Out-Null }
   }
-  Remove-Item $pidFile
+  Remove-Item $E2ePidFile
   Write-Host 'Environnement E2E arrêté.'
 }
 
 if ($Stop) { Stop-E2e; exit 0 }
-if (Test-Path $pidFile) { throw "Environnement E2E déjà lancé (voir $pidFile) : -Stop d'abord." }
+Assert-E2eStopped
 
-# Variables de back/.env.test (jamais affichées)
-$envTest = @{}
-foreach ($line in Get-Content (Join-Path $back '.env.test')) {
-  if ($line -match '^\s*([A-Z_]+)\s*=\s*"?([^"]*)"?\s*$') { $envTest[$Matches[1]] = $Matches[2] }
-}
-$db = ([uri]$envTest['DATABASE_URL']).AbsolutePath.TrimStart('/')
-if ($db -ne 'benevolink_test') { throw "Base refusée : « $db » (seule benevolink_test est autorisée)." }
+$envE2e = Read-E2eEnv
+Assert-E2eDatabaseUrl $envE2e['DATABASE_URL']
 
-New-Item -ItemType Directory -Force $run, $storage | Out-Null
+New-Item -ItemType Directory -Force $E2eRunDir | Out-Null
 Push-Location $back
 try { npm run build | Out-Host; if ($LASTEXITCODE) { throw 'build backend en échec' } } finally { Pop-Location }
 
+if ($SkipReset) {
+  Warn 'reset ignoré (-SkipReset) : état de la campagne précédente conservé'
+  Assert ((Assert-E2eStorage) -eq 'marked') 'stockage E2E marqué'
+} else {
+  & (Join-Path $RepoRoot 'ops\recette\reset-recette.ps1') -SkipBuild -AdoptStorage:$AdoptStorage
+}
+
 $backendEnv = @{
-  DATABASE_URL = $envTest['DATABASE_URL']
-  SECRET_KEY = $envTest['SECRET_KEY']
-  REFRESH_SECRET_KEY = $envTest['REFRESH_SECRET_KEY']
-  TIME_ACCESS_TOKEN = $envTest['TIME_ACCESS_TOKEN']
-  TIME_REFRESH_TOKEN = $envTest['TIME_REFRESH_TOKEN']
-  PORT = '3100'
-  FRONTEND_URL = 'http://localhost:5174'
+  DATABASE_URL = $envE2e['DATABASE_URL']
+  SECRET_KEY = $envE2e['SECRET_KEY']
+  REFRESH_SECRET_KEY = $envE2e['REFRESH_SECRET_KEY']
+  TIME_ACCESS_TOKEN = $envE2e['TIME_ACCESS_TOKEN']
+  TIME_REFRESH_TOKEN = $envE2e['TIME_REFRESH_TOKEN']
+  PORT = "$ApiPort"
+  FRONTEND_URL = "http://localhost:$FrontPort"
   MAIL_TRANSPORT = 'smtp'
   SMTP_HOST = '127.0.0.1'
-  SMTP_PORT = '1026'
+  SMTP_PORT = "$SmtpPort"
+  # Variables éventuellement héritées du poste : effacées (aucune authentification, aucun relais)
+  SMTP_USER = $null
+  SMTP_PASSWORD = $null
+  SMTP_SECURE = 'false'
   MAIL_FROM = 'Bénévolink E2E <no-reply@e2e.test>'
-  FILE_STORAGE_DIR = $storage
+  NATS_LOGS_ENABLED = 'false'
+  FILE_STORAGE_DIR = $E2eStorage
   CLAMAV_HOST = '127.0.0.1'
   CLAMAV_PORT = '3399'
   NODE_ENV = 'development'
 }
+Assert-LocalMail $backendEnv
 foreach ($k in $backendEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $backendEnv[$k], 'Process') }
-$backend = Start-Process node -ArgumentList "`"$back\dist\src\main.js`"" -WorkingDirectory $run -PassThru -NoNewWindow `
-  -RedirectStandardOutput (Join-Path $run 'backend.log') -RedirectStandardError (Join-Path $run 'backend.err.log')
+$backend = Start-Process node -ArgumentList "`"$back\dist\src\main.js`"" -WorkingDirectory $E2eRunDir -PassThru -NoNewWindow `
+  -RedirectStandardOutput (Join-Path $E2eRunDir 'backend.log') -RedirectStandardError (Join-Path $E2eRunDir 'backend.err.log')
 
 # Front = BUILD de production servi par `vite preview` (le mode dev rejoue les effets en
 # StrictMode et ne reflète pas l'application déployée), dans un dossier distinct de front/dist
-[Environment]::SetEnvironmentVariable('VITE_API_URL', 'http://localhost:3100', 'Process')
-$frontDist = Join-Path $run 'front-dist'
+[Environment]::SetEnvironmentVariable('VITE_API_URL', "http://localhost:$ApiPort", 'Process')
+$frontDist = Join-Path $E2eRunDir 'front-dist'
 Push-Location $front
 try { npx vite build --outDir $frontDist --emptyOutDir | Out-Host; if ($LASTEXITCODE) { throw 'build front en échec' } } finally { Pop-Location }
-$vite = Start-Process npx.cmd -ArgumentList 'vite', 'preview', '--outDir', "`"$frontDist`"", '--port', '5174', '--strictPort' -WorkingDirectory $front -PassThru -NoNewWindow `
-  -RedirectStandardOutput (Join-Path $run 'front.log') -RedirectStandardError (Join-Path $run 'front.err.log')
-@{ backend = $backend.Id; front = $vite.Id } | ConvertTo-Json | Set-Content $pidFile
+$vite = Start-Process npx.cmd -ArgumentList 'vite', 'preview', '--outDir', "`"$frontDist`"", '--port', "$FrontPort", '--strictPort' -WorkingDirectory $front -PassThru -NoNewWindow `
+  -RedirectStandardOutput (Join-Path $E2eRunDir 'front.log') -RedirectStandardError (Join-Path $E2eRunDir 'front.err.log')
+@{ backend = $backend.Id; front = $vite.Id } | ConvertTo-Json | Set-Content $E2ePidFile
 
 # Attente bornée (60 s) des deux services
 $deadline = (Get-Date).AddSeconds(60)
@@ -86,10 +98,13 @@ $ready = $false
 while ((Get-Date) -lt $deadline -and -not $ready) {
   Start-Sleep -Seconds 2
   try {
-    $a = (Invoke-WebRequest 'http://localhost:3100/skill_category' -UseBasicParsing -TimeoutSec 3).StatusCode
-    $b = (Invoke-WebRequest 'http://localhost:5174/' -UseBasicParsing -TimeoutSec 3).StatusCode
+    $a = (Invoke-WebRequest "http://localhost:$ApiPort/skill_category" -UseBasicParsing -TimeoutSec 3).StatusCode
+    $b = (Invoke-WebRequest "http://localhost:$FrontPort/" -UseBasicParsing -TimeoutSec 3).StatusCode
     $ready = ($a -eq 200 -and $b -eq 200)
   } catch { }
 }
-if (-not $ready) { Stop-E2e; throw "Environnement E2E non disponible après 60 s (journaux : $run)." }
-Write-Host "OK : backend http://localhost:3100 (benevolink_test), front http://localhost:5174, Mailpit http://127.0.0.1:8026"
+if (-not $ready) { Stop-E2e; throw "Environnement E2E non disponible après 60 s (journaux : $E2eRunDir)." }
+Write-Host "OK : backend http://localhost:$ApiPort ($E2eDatabase), front http://localhost:$FrontPort, Mailpit SMTP 127.0.0.1:$SmtpPort"
+if ($ApiPort -ne 3100 -or $FrontPort -ne 5174) {
+  Write-Host "Cypress : `$env:E2E_API_URL = 'http://localhost:$ApiPort' ; `$env:E2E_FRONT_URL = 'http://localhost:$FrontPort'"
+}

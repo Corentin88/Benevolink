@@ -85,31 +85,9 @@ function Compare-References([string[]]$Expected, [string[]]$Present) {
   $presentSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$Present)
   $expectedSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$Expected)
   $missing = @($Expected | Where-Object { -not $presentSet.Contains($_) })
-  # tmp/ et fichiers à la racine (marqueur `.benevolink-volume`) : jamais des fichiers applicatifs
+  # tmp/ et fichiers à la racine (marqueurs `.benevolink-volume` / `.benevolink-storage`) : jamais des fichiers applicatifs
   $orphans = @($Present | Where-Object { -not $expectedSet.Contains($_) -and $_ -notmatch '^tmp/' -and $_ -match '/' })
   [pscustomobject]@{ Missing = @($missing); Orphans = @($orphans) }
-}
-
-# Purge des données applicatives SANS toucher au schéma ni à `_prisma_migrations` : toutes les
-# tables vidées sauf les lignes des administrateurs conservés (`user`, leur `profil`, l'adresse de
-# ce profil — seules dépendances de l'authentification). Une seule session SQL, contraintes
-# réactivées à la fin, puis contrôle d'intégrité des clés étrangères restantes.
-function Invoke-DataPurge([string]$Database, [int[]]$AdminIds) {
-  if ($Database -notin @('benevolink', 'benevolink_test', 'benevolink_restore_check')) { throw "Purge refusée sur $Database" }
-  $ids = ($AdminIds | Sort-Object -Unique) -join ','
-  if (-not $ids) { throw 'AdminIds vide' }
-  $keep = @('_prisma_migrations', 'user', 'profil', 'address')
-  $tables = @(Invoke-RootSql "SELECT table_name FROM information_schema.tables WHERE table_schema = '$Database' AND table_type = 'BASE TABLE' ORDER BY table_name" | Where-Object { $_ -and $_ -notin $keep })
-  $sql = @('SET FOREIGN_KEY_CHECKS = 0;')
-  $sql += $tables | ForEach-Object { "TRUNCATE TABLE ``$_``;" }
-  $sql += "DELETE FROM profil WHERE user_id NOT IN ($ids);"
-  $sql += 'DELETE FROM address WHERE id NOT IN (SELECT address_id FROM (SELECT address_id FROM profil WHERE address_id IS NOT NULL) k);'
-  $sql += "DELETE FROM ``user`` WHERE id NOT IN ($ids);"
-  $sql += 'SET FOREIGN_KEY_CHECKS = 1;'
-  Invoke-RootSql ($sql -join "`n") $Database | Out-Null
-  $orphans = [int](Invoke-RootSql "SELECT (SELECT COUNT(*) FROM profil p LEFT JOIN ``user`` u ON u.id = p.user_id WHERE u.id IS NULL) + (SELECT COUNT(*) FROM profil p LEFT JOIN address a ON a.id = p.address_id WHERE p.address_id IS NOT NULL AND a.id IS NULL)" $Database)
-  if ($orphans) { throw "ÉCHEC : $orphans référence(s) orpheline(s) après la purge" }
-  return $tables.Count
 }
 
 function Wait-Healthy([string]$Container, [int]$TimeoutSeconds = 180) {
