@@ -41,11 +41,11 @@ import {
   seedDelegation,
   seedSchedule,
 } from './seed-schedule';
-import { seedUsers } from './seed-users';
+import { ADMIN_ACCOUNTS, seedAdmins, seedUsers } from './seed-users';
 import { DOMAINS, SKILLS } from './seed-data';
 import { ORGS } from './seed-data-orgs';
 import { PERSONAS } from './seed-personas';
-import type { SeedContext } from './seed-context';
+import { SEED_DOMAIN, type SeedContext } from './seed-context';
 
 /** Un passage du cycle de vie (mêmes étapes que `EventLifecycleService`, planificateur coupé). */
 export async function lifecyclePass(ctx: SeedContext) {
@@ -183,6 +183,12 @@ export async function runSeed(
     'comptes',
     `${PERSONAS.length} personas + comptes générés (≈ 80)`,
     () => seedUsers(ctx, password),
+  );
+  await step(
+    ctx,
+    'administrateurs fictifs',
+    `${ADMIN_ACCOUNTS.length} comptes admin @${SEED_DOMAIN}`,
+    () => seedAdmins(ctx, password),
   );
   await step(
     ctx,

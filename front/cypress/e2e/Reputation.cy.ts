@@ -4,7 +4,6 @@
 // la navigation des écrans à partir de réponses d'API figées. Ce ne sont PAS des tests de bout en
 // bout : les règles métier et les droits réels sont couverts par les tests d'intégration du back.
 
-const APP = "http://localhost:5173";
 const SCALE = { initial: 100, min: 0, max: 200, version: 1 };
 const NO_REVIEWS = { count: 0, overall: null, criteria: { organization: null, welcome: null, communication: null } };
 
@@ -29,12 +28,12 @@ describe("Mon engagement (rendu, API simulées)", () => {
       body: { summary: { count: 0, overall: null, criteria: { punctuality: null, communication: null, commitment: null } }, toDoCount: 0, items: [], nextCursor: null },
     });
     cy.viewport(375, 800);
-    cy.visit(`${APP}/mon-engagement`);
+    cy.visit("/mon-engagement");
     cy.contains("Votre parcours commence ici").should("be.visible");
     cy.contains("Pas encore évalué").should("exist");
     cy.contains("0/5").should("not.exist");
 
-    cy.visit(`${APP}/mon-engagement/badges`);
+    cy.visit("/mon-engagement/badges");
     cy.contains("Aucun badge en cours").should("be.visible");
   });
 
@@ -46,7 +45,7 @@ describe("Mon engagement (rendu, API simulées)", () => {
       body: { summary: { count: 0, overall: null, criteria: {} }, toDoCount: 73, items: [], nextCursor: 12 },
     });
     cy.intercept("GET", "**/reviews/reports/mine", { body: [] });
-    cy.visit(`${APP}/mon-engagement/evaluations`);
+    cy.visit("/mon-engagement/evaluations");
     cy.contains("73").should("be.visible");
   });
 });
@@ -68,7 +67,7 @@ describe("Réputation publique d'une association (rendu, API simulées)", () => 
     cy.intercept("GET", "**/club/5/reputation", {
       body: { organizationId: 5, karma: { balance: 100, scale: SCALE }, stats: { realizedEvents: 0, distinctVolunteers: 0 }, badges: [], reviews: NO_REVIEWS },
     });
-    cy.visit(`${APP}/club/5`);
+    cy.visit("/club/5");
     cy.contains("Pas encore d'événement réalisé").should("exist");
     cy.contains("Pas encore évaluée").should("exist");
     cy.contains("Aucun badge obtenu").should("exist");
@@ -98,7 +97,7 @@ describe("Réputation publique d'une association (rendu, API simulées)", () => 
         },
       });
     });
-    cy.visit(`${APP}/club/5`);
+    cy.visit("/club/5");
     cy.get('[role="meter"]').should("exist");
     cy.contains("<b>Super</b> accueil").should("exist"); // texte brut, jamais interprété
     cy.contains("Merci !").should("exist");
@@ -139,7 +138,7 @@ describe("Réputation dans les candidatures (rendu, API simulées)", () => {
     cy.intercept("GET", new RegExp("/Event/9$", "i"), { body: { id: 9, event_domain: [], capabilities: ["applications"], canManage: true } });
     // Espace organisateur : membre d'une association (déduit de GET /account)
     cy.intercept("GET", "**/account", { body: { id: 1, isOrganizer: true } });
-    cy.visit(`${APP}/event/9/candidatures`);
+    cy.visit("/event/9/candidatures");
     cy.contains("Alice Expérimentée").parents("li").first().within(() => {
       cy.contains("/250").should("exist");
       cy.contains("4,3/5 · 3 avis").should("exist");
@@ -159,7 +158,7 @@ describe("Réputation dans les candidatures (rendu, API simulées)", () => {
 describe("Administration (rendu, API simulées)", () => {
   it("un compte non administrateur est renvoyé hors de l'administration", () => {
     session("volunteer");
-    cy.visit(`${APP}/admin/moderation`);
+    cy.visit("/admin/moderation");
     cy.location("pathname").should("not.match", /^\/admin/);
   });
 
@@ -183,7 +182,7 @@ describe("Administration (rendu, API simulées)", () => {
         moderation: [],
       },
     });
-    cy.visit(`${APP}/admin/moderation`);
+    cy.visit("/admin/moderation");
     cy.contains("Dossiers en attente").parent().contains("4");
     cy.contains("Ouvrir le dossier").click();
     cy.contains("Appelez le 0600000000").should("exist");

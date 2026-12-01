@@ -1,5 +1,5 @@
 /// <reference types="cypress" />
-// Visiteur, backend RÉEL (benevolink_test) : accueil en onglets, thèmes, recherche, carte, routes
+// Visiteur, backend RÉEL (benevolink_e2e) : accueil en onglets, thèmes, recherche, carte, routes
 // protégées. Aucune réponse d'API simulée ; seules les tuiles cartographiques externes sont
 // neutralisées (ressource tierce hors périmètre).
 

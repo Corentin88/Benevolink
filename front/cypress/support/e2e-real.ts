@@ -1,10 +1,11 @@
 /// <reference types="cypress" />
-// Commandes de la recette de bout en bout (backend réel sur `benevolink_test`, e-mails dans Mailpit).
+// Commandes de la recette de bout en bout (backend réel sur `benevolink_e2e`, e-mails dans Mailpit).
 // Chaque test crée ses propres comptes (adresses uniques @e2e.test) : aucune dépendance entre tests,
 // aucun compte administrateur réel utilisé ni modifié.
 
-export const API = "http://localhost:3100";
-export const MAILPIT = "http://127.0.0.1:8026";
+/** Adresses configurables (cypress.e2e-real.config.ts : E2E_API_URL, E2E_MAILPIT_URL). */
+export const API = String(Cypress.expose("API_URL"));
+export const MAILPIT = String(Cypress.expose("MAILPIT_URL"));
 
 /**
  * Mot de passe des comptes de test (comptes de recette ET comptes @e2e.test créés par les tests) :

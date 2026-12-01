@@ -4,7 +4,6 @@
 // l'affichage, les formulaires et les requêtes émises à partir de réponses figées. Ce ne sont PAS
 // des tests de bout en bout : les droits et règles réels sont couverts par les tests d'intégration du back.
 
-const APP = "http://localhost:5173";
 
 function session(role: "volunteer" | "admin", id = 1) {
   // Toute autre requête API : liste vide (évite les redirections 404 de l'intercepteur Axios)
@@ -53,7 +52,7 @@ describe("Conversation : signaler et retirer (rendu, API simulées)", () => {
     openRoom([message(1)], { role: "volunteer", permissions: { ...PERMISSIONS, moderate: false } });
     cy.intercept("POST", "**/chat/reports", { statusCode: 201, body: { id: 3, route: "admin", status: "open" } }).as("report");
     cy.viewport(375, 800);
-    cy.visit(`${APP}/mes-conversations/5`);
+    cy.visit("/mes-conversations/5");
     cy.get('[aria-label="Retirer"]').should("not.exist");
     cy.get('[aria-label="Signaler"]').first().click();
     cy.contains("Votre identité n'est jamais communiquée à la personne signalée.").should("be.visible");
@@ -73,7 +72,7 @@ describe("Conversation : signaler et retirer (rendu, API simulées)", () => {
     cy.intercept("POST", "**/chat/messages/1/remove", (req) => {
       req.reply({ body: message(1, { status: "removed", body: null }) });
     }).as("remove");
-    cy.visit(`${APP}/mes-conversations/5`);
+    cy.visit("/mes-conversations/5");
     cy.get('[aria-label="Retirer"]').should("have.length", 1).click();
     cy.get('[role="dialog"]').contains("button", /^Retirer$/).as("confirm").should("be.disabled");
     cy.get('[role="dialog"] textarea').type("ab");
@@ -88,7 +87,7 @@ describe("Conversation : signaler et retirer (rendu, API simulées)", () => {
     session("volunteer");
     openRoom([message(1, { moderatable: true })]);
     cy.viewport(320, 640);
-    cy.visit(`${APP}/mes-conversations/5`);
+    cy.visit("/mes-conversations/5");
     cy.contains("button", "Signalements (2)").should("be.visible");
     cy.document().then((doc) => {
       expect(doc.documentElement.scrollWidth).to.be.at.most(doc.documentElement.clientWidth);
@@ -108,7 +107,7 @@ describe("Conversation : signaler et retirer (rendu, API simulées)", () => {
         }],
       },
     });
-    cy.visit(`${APP}/mes-conversations/5?panneau=signalements`);
+    cy.visit("/mes-conversations/5?panneau=signalements");
     cy.contains("Spam ou publicité").should("be.visible");
     cy.contains("Achetez !").should("be.visible");
     cy.contains("Les signalements restent anonymes").should("be.visible");
@@ -131,7 +130,7 @@ describe("Page /moderation (rendu, API simulées)", () => {
     cy.intercept("GET", "**/chat/reports/mine*", { body: { items: [], nextCursor: null } });
     cy.intercept("POST", "**/chat/reports", { statusCode: 201, body: { id: 8, route: "admin", status: "open" } }).as("contest");
     cy.viewport(320, 700);
-    cy.visit(`${APP}/moderation?decision=4`);
+    cy.visit("/moderation?decision=4");
     cy.contains("Exclusion en vigueur").should("be.visible");
     cy.contains("Comportement répété").should("be.visible");
     cy.contains("l'organisateur principal").should("be.visible");
@@ -158,7 +157,7 @@ describe("Page /moderation (rendu, API simulées)", () => {
       },
     });
     cy.intercept("POST", "**/chat/reports/6/escalate", { body: { id: 6 } }).as("escalate");
-    cy.visit(`${APP}/moderation?tab=signalements&report=7`);
+    cy.visit("/moderation?tab=signalements&report=7");
     cy.contains("Contenu retiré").should("be.visible");
     cy.contains("Retenu").should("be.visible");
     cy.contains("button", "Transmettre à l'administration").click();
@@ -192,7 +191,7 @@ describe("Administration des signalements du chat (rendu, API simulées)", () =>
     cy.intercept("POST", "**/admin/chat-reports/7/decision", (req) => {
       req.reply({ body: { ...report, status: "upheld", decisionNote: req.body.note } });
     }).as("decision");
-    cy.visit(`${APP}/admin/signalements-chat`);
+    cy.visit("/admin/signalements-chat");
     cy.contains("Menace ou violence").should("be.visible");
     cy.contains("button", "Ouvrir le dossier").click();
     cy.contains("Je vais vous retrouver").should("exist");
@@ -223,7 +222,7 @@ describe("Garde par capacité (rendu, API simulées)", () => {
     session("volunteer");
     cy.intercept("GET", new RegExp("/Event/9$", "i"), { body: { id: 9, event_domain: [], name: "Fête", status: "published", capabilities: ["attendance"], canManage: false } });
     cy.intercept("GET", new RegExp("/event/9/applications", "i"), cy.spy().as("applications"));
-    cy.visit(`${APP}/event/9/candidatures`);
+    cy.visit("/event/9/candidatures");
     cy.contains("Accès réservé à l'équipe de l'événement.").should("be.visible");
     cy.contains("a", "Retour à l'événement").should("have.attr", "href", "/event/9");
     cy.get("@applications").should("not.have.been.called");
@@ -232,7 +231,7 @@ describe("Garde par capacité (rendu, API simulées)", () => {
   it("sans la capacité « attendance » : présences refusées", () => {
     session("volunteer");
     cy.intercept("GET", new RegExp("/Event/9$", "i"), { body: { id: 9, event_domain: [], name: "Fête", status: "end", capabilities: ["applications"], canManage: false } });
-    cy.visit(`${APP}/event/9/presences`);
+    cy.visit("/event/9/presences");
     cy.contains("Accès réservé à l'équipe de l'événement.").should("be.visible");
   });
 });

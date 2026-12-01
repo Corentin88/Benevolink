@@ -5,7 +5,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localParts } from 'src/discovery/discovery-rules';
-import type { SeedContext } from './seed-context';
+import { SEED_DOMAIN, type SeedContext } from './seed-context';
+import { ADMIN_ACCOUNTS } from './seed-users';
 
 export async function tableCounts(ctx: SeedContext) {
   const tables = await ctx.prisma.$queryRaw<{ name: string }[]>`
@@ -49,7 +50,7 @@ export async function writeReport(
     '**Mot de passe de tous les comptes de démonstration = valeur de `SEED_PASSWORD` (non écrite ici).**',
   );
   lines.push(
-    'Administrateurs : comptes réels conservés, non modifiés. Aucun compte de démonstration n’est administrateur.',
+    `Administrateurs FICTIFS : ${ADMIN_ACCOUNTS.map((a) => `\`${a.key}@${SEED_DOMAIN}\``).join(', ')} (aucun compte réel copié).`,
     '',
   );
 

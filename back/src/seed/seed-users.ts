@@ -1,6 +1,7 @@
 /**
  * Comptes de démonstration (`prenom.nom@recette.benevolink.test`), tous avec SEED_PASSWORD haché
- * par argon2 (comme `AuthService`). Aucun compte administrateur n'est créé.
+ * par argon2 (comme `AuthService`), plus deux administrateurs FICTIFS (`ADMIN_ACCOUNTS`) : aucun
+ * compte réel n'est copié dans la base de recette.
  */
 import * as argon2 from 'argon2';
 import { CITIES, DOMAINS, FIRST_NAMES, LAST_NAMES, SKILLS } from './seed-data';
@@ -45,6 +46,31 @@ function names(key: string): [string, string] {
   const find = (list: readonly string[], s: string) =>
     list.find((x) => slug(x) === s) ?? s.charAt(0).toUpperCase() + s.slice(1);
   return [find(FIRST_NAMES, f), find(LAST_NAMES, l)];
+}
+
+/** Administrateurs fictifs de la recette (même mot de passe que les autres comptes). */
+export const ADMIN_ACCOUNTS = [
+  { key: 'admin.recette', firstName: 'Alex', lastName: 'Admin' },
+  { key: 'moderation.recette', firstName: 'Morgan', lastName: 'Moderation' },
+] as const;
+
+/** Comptes administrateurs fictifs, adresse vérifiée, sans activité bénévole ni association. */
+export async function seedAdmins(ctx: SeedContext, password: string) {
+  const created = new Date(ctx.now.getTime() - ctx.days(400));
+  for (const admin of ADMIN_ACCOUNTS)
+    await ctx.db.user.create({
+      data: {
+        mail: `${admin.key}@${SEED_DOMAIN}`,
+        password: await argon2.hash(password),
+        role: 'admin',
+        email_verified_at: created,
+        created_at: created,
+        profil: {
+          create: { first_name: admin.firstName, last_name: admin.lastName },
+        },
+      },
+      select: { id: true },
+    });
 }
 
 const BIOS = [

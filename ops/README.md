@@ -82,42 +82,49 @@ Copie hors serveur : À CONFIGURER (aucune destination définie). Outil libre co
 (chiffrement, déduplication, rétention) vers un support que vous possédez (disque externe, NAS,
 autre machine) ; non installé, aucun service payant.
 
-## 5. Recette : réinitialisation avec conservation des administrateurs
+## 5. Environnements de test et recette de bout en bout
+
+| Base | Usage | Stockage | Lancement |
+|---|---|---|---|
+| `benevolink` | application (Docker) | volume `benevolink_files` | jamais ciblée par un test, un reset ou une seed |
+| `benevolink_test` | tests d'intégration du back SEULEMENT | aucun | `npm run test:integration` (`back/.env.test`) |
+| `benevolink_e2e` | seed de recette + Cypress de bout en bout | `back/storage/e2e` | `ops/e2e/start-e2e.ps1` |
+
+Le volume `benevolink_files_recette` (ancienne recette sur `benevolink_test`) n'est plus utilisé :
+il est conservé tel quel, sans aucun script qui l'écrive.
+
+Garde-fous :
+- intégration : `back/src/testing/integration-global-setup.ts` (setup global Jest) refuse toute base
+  autre que `benevolink_test` et tout SMTP non local ;
+- seed (`back/src/seed/recette-seed.cli.ts`) : base `benevolink_e2e` seulement, vide de tout compte,
+  stockage marqué (`.benevolink-storage` = `benevolink_e2e`), aucun SMTP externe ; administrateurs
+  FICTIFS créés par la seed (`admin.recette@…`, `moderation.recette@…`), aucun compte réel copié ;
+- scripts (`ops/e2e/common-e2e.ps1`) : `back/.env.e2e` doit cibler `benevolink_e2e` avec
+  l'utilisateur dédié `benevolink_e2e` (droits limités à cette base) ; stockage contrôlé avant tout
+  nettoyage (chemin exact `back/storage/e2e`, aucun lien symbolique ni jonction, marqueur correct ;
+  dossier non marqué = refus, sauf `-AdoptStorage` explicite s'il ne contient que des zones de
+  l'application) ; e-mails vers Mailpit local seul ; `.env.e2e`, stockage et `docs/` ignorés par Git.
+
+Création unique (base, utilisateur dédié à mot de passe aléatoire, `back/.env.e2e`) :
+
+```powershell
+pwsh -File ops/e2e/setup-e2e-db.ps1
+```
+
+Campagne (repart toujours du même état initial : base recréée, migrations, stockage vidé, seed) :
 
 ```powershell
 $env:SEED_PASSWORD = '<mot de passe de démonstration>'   # jamais écrit dans un fichier versionné
-pwsh -File ops/recette/reset-recette.ps1 -Database benevolink_test -AdminSource benevolink -AdminIds "2,11,12"
+pwsh -File ops/e2e/start-e2e.ps1                          # reset + backend :3100 + front :5174
+cd front; $env:CYPRESS_SEED_PASSWORD = $env:SEED_PASSWORD
+npx cypress run --config-file cypress.e2e-real.config.ts
+pwsh -File ops/e2e/start-e2e.ps1 -Stop
 ```
 
-Étapes (base de test) : sauvegarde → export des seules lignes des administrateurs désignés
-(`user`, `profil`, adresse) avec empreinte → base recréée vide + `prisma migrate deploy` + diff vide
-→ réimport des administrateurs → seed (conteneur temporaire de l'image backend, stockage
-`benevolink_files_recette`) → vérifications (empreintes identiques, rôle admin actif, aucun autre
-compte préexistant hors compte anonymisé par la seed, aucun admin de démonstration, références
-base ↔ fichiers). Rapport, journal et mot de passe de démonstration : `docs/recette/` (ignoré par Git).
-
-Garde-fous de la seed (`back/src/seed/recette-seed.cli.ts`) : base `benevolink_test` seulement
-(`benevolink` exige `SEED_ALLOW_MAIN=benevolink`) ; stockage vérifié — `SEED_STORAGE_VOLUME` doit
-valoir `benevolink_files_recette` (test) ou `benevolink_files` (principale) ET le dossier monté doit
-contenir le marqueur `.benevolink-volume` portant ce nom (écrit par le script) ; base sans compte non
-administrateur ; délai maximal `SEED_TIMEOUT_MINUTES` (90 par défaut, arrêt forcé 5 min après) ; un
-même refus répété plus de 25 fois arrête la seed ; progression par étape (prévu, lignes créées,
-durée, refus). Le script bloque la veille Windows pendant la seed (une veille gèle le processus).
-Durée mesurée : ~2 min dans le réseau Docker (contre ~50 min lancée depuis Windows via le port 3310).
-
-Base principale (administrateurs conservés : 2, 11, 12) :
-
-```powershell
-pwsh -File ops/recette/reset-recette.ps1 -Database benevolink -AdminIds 2,11,12 -CheckOnly   # lecture seule
-pwsh -File ops/recette/reset-recette.ps1 -Database benevolink -ConfirmMainDatabase benevolink -AdminIds 2,11,12
-```
-
-Différences : sauvegarde + restauration isolée obligatoires (administrateurs contrôlés dans la copie
-restaurée avant toute écriture ; après la purge, seuls les comptes désignés doivent subsister) ; backend arrêté pendant l'opération
-(relancé à la fin) ; **aucun `DROP DATABASE`** : migrations en attente appliquées (URL root en
-mémoire, le compte applicatif n'a pas de droits DDL) puis purge des données (`Invoke-DataPurge` :
-toutes les tables vidées sauf `_prisma_migrations` et les lignes `user` / `profil` / adresse des
-administrateurs conservés) ; stockage `benevolink_files` (fichiers des anciennes lignes devenus
-orphelins, supprimés par le balayage de l'application). Prérequis : image backend reconstruite
-(seed + migration `image_assets`), puis `docker compose up -d --no-deps backend frontend` pour
-déployer le nouveau code. **Uniquement après accord explicite.**
+Réinitialisation seule : `pwsh -File ops/recette/reset-recette.ps1` (`-CheckOnly` : contrôles sans
+écriture). Ports : `start-e2e.ps1 -ApiPort -FrontPort -SmtpPort`, côté Cypress `E2E_API_URL`,
+`E2E_FRONT_URL`, `E2E_MAILPIT_URL` ; specs simulées : `CYPRESS_APP_URL` (défaut
+`http://localhost:5173`). La seed tourne dans un conteneur temporaire de l'image backend (dépendances)
+avec le code compilé du dépôt (`back/dist`) monté en lecture seule, dans le réseau `sgbd_default`.
+Rapport et journaux : `docs/recette/` (ignoré par Git). La base principale n'a plus de procédure de
+réinitialisation.

@@ -1,5 +1,5 @@
 /// <reference types="cypress" />
-// Recette UX 3, backend RÉEL (benevolink_test) : navigation sans « Carte », barre fixe et défilement
+// Recette UX 3, backend RÉEL (benevolink_e2e) : navigation sans « Carte », barre fixe et défilement
 // unique, champs de date, données de la carte pour les points superposés, espace bénévole,
 // karma et badges, accessibilité (axe-core + clavier), réglages d'affichage.
 import { API } from "../support/e2e-real";
@@ -132,7 +132,7 @@ describe("Espace bénévole : tableau de bord, karma et badges", () => {
   });
 });
 
-describe("Évaluation des bénévoles (organisatrice de recette, benevolink_test)", () => {
+describe("Évaluation des bénévoles (organisatrice de recette, benevolink_e2e)", () => {
   // Compte de la seed de recette (jamais un administrateur) ; mot de passe fourni par
   // CYPRESS_SEED_PASSWORD, jamais écrit dans le dépôt.
   const organizer = "claire.robert@recette.benevolink.test";
@@ -145,11 +145,12 @@ describe("Évaluation des bénévoles (organisatrice de recette, benevolink_test
     cy.get("[data-cy=menu-group-organizer]").click();
     cy.get("[data-cy=account-menu]").contains("a", "Évaluations à faire").click();
     cy.location("pathname").should("eq", "/notifications");
-    cy.contains("Bourse aux vélos — Marseille").click();
-    cy.location("pathname").should("eq", "/feedback/22");
+    // Premier événement « À faire » (titres générés par la seed : jamais codés en dur)
+    cy.get('section[aria-label="À faire"] > div > *').first().click();
+    cy.location("pathname").should("match", /^\/feedback\/\d+$/);
     cy.get("[data-cy=review-progress]").invoke("text").should("match", /\d+ \/ \d+ bénévoles? évalués?/);
     cy.get("[data-cy=review-card]").should("have.length.greaterThan", 1);
-    cy.checkA11y("/feedback/22");
+    cy.checkA11y("/feedback/:eventId");
 
     // Filtre par mission : seuls les bénévoles de la mission restent
     cy.get("[data-cy=review-filter-task] option").then(($o) => {
@@ -163,10 +164,10 @@ describe("Évaluation des bénévoles (organisatrice de recette, benevolink_test
     cy.get("body").then(($b) => {
       const cards = $b.find("[data-cy=review-card]");
       if (cards.length === 0) {
-        cy.log("Aucune évaluation restante sur l'événement 22 (campagne déjà jouée)");
+        cy.log("Aucune évaluation restante (relancer start-e2e.ps1 pour repartir de la seed)");
         return;
       }
-      cy.intercept("POST", "**/event/22/reviews/volunteers/*").as("save");
+      cy.intercept("POST", "**/event/*/reviews/volunteers/*").as("save");
       cy.get("[data-cy=review-card]").first().within(() => {
         cy.get("fieldset").eq(0).find("input[value=4]").check({ force: true });
         cy.get("fieldset").eq(1).find("input[value=5]").check({ force: true });

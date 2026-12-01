@@ -8,6 +8,7 @@
     }]
   },
   "testEnvironment": "node",
+  "globalSetup": "<rootDir>/testing/integration-global-setup.ts",
   "testTimeout": 60000,
   "moduleNameMapper": {
     "^prisma/(.*)$": "<rootDir>/../prisma/$1",

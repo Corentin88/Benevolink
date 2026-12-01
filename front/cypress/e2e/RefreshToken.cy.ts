@@ -35,7 +35,7 @@ describe("refresh token de la navbar", () => {
     }).as("login");
 
     cy.viewport(1280, 800);
-    cy.visit("http://localhost:5173/login");
+    cy.visit("/login");
     cy.get('input[name="mail"]').type("john.doe@example.com");
     cy.get('input[name="password"]').type("Password123!");
     cy.get('button[type="submit"]').contains("Se connecter").click();
