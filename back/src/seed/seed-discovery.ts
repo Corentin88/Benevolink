@@ -3,6 +3,7 @@
  * les notifications d'abonnés), favoris d'événements et de créneaux, recherches enregistrées
  * (baseline posée par le service), lieux, préférences et historique de recherche.
  */
+import { DISCOVERABLE } from 'src/discovery/candidate-loader.service';
 import { FavoritesService } from 'src/discovery/favorites.service';
 import { MeService } from 'src/discovery/me.service';
 import { SavedSearchService } from 'src/discovery/saved-search.service';
@@ -45,10 +46,28 @@ export async function seedDiscovery(ctx: SeedContext) {
       !e.key.startsWith('banque'),
   );
 
-  // Favoris d'événements et de créneaux (un créneau complet : alerte « place libérée »)
+  // Favoris d'événements et de créneaux (un créneau complet : alerte « place libérée »).
+  // C2 : créneaux RELUS en base (ouverts, à venir, événement visible) ; la liste en mémoire de
+  // la seed ignore les créneaux annulés ou fermés par les étapes précédentes (reports,
+  // annulations), que le service refuse à raison (« Créneau introuvable »).
   const fans = [...ctx.users.values()].filter(
     (u, i) => u.verified && i % 3 === 0,
   );
+  const after = new Date(Math.max(ctx.now.getTime(), Date.now()));
+  const eligible = await ctx.prisma.task_slot.findMany({
+    where: {
+      status: 'open',
+      start: { gt: after },
+      task: { event_id: { in: future.map((e) => e.id) }, event: DISCOVERABLE },
+    },
+    select: { id: true, task: { select: { event_id: true } } },
+    orderBy: [{ start: 'asc' }, { id: 'asc' }],
+  });
+  const firstSlotOf = new Map<number, number>();
+  for (const s of eligible)
+    if (!firstSlotOf.has(s.task.event_id))
+      firstSlotOf.set(s.task.event_id, s.id);
+  const withSlot = future.filter((e) => firstSlotOf.has(e.id));
   let favs = 0;
   for (const u of fans) {
     for (const e of ctx.rng.sample(future, ctx.rng.int(1, 4)))
@@ -58,8 +77,8 @@ export async function seedDiscovery(ctx: SeedContext) {
         )
       )
         favs++;
-    const e = ctx.rng.pick(future);
-    const slot = e.slots.find((s) => s.start.getTime() > ctx.now.getTime());
+    const e = withSlot.length ? ctx.rng.pick(withSlot) : null;
+    const slot = e ? { id: firstSlotOf.get(e.id)! } : null;
     if (
       slot &&
       (await ctx.attempt('favori créneau', () =>

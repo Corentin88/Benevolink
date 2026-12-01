@@ -107,40 +107,55 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (target === event.status) continue;
-      const done = await this.prismaService.$transaction(async (tx) => {
-        // Créneau ajouté ou reporté entre-temps : fin effective relue avant la clôture
-        if (target === event_status.end) {
-          const last = (await lastSlotEnds(tx, [event.id])).get(event.id);
-          const current = effectiveEventEnd(event.end, last ?? null);
-          if (current && current.getTime() > now.getTime()) return false;
-        }
-        // Garde sur le statut lu : une annulation concurrente n'est jamais écrasée
+      // C2 : verrou exclusif de l'événement (ordre événement → tâche, comme les écritures de
+      // missions et de créneaux qui le prennent en partagé), puis statut, dates et fin effective
+      // RELUS sous verrou : un créneau ajouté ou reporté entre-temps n'est jamais ignoré
+      const applied = await this.prismaService.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event WHERE id = ${event.id} FOR UPDATE`;
+        const locked = await tx.event.findUnique({
+          where: { id: event.id },
+          select: { status: true, start: true, end: true },
+        });
+        if (!locked || !ACTIVE_PUBLISHED_STATUSES.includes(locked.status))
+          return null;
+        const lockedEnd = effectiveEventEnd(
+          locked.end,
+          (await lastSlotEnds(tx, [event.id])).get(event.id) ?? null,
+        );
+        const next = timeBasedStatus(
+          locked.status,
+          locked.start,
+          lockedEnd,
+          now,
+        );
+        if (next === locked.status) return null;
+        // Garde sur le statut relu (ceinture et bretelles avec le verrou)
         const { count } = await tx.event.updateMany({
-          where: { id: event.id, status: event.status },
+          where: { id: event.id, status: locked.status },
           data: {
-            status: target,
-            ...(target === event_status.end ? { closed_at: effectiveEnd } : {}),
+            status: next,
+            ...(next === event_status.end ? { closed_at: lockedEnd } : {}),
           },
         });
-        if (count === 0) return false;
+        if (count === 0) return null;
         await tx.event_status_history.create({
           data: {
             event_id: event.id,
-            from_status: event.status,
-            to_status: target,
+            from_status: locked.status,
+            to_status: next,
             reason:
-              target === event_status.end
+              next === event_status.end
                 ? 'Clôture automatique à la fin de l’événement et de ses missions'
                 : 'Début de l’événement',
           },
         });
         // Lot 6a : karma associatif à réévaluer, demande validée avec la transition
         await this.karma.requestOrganizationSync(tx, event.id);
-        return true;
+        return next;
       });
-      if (done) changed++;
+      if (applied) changed++;
       // Lot 6a : récompense associative évaluée après la clôture validée
-      if (done && target === event_status.end) {
+      if (applied === event_status.end) {
         await this.karma.processOrganizationSyncSafely(event.id);
         await this.badges.processEventSyncSafely(event.id);
         await this.reviews.openForEventSafely(event.id);

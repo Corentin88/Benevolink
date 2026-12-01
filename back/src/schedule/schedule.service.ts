@@ -406,8 +406,18 @@ export class ScheduleService {
     }
 
     const { impact } = await readCommitted(this.prisma, async (tx) => {
+      const event = await this.lockSlotEvent(tx, ctx.event.id);
       await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
+      // Dates de l'événement relues sous verrou (report global validé entre-temps)
+      const relocked = slotTimingIssue(
+        ctx.task.type,
+        next,
+        event.start,
+        event.end,
+        'Créneau',
+      );
+      if (relocked) throw new BadRequestException(relocked);
       const slot = await tx.task_slot.findUniqueOrThrow({
         where: { id: slotId },
         select: { start: true, end: true, status: true, version: true },
@@ -497,6 +507,7 @@ export class ScheduleService {
     }
 
     const { impact } = await readCommitted(this.prisma, async (tx) => {
+      await this.lockSlotEvent(tx, ctx.event.id);
       await tx.$queryRaw`SELECT id FROM task WHERE id = ${ctx.task.id} FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
       const slot = await check(tx);
@@ -1049,22 +1060,42 @@ export class ScheduleService {
     if (!slot) throw new NotFoundException('Créneau introuvable');
     const { event, ...task } = slot.task;
     await this.resourceAccess.assertCanManageEvent(event.id, user, 'tasks');
-    if (event.status === event_status.draft)
-      throw conflict(
-        'Un brouillon se modifie directement : aucun bénévole n’est encore engagé.',
-        'EVENT_IS_DRAFT',
-      );
-    if (!ACTIVE_PUBLISHED_STATUSES.includes(event.status))
-      throw conflict(
-        event.status === event_status.cancelled
-          ? 'Cet événement est annulé : ses créneaux ne sont plus modifiables.'
-          : 'Cet événement est clôturé : ses créneaux ne sont plus modifiables.',
-        'EVENT_LOCKED',
-      );
+    this.assertSlotEventOpen(event.status);
     return {
       event,
       task: task,
     };
+  }
+
+  private assertSlotEventOpen(status: event_status) {
+    if (status === event_status.draft)
+      throw conflict(
+        'Un brouillon se modifie directement : aucun bénévole n’est encore engagé.',
+        'EVENT_IS_DRAFT',
+      );
+    if (!ACTIVE_PUBLISHED_STATUSES.includes(status))
+      throw conflict(
+        status === event_status.cancelled
+          ? 'Cet événement est annulé : ses créneaux ne sont plus modifiables.'
+          : 'Cet événement est clôturé : ses créneaux ne sont plus modifiables.',
+        'EVENT_LOCKED',
+      );
+  }
+
+  /**
+   * C2 : verrou PARTAGÉ de l'événement en tête de transaction (ordre événement → tâche →
+   * créneau, comme le report global, l'annulation et la clôture automatique qui le prennent en
+   * exclusif), puis statut et dates relus sous verrou. Une clôture ou une annulation ne peut
+   * donc plus se glisser entre le contrôle et l'écriture d'un créneau.
+   */
+  private async lockSlotEvent(tx: Db, eventId: number) {
+    await tx.$queryRaw`SELECT id FROM event WHERE id = ${eventId} LOCK IN SHARE MODE`;
+    const event = await tx.event.findUniqueOrThrow({
+      where: { id: eventId },
+      select: { id: true, status: true, start: true, end: true },
+    });
+    this.assertSlotEventOpen(event.status);
+    return event;
   }
 
   private assertSlotChangeable(

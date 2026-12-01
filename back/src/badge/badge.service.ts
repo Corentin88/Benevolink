@@ -14,7 +14,7 @@ import { KarmaService } from 'src/karma/karma.service';
 import { KARMA_SCALE } from 'src/karma/karma-rules';
 import { ReviewService } from 'src/review/review.service';
 import { notify, NotificationInput } from 'src/notification/notify';
-import { readCommitted } from 'src/schedule/transaction';
+import { BACKGROUND_TX, readCommitted } from 'src/schedule/transaction';
 import { displayName } from 'src/schedule/schedule.service';
 import {
   AwardChange,
@@ -247,10 +247,14 @@ export class BadgeService {
         });
     }
     for (const owner of owners.values())
-      await readCommitted(this.prisma, async (tx) => {
-        if (!(await this.lockOwner(tx, owner))) return;
-        await this.evaluate(tx, owner, { now, silent: true });
-      });
+      await readCommitted(
+        this.prisma,
+        async (tx) => {
+          if (!(await this.lockOwner(tx, owner))) return;
+          await this.evaluate(tx, owner, { now, silent: true });
+        },
+        BACKGROUND_TX,
+      );
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -539,16 +543,21 @@ export class BadgeService {
    */
   async processEventSync(eventId: number, now = new Date()) {
     try {
-      const version = await readCommitted(this.prisma, async (tx) => {
-        const sync = await tx.badge_sync.findUnique({
-          where: { event_id: eventId },
-          select: { requested_version: true, next_attempt_at: true },
-        });
-        if (!sync?.next_attempt_at) return null;
-        await freezeIfClosed(tx, eventId, now);
-        await this.reconcileOrganizationEventTx(tx, eventId, { now });
-        return sync.requested_version;
-      });
+      // Arrière-plan : délai étendu (classification, faits, attributions, avis d'équipe)
+      const version = await readCommitted(
+        this.prisma,
+        async (tx) => {
+          const sync = await tx.badge_sync.findUnique({
+            where: { event_id: eventId },
+            select: { requested_version: true, next_attempt_at: true },
+          });
+          if (!sync?.next_attempt_at) return null;
+          await freezeIfClosed(tx, eventId, now);
+          await this.reconcileOrganizationEventTx(tx, eventId, { now });
+          return sync.requested_version;
+        },
+        BACKGROUND_TX,
+      );
       if (version === null) return false;
       const participants = await this.prisma.karma_event.findMany({
         where: {
@@ -560,8 +569,10 @@ export class BadgeService {
         distinct: ['user_id'],
       });
       for (const p of participants)
-        await readCommitted(this.prisma, (tx) =>
-          this.reconcileVolunteerEvent(tx, p.user_id, eventId, { now }),
+        await readCommitted(
+          this.prisma,
+          (tx) => this.reconcileVolunteerEvent(tx, p.user_id, eventId, { now }),
+          BACKGROUND_TX,
         );
       await this.prisma.badge_sync.updateMany({
         where: { event_id: eventId, requested_version: version },

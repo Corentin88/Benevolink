@@ -197,21 +197,27 @@ export class TaskService {
     const category = dto.category
       ? await resolveCategory(this.prismaService, dto.category)
       : null;
-    // Brouillon : catégorie exigée à la publication ; événement publié : dès la création
-    if (!category && event.status !== event_status.draft)
-      throw new BadRequestException({
-        statusCode: 400,
-        error: 'Bad Request',
-        message: 'Choisissez la catégorie de la mission.',
-        code: 'CATEGORY_REQUIRED',
-      });
-    dto.slots.forEach((slot, index) =>
-      this.assertSlotValid(event, dto.type, slot, `Créneau ${index + 1}`),
-    );
+    const assertNewTask = (ctx: EventContext) => {
+      // Brouillon : catégorie exigée à la publication ; événement publié : dès la création
+      if (!category && ctx.status !== event_status.draft)
+        throw new BadRequestException({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'Choisissez la catégorie de la mission.',
+          code: 'CATEGORY_REQUIRED',
+        });
+      dto.slots.forEach((slot, index) =>
+        this.assertSlotValid(ctx, dto.type, slot, `Créneau ${index + 1}`),
+      );
+    };
+    assertNewTask(event);
     const practical = sanitizePractical(dto.practicalInfo);
     const specific = dto.address ? await this.taskAddress(dto.address) : null;
 
     const created = await this.prismaService.$transaction(async (tx) => {
+      // C2 : événement relu sous verrou partagé (publication, report, clôture concurrents)
+      const locked = await this.lockEditableEvent(tx, event.id);
+      assertNewTask(locked);
       const derived = deriveTaskPeriod(
         dto.slots.map((s) => ({ ...s, status: task_slot_status.open })),
       );
@@ -252,7 +258,7 @@ export class TaskService {
         },
         select: { id: true },
       });
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
       return task;
     });
     return this.presentOne(created.id);
@@ -285,6 +291,7 @@ export class TaskService {
         : undefined;
 
     await this.prismaService.$transaction(async (tx) => {
+      const locked = await this.lockEditableEvent(tx, event.id);
       await this.lockTask(tx, taskId);
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
@@ -323,9 +330,15 @@ export class TaskService {
       // Changement de phase : chaque créneau actif doit rester cohérent avec la nouvelle phase
       if (dto.type && dto.type !== task.type) {
         liveSlots(task.slots).forEach((slot, index) =>
-          this.assertSlotValid(event, dto.type!, slot, `Créneau ${index + 1}`, {
-            allowPast: true,
-          }),
+          this.assertSlotValid(
+            locked,
+            dto.type!,
+            slot,
+            `Créneau ${index + 1}`,
+            {
+              allowPast: true,
+            },
+          ),
         );
       }
 
@@ -358,7 +371,7 @@ export class TaskService {
             : undefined,
         },
       });
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
     });
     return this.presentOne(taskId);
   }
@@ -370,6 +383,7 @@ export class TaskService {
   async deleteTask(taskId: number, version: number, user: AuthUser) {
     const { event } = await this.loadTaskForWrite(taskId, user);
     await this.prismaService.$transaction(async (tx) => {
+      const locked = await this.lockEditableEvent(tx, event.id);
       await this.lockTask(tx, taskId);
       const task = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
@@ -395,7 +409,7 @@ export class TaskService {
       await tx.task_skill_category.deleteMany({ where: { task_id: taskId } });
       await tx.task_slot.deleteMany({ where: { task_id: taskId } });
       await tx.task.delete({ where: { id: taskId } });
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
     });
     return { id: taskId, deleted: true };
   }
@@ -409,6 +423,8 @@ export class TaskService {
     this.assertSlotValid(event, task.type, dto, 'Nouveau créneau');
 
     await this.prismaService.$transaction(async (tx) => {
+      const locked = await this.lockEditableEvent(tx, event.id);
+      this.assertSlotValid(locked, task.type, dto, 'Nouveau créneau');
       await this.lockTask(tx, taskId);
       const current = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
@@ -424,7 +440,7 @@ export class TaskService {
         },
       });
       await refreshTaskDerived(tx, taskId);
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
     });
     return this.presentOne(taskId);
   }
@@ -433,6 +449,7 @@ export class TaskService {
     const { event, task } = await this.loadSlotForWrite(slotId, user);
 
     await this.prismaService.$transaction(async (tx) => {
+      const locked = await this.lockEditableEvent(tx, event.id);
       await this.lockTask(tx, task.id);
       await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
       const current = await tx.task_slot.findUniqueOrThrow({
@@ -502,7 +519,7 @@ export class TaskService {
             'RECONFIRMATION_REQUIRED',
             { participants: engaged },
           );
-        this.assertSlotValid(event, task.type, { start, end }, 'Créneau');
+        this.assertSlotValid(locked, task.type, { start, end }, 'Créneau');
       }
 
       await tx.task_slot.update({
@@ -516,7 +533,7 @@ export class TaskService {
         },
       });
       // Historique (hors brouillon) : horaires sans engagement, fermeture / réouverture
-      if (event.status !== event_status.draft) {
+      if (locked.status !== event_status.draft) {
         const base = {
           event_id: event.id,
           slot_id: slotId,
@@ -551,7 +568,7 @@ export class TaskService {
           });
       }
       await refreshTaskDerived(tx, task.id);
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
     });
     return this.presentOne(task.id);
   }
@@ -560,6 +577,7 @@ export class TaskService {
   async deleteSlot(slotId: number, version: number, user: AuthUser) {
     const { event, task } = await this.loadSlotForWrite(slotId, user);
     await this.prismaService.$transaction(async (tx) => {
+      const locked = await this.lockEditableEvent(tx, event.id);
       await this.lockTask(tx, task.id);
       await tx.$queryRaw`SELECT id FROM task_slot WHERE id = ${slotId} FOR UPDATE`;
       const current = await tx.task_slot.findUniqueOrThrow({
@@ -585,7 +603,7 @@ export class TaskService {
         );
       await tx.task_slot.delete({ where: { id: slotId } });
       await refreshTaskDerived(tx, task.id);
-      await this.assertStillPublishable(tx, event);
+      await this.assertStillPublishable(tx, locked);
     });
     return this.presentOne(task.id);
   }
@@ -595,8 +613,11 @@ export class TaskService {
   // ---------------------------------------------------------------------------------------------
 
   /** Événement modifiable (brouillon, publié, en cours) ; 409 s'il est clôturé ou annulé. */
-  private async loadEditableEvent(eventId: number): Promise<EventContext> {
-    const event = await this.prismaService.event.findUnique({
+  private async loadEditableEvent(
+    eventId: number,
+    db: Tx | PrismaService = this.prismaService,
+  ): Promise<EventContext> {
+    const event = await db.event.findUnique({
       where: { id: eventId },
       select: { id: true, status: true, start: true, end: true },
     });
@@ -634,6 +655,17 @@ export class TaskService {
     if (!slot) throw new NotFoundException('Créneau introuvable');
     const { task, event } = await this.loadTaskForWrite(slot.task_id, user);
     return { slot, task, event };
+  }
+
+  /**
+   * C2 : verrou PARTAGÉ de l'événement en tête de transaction, puis statut et dates relus.
+   * Ordre événement → tâche → créneau (report global, annulation et clôture automatique le
+   * prennent en exclusif, en tête aussi) : une clôture ou une annulation ne se glisse plus entre
+   * le contrôle et l'écriture, et plusieurs écritures de tâches restent parallèles entre elles.
+   */
+  private async lockEditableEvent(tx: Tx, eventId: number) {
+    await tx.$queryRaw`SELECT id FROM event WHERE id = ${eventId} LOCK IN SHARE MODE`;
+    return this.loadEditableEvent(eventId, tx);
   }
 
   private async lockTask(tx: Tx, taskId: number) {
