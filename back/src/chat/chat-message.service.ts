@@ -14,7 +14,7 @@ import type {
 } from 'prisma/generated/prisma/enums';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { NotificationInput, notify } from 'src/notification/notify';
-import { conflict } from 'src/schedule/schedule.service';
+import { conflict } from 'src/utils/http-errors';
 import {
   ChatAccessService,
   ChatRoomContext,

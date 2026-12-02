@@ -1,13 +1,10 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { adminHistory, logAdminAction } from 'src/admin/admin-log';
-import { readCommitted } from 'src/schedule/transaction';
+import { readCommitted } from 'src/utils/transactions';
 import { CreateSkillCategoryDto } from './dto/create-skill_category.dto';
 import { UpdateSkillCategoryDto } from './dto/update-skill_category.dto';
 import { categoryKeys, normalizeCategory } from './mission-categories';
@@ -22,15 +19,6 @@ type Row = Prisma.skill_categoryGetPayload<{ select: typeof SELECT }>;
 
 /** Catégorie exposée : `name` = identifiant stable, `displayName` = libellé affiché. */
 const present = (c: Row) => ({ ...c, displayName: c.label ?? c.name });
-
-function conflict(message: string, code: string) {
-  return new ConflictException({
-    statusCode: 409,
-    error: 'Conflict',
-    message,
-    code,
-  });
-}
 
 /**
  * Catalogue des catégories de mission (lots 6b, 6d.4). `name` est l'identifiant stable : jamais

@@ -12,7 +12,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { BACKGROUND_TX, readCommitted } from 'src/schedule/transaction';
+import { BACKGROUND_TX, readCommitted } from 'src/utils/transactions';
 import { requestBadgeSync } from 'src/badge/badge-sync';
 import {
   ActiveGrant,

@@ -1,10 +1,10 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { PrismaService } from 'prisma/prisma.service';
 import { Prisma } from 'prisma/generated/prisma/client';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
@@ -51,16 +51,6 @@ interface EventContext {
   status: event_status;
   start: Date | null;
   end: Date | null;
-}
-
-function conflict(message: string, code: string, extra: object = {}) {
-  return new ConflictException({
-    statusCode: 409,
-    error: 'Conflict',
-    message,
-    code,
-    ...extra,
-  });
 }
 
 const STALE = () =>

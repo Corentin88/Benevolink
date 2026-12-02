@@ -30,8 +30,9 @@ import {
   sniffAttachmentType,
 } from 'src/application/application-rules';
 import type { UploadedJustification } from 'src/application/application.service';
-import { conflict, displayName } from 'src/schedule/schedule.service';
-import { readCommitted } from 'src/schedule/transaction';
+import { conflict } from 'src/utils/http-errors';
+import { displayName } from 'src/user/display-name';
+import { readCommitted } from 'src/utils/transactions';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';

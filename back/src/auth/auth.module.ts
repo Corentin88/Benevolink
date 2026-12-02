@@ -1,4 +1,4 @@
-import { Module, forwardRef } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UserModule } from 'src/user/user.module';
@@ -14,7 +14,7 @@ import { AccountSecurityModule } from './account-security/account-security.modul
       soit importer un module qui l’exporte
    */
   imports: [
-    forwardRef(() => UserModule),
+    UserModule,
     AccountSecurityModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

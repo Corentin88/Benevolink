@@ -11,7 +11,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { NotificationInput, notify } from 'src/notification/notify';
-import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
+import { dismissCancelledReplacementBonuses } from 'src/schedule/replacement-bonus';
 import {
   ACTIVE_APPLICATION_STATES,
   ENGAGED_ASSIGNMENT_STATUSES,

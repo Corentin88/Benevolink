@@ -1,8 +1,6 @@
 import {
   ConflictException,
   ForbiddenException,
-  forwardRef,
-  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -10,7 +8,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { AdminUpdateCredentialsDto } from './dto/update-user.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
-import { AuthService } from 'src/auth/auth.service';
+import { hashSecret } from 'src/auth/password';
 import { AddressService } from 'src/address/address.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import {
@@ -27,8 +25,6 @@ export class UserService {
   constructor(
     private readonly prismaService: PrismaService,
     private addressService: AddressService,
-    @Inject(forwardRef(() => AuthService))
-    private readonly authService: AuthService,
     private readonly accountSecurity: AccountSecurityService,
     private readonly accountDeletion: AccountDeletionService,
   ) {}
@@ -50,7 +46,7 @@ export class UserService {
     const userCreated = await this.prismaService.user.create({
       data: {
         ...rest,
-        password: await this.authService.hash(password),
+        password: await hashSecret(password),
       },
       omit: SAFE_USER_OMIT,
     });
@@ -157,7 +153,7 @@ export class UserService {
     }
 
     if (dto.password) {
-      data.password = await this.authService.hash(dto.password);
+      data.password = await hashSecret(dto.password);
       data.refreshToken = null;
     }
 

@@ -1,16 +1,16 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { adminHistory, logAdminAction } from 'src/admin/admin-log';
 import { KARMA_SCALE } from 'src/karma/karma-rules';
-import { readCommitted } from 'src/schedule/transaction';
+import { readCommitted } from 'src/utils/transactions';
 import {
   adminBadgeCode,
   BADGE_ICONS,
@@ -24,8 +24,6 @@ import type {
   UpdateBadgeDto,
 } from './dto/badge-admin.dto';
 
-const conflict = (message: string, code: string) =>
-  new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 const invalid = (message: string, code: string) =>
   new BadRequestException({
     statusCode: 400,

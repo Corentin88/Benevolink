@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
-import * as argon2 from 'argon2';
 import { Response } from 'express';
 import { UserService } from 'src/user/user.service';
+import { hashSecret, verifySecret } from './password';
 import type { AccessTokenPayload } from './session.service';
 
 /** Durée d'expiration lue dans l'environnement (ex. « 15m », « 7d »), au format attendu par jsonwebtoken. */
@@ -16,11 +16,11 @@ export class AuthService {
   ) {}
 
   async hash(data: string): Promise<string> {
-    return argon2.hash(data);
+    return hashSecret(data);
   }
 
   async compare(hashed: string, notHashed: string): Promise<boolean> {
-    return argon2.verify(hashed, notHashed);
+    return verifySecret(hashed, notHashed);
   }
 
   extractTokenFromCookie(cookie: string | null): string | undefined {

@@ -14,8 +14,8 @@ import { KarmaService } from 'src/karma/karma.service';
 import { KARMA_SCALE } from 'src/karma/karma-rules';
 import { ReviewService } from 'src/review/review.service';
 import { notify, NotificationInput } from 'src/notification/notify';
-import { BACKGROUND_TX, readCommitted } from 'src/schedule/transaction';
-import { displayName } from 'src/schedule/schedule.service';
+import { BACKGROUND_TX, readCommitted } from 'src/utils/transactions';
+import { displayName } from 'src/user/display-name';
 import {
   AwardChange,
   catalogSeeds,
