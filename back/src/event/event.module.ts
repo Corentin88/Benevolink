@@ -11,6 +11,7 @@ import { ApplicationModule } from 'src/application/application.module';
 import { KarmaModule } from 'src/karma/karma.module';
 import { BadgeModule } from 'src/badge/badge.module';
 import { ReviewModule } from 'src/review/review.module';
+import { RewardSyncModule } from 'src/reward-sync/reward-sync.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { ReviewModule } from 'src/review/review.module';
     KarmaModule,
     BadgeModule,
     ReviewModule,
+    RewardSyncModule,
   ],
   controllers: [EventController],
   providers: [EventService, EventLifecycleService, GeocodingService],

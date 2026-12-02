@@ -29,6 +29,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3b.${SUFFIX}@test.fr`;
@@ -155,6 +156,7 @@ describe('Tâches et créneaux (intégration)', () => {
       providers: [
         TaskService,
         EventService,
+        RewardSyncService,
         ResourceAccessService,
         KarmaService,
         BadgeService,

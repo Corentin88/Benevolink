@@ -20,6 +20,9 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
+import { ApplicationQueryService } from 'src/application/application-query.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
@@ -28,6 +31,7 @@ import { ChatService } from './chat.service';
 import { ChatPresenceService } from './chat-presence.service';
 import { PrincipalTransferService } from './principal-transfer.service';
 import { anonymizeChatRoles } from './chat-anonymize';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(60_000);
 
@@ -61,6 +65,7 @@ describe('Délégation événementielle et transfert du principal (intégration)
   let transfers: PrincipalTransferService;
   let attendance: AttendanceService;
   let applications: ApplicationService;
+  let appQueries: ApplicationQueryService;
   let reviews: ReviewService;
   let orgId: number;
   let addressId: number;
@@ -191,7 +196,11 @@ describe('Délégation événementielle et transfert du principal (intégration)
         ChatPresenceService,
         PrincipalTransferService,
         AttendanceService,
+        RewardSyncService,
         ApplicationService,
+        WaitlistService,
+        WithdrawalService,
+        ApplicationQueryService,
         KarmaService,
         BadgeService,
         ReviewService,
@@ -203,6 +212,7 @@ describe('Délégation événementielle et transfert du principal (intégration)
     transfers = moduleRef.get(PrincipalTransferService);
     attendance = moduleRef.get(AttendanceService);
     applications = moduleRef.get(ApplicationService);
+    appQueries = moduleRef.get(ApplicationQueryService);
     reviews = moduleRef.get(ReviewService);
     await purge();
     for (const name of [
@@ -347,7 +357,7 @@ describe('Délégation événementielle et transfert du principal (intégration)
       (await prisma.user_apply_task.findUniqueOrThrow({ where: { id: v3.id } }))
         .state,
     ).toBe(user_apply_task_state.accept);
-    const view = await applications.eventApplications(e.id, users.co);
+    const view = await appQueries.eventApplications(e.id, users.co);
     expect(view).toBeDefined();
 
     // Capacités réservées : jamais par délégation

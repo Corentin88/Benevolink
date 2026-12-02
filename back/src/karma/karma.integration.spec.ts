@@ -22,11 +22,15 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
+import { ApplicationQueryService } from 'src/application/application-query.service';
 import { readCommitted } from 'src/utils/transactions';
 import { replayLedger } from './karma-rules';
 import { KarmaService } from './karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(60_000);
 
@@ -41,7 +45,8 @@ type Who = 'owner' | 'manager' | 'admin' | 'outsider' | 'v1' | 'v2' | 'heir';
 describe('Moteur de karma (intégration)', () => {
   let prisma: PrismaService;
   let attendance: AttendanceService;
-  let applications: ApplicationService;
+  let withdrawals: WithdrawalService;
+  let appQueries: ApplicationQueryService;
   let karma: KarmaService;
   let orgId: number;
   let addressId: number;
@@ -238,7 +243,11 @@ describe('Moteur de karma (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AttendanceService,
+        RewardSyncService,
         ApplicationService,
+        WaitlistService,
+        WithdrawalService,
+        ApplicationQueryService,
         KarmaService,
         BadgeService,
         ReviewService,
@@ -248,7 +257,8 @@ describe('Moteur de karma (intégration)', () => {
     }).compile();
     prisma = moduleRef.get(PrismaService);
     attendance = moduleRef.get(AttendanceService);
-    applications = moduleRef.get(ApplicationService);
+    withdrawals = moduleRef.get(WithdrawalService);
+    appQueries = moduleRef.get(ApplicationQueryService);
     karma = moduleRef.get(KarmaService);
     await purge();
     for (const name of [
@@ -484,13 +494,13 @@ describe('Moteur de karma (intégration)', () => {
       });
       return w.id;
     };
-    await applications.reviewWithdrawal(
+    await withdrawals.reviewWithdrawal(
       await late(users.v1),
       { justified: true },
       users.owner,
     );
     expect(await balanceOf(users.v1)).toBe(100);
-    await applications.reviewWithdrawal(
+    await withdrawals.reviewWithdrawal(
       await late(users.v2),
       { justified: false, penaltyApplicable: true },
       users.manager,
@@ -501,7 +511,7 @@ describe('Moteur de karma (intégration)', () => {
       reason: 'late_withdrawal',
       amount: -5,
     });
-    await applications.reviewWithdrawal(
+    await withdrawals.reviewWithdrawal(
       await late(users.heir),
       { justified: false, penaltyApplicable: false },
       users.owner,
@@ -780,7 +790,7 @@ describe('Moteur de karma (intégration)', () => {
       },
     });
     await assign(slots[0].id, users.v1);
-    const apps = await applications.eventApplications(eventId, users.manager);
+    const apps = await appQueries.eventApplications(eventId, users.manager);
     expect(apps.applications.map((x) => x.volunteer.karma)).toEqual([80]);
     const att = await attendance.eventAttendance(eventId, users.owner);
     const volunteer = att.slots[0].assignments[0].volunteer;
@@ -794,7 +804,7 @@ describe('Moteur de karma (intégration)', () => {
       /missed|participation|history|reason/,
     );
     for (const u of [users.outsider, users.v1])
-      await expect(applications.eventApplications(eventId, u)).rejects.toThrow(
+      await expect(appQueries.eventApplications(eventId, u)).rejects.toThrow(
         ForbiddenException,
       );
   });

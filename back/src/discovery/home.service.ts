@@ -9,7 +9,7 @@ import {
   waitlist_offer_status,
 } from 'prisma/generated/prisma/enums';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
-import { ReviewService } from 'src/review/review.service';
+import { ReviewQueryService } from 'src/review/review-query.service';
 import { CandidateLoader } from './candidate-loader.service';
 import {
   evaluate,
@@ -82,7 +82,7 @@ export class HomeService {
     private readonly loader: CandidateLoader,
     private readonly discovery: DiscoveryService,
     private readonly profiles: PersonalProfileService,
-    private readonly reviews: ReviewService,
+    private readonly reviews: ReviewQueryService,
   ) {}
 
   private async context(

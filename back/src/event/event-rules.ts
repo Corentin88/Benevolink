@@ -199,3 +199,113 @@ export function timeBasedStatus(
   if (start.getTime() <= now.getTime()) return event_status.in_progress;
   return status;
 }
+
+/** Message d'ordre des dates (création, modification) : fin strictement après le début. */
+export function dateOrderIssue(start: Date | null, end: Date | null) {
+  return start && end && end.getTime() <= start.getTime()
+    ? 'La fin de l’événement doit être postérieure à son début.'
+    : null;
+}
+
+/** État d'un événement contrôlé avant modification (relu sous verrou par l'appelant). */
+export interface EventEditState {
+  status: event_status;
+  start: Date | null;
+  end: Date | null;
+  timezone: string;
+  organization_id: number | null;
+}
+
+/** Champs demandés qui dépendent de l'état (BL-EVT-03). */
+export interface EventEditInput {
+  organizationId?: number | null;
+  start?: Date;
+  end?: Date;
+  timezone?: string;
+}
+
+/** Refus : `code` = 409 métier ; `code` nul = 400 (requête invalide). */
+export interface EventEditIssue {
+  code: string | null;
+  message: string;
+}
+
+/**
+ * Contrôles d'état d'une modification d'événement (C2) : rejoués par l'appelant avant la
+ * transaction (refus rapide), puis sous verrou sur l'état relu. Ordre des contrôles = ordre des
+ * messages renvoyés. Renvoie le refus, ou les dates retenues et le changement de dates.
+ */
+export function inspectEventEdit(
+  current: EventEditState,
+  input: EventEditInput,
+  now: Date,
+):
+  | { issue: EventEditIssue }
+  | {
+      isDraft: boolean;
+      start: Date | null;
+      end: Date | null;
+      datesChanged: boolean;
+    } {
+  if (!EDITABLE_EVENT_STATUSES.includes(current.status))
+    return {
+      issue: {
+        code: 'EVENT_LOCKED',
+        message:
+          current.status === event_status.cancelled
+            ? 'Un événement annulé ne peut plus être modifié.'
+            : 'Un événement clôturé ne peut plus être modifié.',
+      },
+    };
+  const isDraft = current.status === event_status.draft;
+  if (
+    !isDraft &&
+    input.organizationId !== undefined &&
+    input.organizationId !== null &&
+    input.organizationId !== current.organization_id
+  )
+    return {
+      issue: {
+        code: 'EVENT_ORGANIZATION_LOCKED',
+        message:
+          "L'association d'un événement publié ne peut pas être changée.",
+      },
+    };
+  const start = input.start ?? current.start;
+  const end = input.end ?? current.end;
+  const order = dateOrderIssue(start, end);
+  if (order) return { issue: { code: null, message: order } };
+  const datesChanged =
+    (input.start !== undefined &&
+      input.start.getTime() !== current.start?.getTime()) ||
+    (input.end !== undefined && input.end.getTime() !== current.end?.getTime());
+  if (!isDraft) {
+    if (input.timezone !== undefined && input.timezone !== current.timezone)
+      return {
+        issue: {
+          code: 'EVENT_TIMEZONE_LOCKED',
+          message:
+            "Le fuseau horaire d'un événement publié ne peut pas être changé.",
+        },
+      };
+    if (datesChanged) {
+      if (current.status === event_status.in_progress)
+        return {
+          issue: {
+            code: 'EVENT_DATES_LOCKED',
+            message:
+              "Les dates d'un événement en cours ne peuvent plus être modifiées.",
+          },
+        };
+      if (start && start.getTime() <= now.getTime())
+        return {
+          issue: {
+            code: null,
+            message:
+              "Le début d'un événement publié doit rester dans le futur.",
+          },
+        };
+    }
+  }
+  return { isDraft, start, end, datesChanged };
+}

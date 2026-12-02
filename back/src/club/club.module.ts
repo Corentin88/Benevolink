@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ClubService } from './club.service';
+import { ClubMembershipService } from './club-membership.service';
 import { ClubController } from './club.controller';
 import { AddressModule } from '../address/address.module';
 import { DomainModule } from '../domain/domain.module';
@@ -19,7 +20,7 @@ import { ClubNotificationService } from './club-notification.service';
     MailModule,
   ],
   controllers: [ClubController],
-  providers: [ClubService, ClubNotificationService],
-  exports: [ClubService],
+  providers: [ClubService, ClubMembershipService, ClubNotificationService],
+  exports: [ClubService, ClubMembershipService],
 })
 export class ClubModule {}

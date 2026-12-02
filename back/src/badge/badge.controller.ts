@@ -6,7 +6,7 @@ import type {
 } from 'src/auth/authenticated-request';
 import { Public } from 'src/utils/decorators/public-decorators';
 import { Roles } from 'src/utils/decorators/roles.decorators';
-import { BadgeService } from './badge.service';
+import { ReputationQueryService } from './reputation-query.service';
 
 /**
  * Consultation des badges (lot 6b), lecture seule : aucun calcul accepté depuis le client.
@@ -17,7 +17,7 @@ import { BadgeService } from './badge.service';
 @Controller()
 @Roles(user_role.admin, user_role.volunteer)
 export class BadgeController {
-  constructor(private readonly badges: BadgeService) {}
+  constructor(private readonly badges: ReputationQueryService) {}
 
   @Get('badges/catalog')
   catalog() {

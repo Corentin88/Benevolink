@@ -5,7 +5,7 @@
  * particuliers (suspension, suppression), états finaux des associations, dernier passage.
  */
 import { AccountDeletionService } from 'src/account/account-deletion.service';
-import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { EventLifecycleService } from 'src/event/event-lifecycle.service';
 import { KarmaService } from 'src/karma/karma.service';
@@ -50,7 +50,7 @@ import { SEED_DOMAIN, type SeedContext } from './seed-context';
 /** Un passage du cycle de vie (mêmes étapes que `EventLifecycleService`, planificateur coupé). */
 export async function lifecyclePass(ctx: SeedContext) {
   await ctx.get(ReconfirmationService).expireDue();
-  await ctx.get(ApplicationService).expireOffers();
+  await ctx.get(WaitlistService).expireOffers();
   await ctx.get(EventLifecycleService).syncTimeBasedStatuses();
   await ctx.get(KarmaService).processPendingOrganizationSyncs();
   await ctx.get(BadgeService).processPendingEventSyncs();

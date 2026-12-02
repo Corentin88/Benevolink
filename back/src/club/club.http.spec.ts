@@ -15,6 +15,7 @@ import { RolesGuard } from 'src/auth/guards/roles.guard';
 import { SessionService } from 'src/auth/session.service';
 import { ClubController } from './club.controller';
 import { ClubService } from './club.service';
+import { ClubMembershipService } from './club-membership.service';
 
 const SECRET = 'test-secret-club-2a';
 
@@ -89,6 +90,7 @@ describe('Associations — routes HTTP (jalon 2a)', () => {
           },
         },
         { provide: ClubService, useValue: clubService },
+        { provide: ClubMembershipService, useValue: clubService },
       ],
     }).compile();
     app = moduleRef.createNestApplication();

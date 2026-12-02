@@ -16,11 +16,7 @@ async function main() {
   const prisma = new PrismaService();
   try {
     const access = new ResourceAccessService(prisma);
-    const badges = new BadgeService(
-      prisma,
-      access,
-      new KarmaService(prisma, access),
-    );
+    const badges = new BadgeService(prisma, new KarmaService(prisma, access));
     const result = await badges.initialize(!apply);
     console.log(
       JSON.stringify({ mode: apply ? 'apply' : 'dry-run', ...result }, null, 2),

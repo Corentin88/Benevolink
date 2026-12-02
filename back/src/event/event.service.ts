@@ -35,8 +35,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { KarmaService } from 'src/karma/karma.service';
-import { BadgeService } from 'src/badge/badge.service';
-import { ReviewService } from 'src/review/review.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 import {
   ACTIVE_APPLICATION_STATES,
   ENGAGED_ASSIGNMENT_STATUSES,
@@ -49,10 +48,11 @@ import { notify } from 'src/notification/notify';
 import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import {
   ACTIVE_PUBLISHED_STATUSES,
-  EDITABLE_EVENT_STATUSES,
   LISTED_EVENT_STATUSES,
   closeIssue,
   collectPublishIssues,
+  dateOrderIssue,
+  inspectEventEdit,
 } from './event-rules';
 
 /**
@@ -154,8 +154,7 @@ export class EventService {
     private geocodingService: GeocodingService,
     private resourceAccess: ResourceAccessService,
     private karma: KarmaService,
-    private badges: BadgeService,
-    private reviews: ReviewService,
+    private rewards: RewardSyncService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -273,53 +272,26 @@ export class EventService {
       },
     } satisfies Prisma.eventSelect;
     type Current = Prisma.eventGetPayload<{ select: typeof select }>;
-    /** Contrôles d'état : avant la transaction (refus rapide), puis REJOUÉS sous verrou. */
+    /**
+     * Contrôles d'état (règle pure `inspectEventEdit`) : avant la transaction (refus rapide),
+     * puis REJOUÉS sous verrou sur l'état relu.
+     */
     const inspect = (current: Current) => {
-      if (!EDITABLE_EVENT_STATUSES.includes(current.status)) {
-        throw conflict(
-          current.status === event_status.cancelled
-            ? 'Un événement annulé ne peut plus être modifié.'
-            : 'Un événement clôturé ne peut plus être modifié.',
-          'EVENT_LOCKED',
-        );
-      }
-      const isDraft = current.status === event_status.draft;
-      if (
-        !isDraft &&
-        organization_id !== undefined &&
-        organization_id !== null &&
-        organization_id !== current.organization_id
-      )
-        throw conflict(
-          "L'association d'un événement publié ne peut pas être changée.",
-          'EVENT_ORGANIZATION_LOCKED',
-        );
-      const start = StartDate ?? current.start;
-      const end = EndDate ?? current.end;
-      this.assertDateOrder(start, end);
-      const datesChanged =
-        (StartDate !== undefined &&
-          StartDate.getTime() !== current.start?.getTime()) ||
-        (EndDate !== undefined && EndDate.getTime() !== current.end?.getTime());
-      if (!isDraft) {
-        if (timezone !== undefined && timezone !== current.timezone)
-          throw conflict(
-            "Le fuseau horaire d'un événement publié ne peut pas être changé.",
-            'EVENT_TIMEZONE_LOCKED',
-          );
-        if (datesChanged) {
-          if (current.status === event_status.in_progress)
-            throw conflict(
-              "Les dates d'un événement en cours ne peuvent plus être modifiées.",
-              'EVENT_DATES_LOCKED',
-            );
-          if (start && start.getTime() <= Date.now())
-            throw new BadRequestException(
-              "Le début d'un événement publié doit rester dans le futur.",
-            );
-        }
-      }
-      return { isDraft, start, end, datesChanged };
+      const result = inspectEventEdit(
+        current,
+        {
+          organizationId: organization_id,
+          start: StartDate,
+          end: EndDate,
+          timezone,
+        },
+        new Date(),
+      );
+      if ('issue' in result)
+        throw result.issue.code
+          ? conflict(result.issue.message, result.issue.code)
+          : new BadRequestException(result.issue.message);
+      return result;
     };
     const before = await this.prismaService.event.findUniqueOrThrow({
       where: { id },
@@ -621,12 +593,8 @@ export class EventService {
         await closable(tx, locked.status, locked.end);
       },
     });
-    // Lot 6a : récompense associative évaluée après la clôture validée
-    await this.karma.processOrganizationSyncSafely(id);
-    // Lot 6b : badges de l'association et des participants
-    await this.badges.processEventSyncSafely(id);
-    // Lot 6c : fenêtres d'évaluation des participants validés
-    await this.reviews.openForEventSafely(id);
+    // Lots 6a-6c : karma associatif, badges, fenêtres d'évaluation après la clôture validée
+    await this.rewards.afterEventClosed(id);
     return this.findOne(id, user);
   }
 
@@ -1192,10 +1160,8 @@ export class EventService {
   }
 
   private assertDateOrder(start: Date | null, end: Date | null) {
-    if (start && end && end.getTime() <= start.getTime())
-      throw new BadRequestException(
-        'La fin de l’événement doit être postérieure à son début.',
-      );
+    const issue = dateOrderIssue(start, end);
+    if (issue) throw new BadRequestException(issue);
   }
 
   /** Domaines existants ; « Autre » par défaut si aucun n'est choisi. */

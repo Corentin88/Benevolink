@@ -18,6 +18,7 @@ import { Roles } from 'src/utils/decorators/roles.decorators';
 import { ChatMessageService } from './chat-message.service';
 import { ChatModerationService } from './chat-moderation.service';
 import { ChatReportService } from './chat-report.service';
+import { ChatReportAdminService } from './chat-report-admin.service';
 import {
   AdminDecisionDto,
   AdminReportsQueryDto,
@@ -154,7 +155,7 @@ export class ChatModerationController {
 @Controller('admin')
 @Roles(user_role.admin)
 export class ChatAdminController {
-  constructor(private readonly reports: ChatReportService) {}
+  constructor(private readonly reports: ChatReportAdminService) {}
 
   @Get('chat-reports/summary')
   summary() {

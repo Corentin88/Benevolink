@@ -3,7 +3,8 @@
  * désistements (anticipé, tardif, examiné, justificatif), chevauchement préparé, auto-décision
  * préparée (reports, annulations et co-organisation : `seed-schedule.ts`).
  */
-import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
 import {
   applyVia,
   candidates,
@@ -16,7 +17,8 @@ import { eventsOf } from './seed-events';
 import { makePdf } from './seed-files';
 import type { SeedContext, SeedEvent, SeedSlot } from './seed-context';
 
-const apps = (ctx: SeedContext) => ctx.get(ApplicationService);
+const waitlists = (ctx: SeedContext) => ctx.get(WaitlistService);
+const withdrawals = (ctx: SeedContext) => ctx.get(WithdrawalService);
 
 async function activeAssignees(ctx: SeedContext, slot: SeedSlot) {
   return ctx.prisma.task_assign.findMany({
@@ -37,7 +39,7 @@ async function freeAndOffer(
   const leaving = holders[holders.length - 1];
   if (!leaving) return null;
   await ctx.attempt('désistement anticipé', () =>
-    apps(ctx).withdrawAssignment(
+    withdrawals(ctx).withdrawAssignment(
       leaving.id,
       { reason: 'Imprévu familial' },
       ctx.auth(leaving.user_id),
@@ -46,7 +48,7 @@ async function freeAndOffer(
   ctx.release(leaving.user_id, slot.start);
   const team = deciderFor(ctx, e, waitlister ?? -1);
   const offer = await ctx.attempt('proposition de place', () =>
-    apps(ctx).offerSeat(
+    waitlists(ctx).offerSeat(
       slot.id,
       waitlister ? { applicationId: waitlister } : {},
       ctx.auth(team),
@@ -96,7 +98,10 @@ export async function seedWaitlists(ctx: SeedContext) {
     const offer = await freeAndOffer(ctx, refuge, s1);
     if (offer) {
       const ok = await ctx.attempt('acceptation de proposition', () =>
-        apps(ctx).acceptOffer(offer.id, ctx.auth(offer.application.user_id)),
+        waitlists(ctx).acceptOffer(
+          offer.id,
+          ctx.auth(offer.application.user_id),
+        ),
       );
       if (ok)
         ctx.note(
@@ -113,7 +118,10 @@ export async function seedWaitlists(ctx: SeedContext) {
     const offer = slot ? await freeAndOffer(ctx, e, slot) : null;
     if (offer) {
       await ctx.attempt('refus de proposition', () =>
-        apps(ctx).declineOffer(offer.id, ctx.auth(offer.application.user_id)),
+        waitlists(ctx).declineOffer(
+          offer.id,
+          ctx.auth(offer.application.user_id),
+        ),
       );
       ctx.note(
         'Listes d’attente',
@@ -135,7 +143,7 @@ export async function seedWithdrawals(ctx: SeedContext) {
       await enroll(ctx, maraude, slot, u.id);
   if (slot && assignment) {
     await ctx.attempt('désistement tardif', () =>
-      apps(ctx).withdrawAssignment(
+      withdrawals(ctx).withdrawAssignment(
         assignment,
         { reason: 'Malade, certificat médical joint.' },
         ctx.auth(jade.id),
@@ -151,7 +159,7 @@ export async function seedWithdrawals(ctx: SeedContext) {
       'Aucune donnee reelle.',
     ]);
     await ctx.attempt('justificatif', () =>
-      apps(ctx).addAttachment(
+      withdrawals(ctx).addAttachment(
         w.id,
         { originalname: 'certificat.pdf', size: pdf.length, buffer: pdf },
         ctx.auth(jade.id),
@@ -176,7 +184,7 @@ export async function seedWithdrawals(ctx: SeedContext) {
     )[0];
     if (other) {
       await ctx.attempt('désistement tardif 2', () =>
-        apps(ctx).withdrawAssignment(
+        withdrawals(ctx).withdrawAssignment(
           other.id,
           { reason: 'Contrainte professionnelle' },
           ctx.auth(other.user_id),
@@ -189,7 +197,7 @@ export async function seedWithdrawals(ctx: SeedContext) {
       });
       if (w)
         await ctx.attempt('examen du désistement', () =>
-          apps(ctx).reviewWithdrawal(
+          withdrawals(ctx).reviewWithdrawal(
             w.id,
             {
               justified: false,
@@ -213,7 +221,7 @@ export async function seedWithdrawals(ctx: SeedContext) {
   const holder = s ? (await activeAssignees(ctx, s))[0] : null;
   if (s && holder) {
     await ctx.attempt('désistement anticipé simple', () =>
-      apps(ctx).withdrawAssignment(
+      withdrawals(ctx).withdrawAssignment(
         holder.id,
         { reason: 'Déménagement' },
         ctx.auth(holder.user_id),

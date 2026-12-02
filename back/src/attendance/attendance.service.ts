@@ -29,12 +29,13 @@ import {
   safeFileName,
   sniffAttachmentType,
 } from 'src/application/application-rules';
-import type { UploadedJustification } from 'src/application/application.service';
+import type { UploadedJustification } from 'src/application/withdrawal.service';
 import { conflict } from 'src/utils/http-errors';
 import { displayName } from 'src/user/display-name';
 import { readCommitted } from 'src/utils/transactions';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 import { ReviewService } from 'src/review/review.service';
 import {
   describeSlot,
@@ -161,6 +162,7 @@ export class AttendanceService {
     private readonly karma: KarmaService,
     private readonly badges: BadgeService,
     private readonly reviews: ReviewService,
+    private readonly rewards: RewardSyncService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -398,8 +400,7 @@ export class AttendanceService {
       return created.id;
     });
     // Récompense associative : réévaluée après validation (correction comprise)
-    await this.karma.processOrganizationSyncSafely(head.task.event_id);
-    await this.badges.processEventSyncSafely(head.task.event_id);
+    await this.rewards.afterParticipationChange(head.task.event_id);
     return this.prisma.attendance_record
       .findUniqueOrThrow({ where: { id: recordId }, select: RECORD_SELECT })
       .then(presentRecord);

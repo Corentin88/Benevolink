@@ -6,9 +6,12 @@ import {
 import {
   closeIssue,
   collectPublishIssues,
+  dateOrderIssue,
+  inspectEventEdit,
   MAX_SLOT_DURATION_HOURS,
   slotTimingIssue,
   timeBasedStatus,
+  type EventEditState,
   type PublishableEventInfo,
 } from './event-rules';
 
@@ -189,5 +192,122 @@ describe('Règles du cycle de vie des événements', () => {
         event_status.cancelled,
       );
     });
+  });
+});
+
+describe('Contrôles de modification d’un événement (C3.6, rejoués sous verrou)', () => {
+  const state = (over: Partial<EventEditState> = {}): EventEditState => ({
+    status: event_status.published,
+    start: at(48),
+    end: at(52),
+    timezone: 'Europe/Paris',
+    organization_id: 1,
+    ...over,
+  });
+  const issueOf = (r: ReturnType<typeof inspectEventEdit>) =>
+    'issue' in r ? r.issue : null;
+
+  it('ordre des dates : fin strictement après le début', () => {
+    expect(dateOrderIssue(at(2), at(1))).toMatch(/postérieure/);
+    expect(dateOrderIssue(at(1), at(1))).toMatch(/postérieure/);
+    expect(dateOrderIssue(at(1), at(2))).toBeNull();
+    expect(dateOrderIssue(null, at(1))).toBeNull();
+  });
+
+  it.each([
+    [event_status.cancelled, 'Un événement annulé ne peut plus être modifié.'],
+    [event_status.end, 'Un événement clôturé ne peut plus être modifié.'],
+  ])('%s : verrouillé (409 EVENT_LOCKED)', (status, message) => {
+    expect(issueOf(inspectEventEdit(state({ status }), {}, NOW))).toEqual({
+      code: 'EVENT_LOCKED',
+      message,
+    });
+  });
+
+  it('publié : association, fuseau figés ; dates futures seulement', () => {
+    expect(
+      issueOf(inspectEventEdit(state(), { organizationId: 2 }, NOW))?.code,
+    ).toBe('EVENT_ORGANIZATION_LOCKED');
+    // Même association ou valeur nulle : aucun refus
+    expect(
+      issueOf(inspectEventEdit(state(), { organizationId: 1 }, NOW)),
+    ).toBeNull();
+    expect(
+      issueOf(inspectEventEdit(state(), { organizationId: null }, NOW)),
+    ).toBeNull();
+    expect(
+      issueOf(inspectEventEdit(state(), { timezone: 'Europe/London' }, NOW))
+        ?.code,
+    ).toBe('EVENT_TIMEZONE_LOCKED');
+    expect(
+      issueOf(inspectEventEdit(state(), { start: at(-1), end: at(10) }, NOW)),
+    ).toEqual({
+      code: null,
+      message: "Le début d'un événement publié doit rester dans le futur.",
+    });
+  });
+
+  it('en cours : dates figées ; brouillon : tout modifiable', () => {
+    expect(
+      issueOf(
+        inspectEventEdit(
+          state({ status: event_status.in_progress }),
+          { end: at(60) },
+          NOW,
+        ),
+      )?.code,
+    ).toBe('EVENT_DATES_LOCKED');
+    const draft = inspectEventEdit(
+      state({ status: event_status.draft }),
+      {
+        organizationId: 2,
+        timezone: 'Europe/London',
+        start: at(-5),
+        end: at(-1),
+      },
+      NOW,
+    );
+    expect(draft).toEqual({
+      isDraft: true,
+      start: at(-5),
+      end: at(-1),
+      datesChanged: true,
+    });
+  });
+
+  it('dates inversées : 400 avant tout autre contrôle de dates', () => {
+    expect(
+      issueOf(inspectEventEdit(state(), { start: at(60), end: at(50) }, NOW)),
+    ).toEqual({
+      code: null,
+      message: 'La fin de l’événement doit être postérieure à son début.',
+    });
+  });
+
+  it('dates inchangées : aucun changement signalé, dates actuelles conservées', () => {
+    expect(
+      inspectEventEdit(state(), { start: at(48), end: at(52) }, NOW),
+    ).toEqual({
+      isDraft: false,
+      start: at(48),
+      end: at(52),
+      datesChanged: false,
+    });
+    expect(inspectEventEdit(state(), {}, NOW)).toEqual({
+      isDraft: false,
+      start: at(48),
+      end: at(52),
+      datesChanged: false,
+    });
+  });
+
+  it('l’état relu sous verrou fait foi (statut changé entre-temps)', () => {
+    const input = { end: at(60) };
+    expect(issueOf(inspectEventEdit(state(), input, NOW))).toBeNull();
+    expect(
+      issueOf(
+        inspectEventEdit(state({ status: event_status.cancelled }), input, NOW),
+      )?.code,
+    ).toBe('EVENT_LOCKED');
   });
 });

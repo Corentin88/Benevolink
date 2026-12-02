@@ -28,10 +28,13 @@ import { AttendanceService } from 'src/attendance/attendance.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from './review.service';
+import { ReviewQueryService } from './review-query.service';
+import { reviewSummaries } from './review-summaries';
 import { openActionIds } from 'src/notification/action-state';
 import { ReviewModerationService } from './review-moderation.service';
 import { anonymizeReviews } from './review-anonymize';
 import { DAY_MS } from './review-rules';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(180_000);
 
@@ -72,6 +75,7 @@ describe('Évaluations réciproques (intégration)', () => {
   let prisma: PrismaService;
   let attendance: AttendanceService;
   let reviews: ReviewService;
+  let queries: ReviewQueryService;
   let moderation: ReviewModerationService;
   let orgId: number;
   let addressId: number;
@@ -255,9 +259,11 @@ describe('Évaluations réciproques (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AttendanceService,
+        RewardSyncService,
         KarmaService,
         BadgeService,
         ReviewService,
+        ReviewQueryService,
         ReviewModerationService,
         ResourceAccessService,
         PrismaService,
@@ -266,6 +272,7 @@ describe('Évaluations réciproques (intégration)', () => {
     prisma = moduleRef.get(PrismaService);
     attendance = moduleRef.get(AttendanceService);
     reviews = moduleRef.get(ReviewService);
+    queries = moduleRef.get(ReviewQueryService);
     moderation = moduleRef.get(ReviewModerationService);
     await purge();
     const mk = async (name: string, role: user_role = user_role.volunteer) => {
@@ -359,7 +366,7 @@ describe('Évaluations réciproques (intégration)', () => {
         ),
       ).toHaveLength(1);
     // « Évaluations à faire » : événement listé
-    const todo = await reviews.organizerToDo(users.manager);
+    const todo = await queries.organizerToDo(users.manager);
     expect(todo.find((t) => t.eventId === s.eventId)).toMatchObject({
       totalAssigned: 1,
       feedbackMissing: 1,
@@ -471,7 +478,7 @@ describe('Évaluations réciproques (intégration)', () => {
         where: { event_id: s.eventId, volunteer_id: users.v1.userId },
       }),
     ).toBe(1);
-    const page = await reviews.eventVolunteers(s.eventId, users.owner);
+    const page = await queries.eventVolunteers(s.eventId, users.owner);
     const v1 = page.volunteers.find((v) => v.id === users.v1.userId)!;
     expect(v1.tasks).toHaveLength(2);
     // Filtres de la vue d'évaluation : une ligne par mission et créneau non annulés
@@ -530,7 +537,7 @@ describe('Évaluations réciproques (intégration)', () => {
     await expect(
       reviews.findOne(orgReview.id, users.v3),
     ).rejects.toBeInstanceOf(NotFoundException);
-    const mine = await reviews.mine(users.v3, {});
+    const mine = await queries.mine(users.v3, {});
     expect(
       mine.items.find((i) => i.event.id === s.eventId)!.received,
     ).toBeNull();
@@ -603,7 +610,7 @@ describe('Évaluations réciproques (intégration)', () => {
     await expect(reviews.findOne(r.id, users.owner)).rejects.toBeInstanceOf(
       NotFoundException,
     );
-    const before = await reviews.organizationReviews(orgId, undefined, {});
+    const before = await queries.organizationReviews(orgId, undefined, {});
     expect(before.items.find((i) => i.id === r.id)).toBeUndefined();
     await prisma.review_window.updateMany({
       where: { event_id: s.eventId },
@@ -614,7 +621,7 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(
       await prisma.review.findUniqueOrThrow({ where: { id: r.id } }),
     ).toMatchObject({ status: 'published' });
-    const pub = await reviews.organizationReviews(orgId, undefined, {});
+    const pub = await queries.organizationReviews(orgId, undefined, {});
     const item = pub.items.find((i) => i.id === r.id)!;
     expect(item).toBeDefined();
     // Aucune donnée d'identification publique
@@ -740,9 +747,7 @@ describe('Évaluations réciproques (intégration)', () => {
     await reviews.submitOrganizationReview(s.eventId, ORG, users.v2);
     const summary = async () =>
       (
-        await ReviewService.summaries(prisma, 'volunteer_review', [
-          users.v2.userId,
-        ])
+        await reviewSummaries(prisma, 'volunteer_review', [users.v2.userId])
       ).get(users.v2.userId)!;
     const count = (await summary()).count;
     expect(count).toBeGreaterThan(0);
@@ -798,7 +803,7 @@ describe('Évaluations réciproques (intégration)', () => {
     ).toBe(404);
     expect(
       (
-        await reviews.volunteerReviewsForEvent(
+        await queries.volunteerReviewsForEvent(
           s.eventId,
           users.v1.userId,
           users.manager,
@@ -893,9 +898,7 @@ describe('Évaluations réciproques (intégration)', () => {
 
     const v1Summary = async () =>
       (
-        await ReviewService.summaries(prisma, 'volunteer_review', [
-          users.v1.userId,
-        ])
+        await reviewSummaries(prisma, 'volunteer_review', [users.v1.userId])
       ).get(users.v1.userId)!;
     const countBefore = (await v1Summary()).count;
     // Signalement retenu : avis masqué, hors agrégats, décision tracée et notifiée
@@ -976,7 +979,7 @@ describe('Évaluations réciproques (intégration)', () => {
       { action: 'hide', reason: 'Hors sujet' },
       users.admin,
     );
-    const pub = await reviews.organizationReviews(orgId, undefined, {});
+    const pub = await queries.organizationReviews(orgId, undefined, {});
     expect(pub.items.find((i) => i.id === volReview.id)!.response).toEqual({
       hidden: true,
     });
@@ -1009,7 +1012,7 @@ describe('Évaluations réciproques (intégration)', () => {
     const late = await participated([users.v2]);
     await reviews.submitOrganizationReview(done.eventId, ORG, users.v1);
     const state = async (eventId: number) =>
-      (await reviews.organizerToDo(users.owner)).find(
+      (await queries.organizerToDo(users.owner)).find(
         (t) => t.eventId === eventId,
       );
     expect(await state(done.eventId)).toMatchObject({
@@ -1039,7 +1042,7 @@ describe('Évaluations réciproques (intégration)', () => {
       feedbackExpired: 1,
       feedbackMissing: 0,
     });
-    const page = await reviews.eventVolunteers(late.eventId, users.owner);
+    const page = await queries.eventVolunteers(late.eventId, users.owner);
     expect(page.volunteers[0]).toMatchObject({
       canSubmit: false,
       canEdit: false,
@@ -1053,10 +1056,10 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(await state(late.eventId)).toBeUndefined();
     // Retiré des « à faire » seulement : historique intact et consultable (équipe, bénévole)
     expect(
-      (await reviews.eventVolunteers(late.eventId, users.owner)).volunteers,
+      (await queries.eventVolunteers(late.eventId, users.owner)).volunteers,
     ).toHaveLength(1);
     expect(
-      (await reviews.mine(users.v2, { limit: 50 })).items.find(
+      (await queries.mine(users.v2, { limit: 50 })).items.find(
         (i) => i.event.id === late.eventId,
       ),
     ).toMatchObject({ state: 'expired', canSubmit: false });
@@ -1065,7 +1068,7 @@ describe('Évaluations réciproques (intégration)', () => {
     ).toBe(1);
     // Aucune donnée de l'avis du bénévole sur l'association dans la liste
     expect(
-      JSON.stringify(await reviews.organizerToDo(users.owner)),
+      JSON.stringify(await queries.organizerToDo(users.owner)),
     ).not.toMatch(/criteria|comment|organization_review/);
     // Membre de l'équipe ayant participé (validé par le propriétaire) : fenêtre réelle,
     // éligible et ouverte ; marquée « self », dépôt refusé (scénario exercé sans condition)
@@ -1075,7 +1078,7 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(window!.eligible).toBe(true);
     expect(window!.deadline_at.getTime()).toBeGreaterThan(Date.now());
     const mine = (
-      await reviews.eventVolunteers(self.eventId, users.manager)
+      await queries.eventVolunteers(self.eventId, users.manager)
     ).volunteers.find((v) => v.id === users.manager.userId);
     expect(mine).toMatchObject({
       isSelf: true,
@@ -1095,7 +1098,7 @@ describe('Évaluations réciproques (intégration)', () => {
     // Le propriétaire, lui, peut évaluer le gestionnaire
     expect(
       (
-        await reviews.eventVolunteers(self.eventId, users.owner)
+        await queries.eventVolunteers(self.eventId, users.owner)
       ).volunteers.find((v) => v.id === users.manager.userId),
     ).toMatchObject({ isSelf: false, state: 'can_submit' });
   });
@@ -1124,10 +1127,10 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(counts.reviews).toBe(before.reviews + 1);
     // Une contestation ne masque rien
     const summary = async () =>
-      (await reviews.organizationReviews(orgId, undefined, {})).summary.count;
+      (await queries.organizationReviews(orgId, undefined, {})).summary.count;
     const published = await summary();
     expect(
-      (await reviews.organizationReviews(orgId, undefined, {})).items.some(
+      (await queries.organizationReviews(orgId, undefined, {})).items.some(
         (i) => i.id === received.id,
       ),
     ).toBe(true);
@@ -1159,7 +1162,7 @@ describe('Évaluations réciproques (intégration)', () => {
 
   it('6e : compteur global indépendant de la pagination, états explicites, sans fuite', async () => {
     const v = users.v3;
-    const count = async () => (await reviews.mine(v, { limit: 1 })).toDoCount;
+    const count = async () => (await queries.mine(v, { limit: 1 })).toDoCount;
     const before = await count();
     // Trois participations validées par l'équipe, dont une corrigée ensuite
     const a = await participated([v]);
@@ -1168,11 +1171,11 @@ describe('Évaluations réciproques (intégration)', () => {
     const cId = await c.assign(v);
     const record = await point(cId, 'present');
     await close(c.eventId);
-    const page = await reviews.mine(v, { limit: 1 });
+    const page = await queries.mine(v, { limit: 1 });
     expect(page.items).toHaveLength(1);
     expect(page.toDoCount).toBe(before + 3);
     const stateOf = async (eventId: number) =>
-      (await reviews.mine(v, { limit: 50 })).items.find(
+      (await queries.mine(v, { limit: 50 })).items.find(
         (i) => i.event.id === eventId,
       )!.state;
     expect(await stateOf(a.eventId)).toBe('can_submit');
@@ -1182,7 +1185,7 @@ describe('Évaluations réciproques (intégration)', () => {
     expect(await count()).toBe(before + 2);
     // Avis de l'équipe déposé sur b : rien n'en transparaît pour le bénévole avant révélation
     await reviews.submitVolunteerReview(b.eventId, v.userId, VOL, users.owner);
-    const itemB = (await reviews.mine(v, { limit: 50 })).items.find(
+    const itemB = (await queries.mine(v, { limit: 50 })).items.find(
       (i) => i.event.id === b.eventId,
     )!;
     expect(itemB).toMatchObject({ state: 'can_submit', received: null });
@@ -1200,11 +1203,11 @@ describe('Évaluations réciproques (intégration)', () => {
     // Association gérée par le bénévole : motif explicite, jamais compté
     const own = await participated([users.manager]);
     const ownItem = (
-      await reviews.mine(users.manager, { limit: 50 })
+      await queries.mine(users.manager, { limit: 50 })
     ).items.find((i) => i.event.id === own.eventId)!;
     expect(ownItem.state).toBe('own_organization');
-    expect((await reviews.mine(users.manager, { limit: 50 })).toDoCount).toBe(
-      (await reviews.mine(users.manager, { limit: 50 })).items.filter(
+    expect((await queries.mine(users.manager, { limit: 50 })).toDoCount).toBe(
+      (await queries.mine(users.manager, { limit: 50 })).items.filter(
         (i) => i.canSubmit,
       ).length,
     );
@@ -1325,7 +1328,7 @@ describe('Évaluations réciproques (intégration)', () => {
       users.owner,
     );
     // L'auteur signale la réponse : jamais montré à l'équipe
-    const page = await reviews.organizationReviews(orgId, users.manager, {});
+    const page = await queries.organizationReviews(orgId, users.manager, {});
     const mine = page.items.find((i) => i.id === received.id)!;
     expect(mine.canRespond).toBe(true);
     await moderation.report(
@@ -1396,7 +1399,7 @@ describe('Évaluations réciproques (intégration)', () => {
       decisionsNextCursor: null,
     });
     expect(
-      (await reviews.organizationReviews(other.id, users.outsider, {})).items,
+      (await queries.organizationReviews(other.id, users.outsider, {})).items,
     ).toEqual([]);
     for (const [org, who] of [
       [other.id, users.manager],
@@ -1408,7 +1411,7 @@ describe('Évaluations réciproques (intégration)', () => {
         moderation.organizationModeration(org, who),
       ).rejects.toBeInstanceOf(ForbiddenException);
     // Public : réponse visible, jamais de capacité de réponse ni d'auteur
-    const pub = await reviews.organizationReviews(orgId, undefined, {});
+    const pub = await queries.organizationReviews(orgId, undefined, {});
     const item = pub.items.find((i) => i.id === received.id)!;
     expect(item).not.toHaveProperty('canRespond');
     expect(Object.keys(item).sort()).toEqual(
@@ -1424,7 +1427,7 @@ describe('Évaluations réciproques (intégration)', () => {
   });
 
   it('agrégats : moyennes non arrondies, absence de note sans avis', async () => {
-    const empty = await ReviewService.summaries(prisma, 'volunteer_review', [
+    const empty = await reviewSummaries(prisma, 'volunteer_review', [
       users.outsider.userId,
     ]);
     expect(empty.get(users.outsider.userId)).toEqual({
@@ -1432,7 +1435,7 @@ describe('Évaluations réciproques (intégration)', () => {
       overall: null,
       criteria: { punctuality: null, communication: null, commitment: null },
     });
-    const org = await reviews.organizationReviews(orgId, undefined, {});
+    const org = await queries.organizationReviews(orgId, undefined, {});
     const published = await prisma.review.findMany({
       where: {
         direction: 'organization_review',
@@ -1456,7 +1459,7 @@ describe('Évaluations réciproques (intégration)', () => {
   it('confidentialité : évaluations bénévoles réservées au contexte de candidature', async () => {
     const s = await scenario();
     await s.assign(users.v1);
-    const seen = await reviews.volunteerReviewsForEvent(
+    const seen = await queries.volunteerReviewsForEvent(
       s.eventId,
       users.v1.userId,
       users.manager,
@@ -1468,7 +1471,7 @@ describe('Évaluations réciproques (intégration)', () => {
       expect(item).not.toHaveProperty('event');
     }
     await expect(
-      reviews.volunteerReviewsForEvent(
+      queries.volunteerReviewsForEvent(
         s.eventId,
         users.v1.userId,
         users.outsider,
@@ -1477,7 +1480,7 @@ describe('Évaluations réciproques (intégration)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     // Bénévole sans lien avec l'événement : introuvable
     await expect(
-      reviews.volunteerReviewsForEvent(
+      queries.volunteerReviewsForEvent(
         s.eventId,
         users.v4.userId,
         users.manager,
