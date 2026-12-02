@@ -22,7 +22,7 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { ApplicationService } from 'src/application/application.service';
-import { readCommitted } from 'src/schedule/transaction';
+import { readCommitted } from 'src/utils/transactions';
 import { replayLedger } from './karma-rules';
 import { KarmaService } from './karma.service';
 import { BadgeService } from 'src/badge/badge.service';

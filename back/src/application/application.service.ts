@@ -32,8 +32,9 @@ import {
   ENGAGED_ASSIGNMENT_STATUSES,
   SEAT_HOLDING,
 } from 'src/task/task-view';
-import { conflict, displayName } from 'src/schedule/schedule.service';
-import { readCommitted } from 'src/schedule/transaction';
+import { conflict } from 'src/utils/http-errors';
+import { displayName } from 'src/user/display-name';
+import { readCommitted } from 'src/utils/transactions';
 import { KarmaService } from 'src/karma/karma.service';
 import { KARMA_SCALE } from 'src/karma/karma-rules';
 import { ReviewService } from 'src/review/review.service';

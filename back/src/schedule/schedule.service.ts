@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -43,10 +42,10 @@ import {
   RescheduleSlotDto,
 } from './dto/schedule.dto';
 import { formatPeriod } from 'src/mail/templates';
-import {
-  dismissCancelledReplacementBonuses,
-  readCommitted,
-} from './transaction';
+import { conflict } from 'src/utils/http-errors';
+import { displayName } from 'src/user/display-name';
+import { dismissCancelledReplacementBonuses } from './replacement-bonus';
+import { readCommitted } from 'src/utils/transactions';
 import {
   describeSlot,
   notify,
@@ -56,16 +55,6 @@ import {
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
-
-export function conflict(message: string, code: string, extra: object = {}) {
-  return new ConflictException({
-    statusCode: 409,
-    error: 'Conflict',
-    message,
-    code,
-    ...extra,
-  });
-}
 
 const STALE = () =>
   conflict(
@@ -78,16 +67,6 @@ const NAME_SELECT = {
   deleted_at: true,
   profil: { select: { first_name: true, last_name: true }, take: 1 },
 } satisfies Prisma.userSelect;
-
-export function displayName(user: {
-  id: number;
-  deleted_at: Date | null;
-  profil: { first_name: string; last_name: string }[];
-}) {
-  if (user.deleted_at) return 'Compte supprimé';
-  const p = user.profil[0];
-  return p ? `${p.first_name} ${p.last_name}`.trim() : `Bénévole n°${user.id}`;
-}
 
 export interface SlotMove {
   slotId: number;

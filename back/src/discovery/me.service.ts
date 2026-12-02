@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { PrismaService } from 'prisma/prisma.service';
 import { normalizeText } from './discovery-rules';
 import { isValidLatLng, roundCoord } from './geo';
@@ -18,9 +18,6 @@ export const HISTORY_SIZE = 10;
 export const HISTORY_DAYS = 90;
 export const HOME_SECTION_KEY =
   /^[a-z][a-z-]{1,30}(:[\p{L}\p{N} '’-]{1,100})?$/u;
-
-const conflict = (message: string, code: string) =>
-  new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
 export interface PlaceInput {
   name?: string;

@@ -14,8 +14,9 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { readCommitted } from 'src/schedule/transaction';
-import { conflict, displayName } from 'src/schedule/schedule.service';
+import { readCommitted } from 'src/utils/transactions';
+import { conflict } from 'src/utils/http-errors';
+import { displayName } from 'src/user/display-name';
 import { eventTeam, notify, NotificationInput } from 'src/notification/notify';
 import { deriveStatus, fromColumns } from './review-rules';
 import {

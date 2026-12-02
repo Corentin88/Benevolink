@@ -1,5 +1,5 @@
 import { BACKGROUND_TX, TX_DEFAULTS } from 'prisma/transaction-defaults';
-import { readCommitted } from './transaction';
+import { readCommitted } from './transactions';
 
 describe('options transactionnelles (C2)', () => {
   const fakePrisma = () => {

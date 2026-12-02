@@ -10,11 +10,10 @@ import {
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { ACTIVE_PUBLISHED_STATUSES } from 'src/event/event-rules';
 import { ENGAGED_ASSIGNMENT_STATUSES } from 'src/task/task-view';
-import { ScheduleService, conflict } from './schedule.service';
-import {
-  dismissCancelledReplacementBonuses,
-  readCommitted,
-} from './transaction';
+import { ScheduleService } from './schedule.service';
+import { conflict } from 'src/utils/http-errors';
+import { dismissCancelledReplacementBonuses } from './replacement-bonus';
+import { readCommitted } from 'src/utils/transactions';
 import {
   describeSlot,
   eventTeam,

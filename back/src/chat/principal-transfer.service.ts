@@ -12,7 +12,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { notify } from 'src/notification/notify';
-import { conflict } from 'src/schedule/schedule.service';
+import { conflict } from 'src/utils/http-errors';
 import { ChatService } from './chat.service';
 
 type Tx = Prisma.TransactionClient;

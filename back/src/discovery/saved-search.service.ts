@@ -1,11 +1,11 @@
 import { asText } from './discovery-rules';
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { PrismaService } from 'prisma/prisma.service';
 import { saved_search_alert } from 'prisma/generated/prisma/enums';
 import { notify } from 'src/notification/notify';
@@ -25,9 +25,6 @@ export const ALERT_PERIOD_MS: Record<saved_search_alert, number> = {
 };
 /** Réévaluation de la compatibilité : toutes les 10 minutes au plus par recherche. */
 export const CHECK_EVERY_MS = 10 * 60_000;
-
-const conflict = (message: string, code: string) =>
-  new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
 type Row = {
   id: number;

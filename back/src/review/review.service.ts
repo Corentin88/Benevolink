@@ -16,8 +16,8 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { readCommitted } from 'src/schedule/transaction';
-import { conflict } from 'src/schedule/schedule.service';
+import { readCommitted } from 'src/utils/transactions';
+import { conflict } from 'src/utils/http-errors';
 import { validatedByOther } from 'src/karma/karma-rules';
 import { eventTeam, notify, NotificationInput } from 'src/notification/notify';
 import {

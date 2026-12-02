@@ -14,12 +14,16 @@ import { PrismaService } from 'prisma/prisma.service';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
 import { SessionService } from 'src/auth/session.service';
-import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
 import { UserController } from './user.controller';
 import { SAFE_USER_OMIT, UserService } from './user.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import { AccountDeletionService } from 'src/account/account-deletion.service';
+
+// Hachage simulé (UserService utilise directement `hashSecret`, sans AuthService)
+jest.mock('src/auth/password', () => ({
+  hashSecret: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
+}));
 
 const SECRET = 'test-secret-user-admin';
 const ADMIN_ID = 1;
@@ -57,10 +61,6 @@ describe('Administration des utilisateurs (HTTP)', () => {
       .fn()
       .mockResolvedValue({ deleted: true, archivedOrganizations: [] }),
   };
-  const authService = {
-    hash: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
-  };
-
   const as = (userId: number, role: user_role) => ({
     Authorization: `Bearer ${jwt.sign({ userId, role })}`,
   });
@@ -82,7 +82,6 @@ describe('Administration des utilisateurs (HTTP)', () => {
         },
         UserService,
         { provide: PrismaService, useValue: prisma },
-        { provide: AuthService, useValue: authService },
         { provide: AddressService, useValue: {} },
         { provide: AccountSecurityService, useValue: accountSecurity },
         { provide: AccountDeletionService, useValue: accountDeletion },

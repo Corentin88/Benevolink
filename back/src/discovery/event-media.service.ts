@@ -1,13 +1,13 @@
 import { asText } from './discovery-rules';
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from 'prisma/prisma.service';
 import {
@@ -33,9 +33,6 @@ export type UploadedMedia = UploadedImage;
 export const MEDIA_MAX = 10;
 export const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
 const TICK_MS = 60_000;
-
-const conflict = (message: string, code: string) =>
-  new ConflictException({ statusCode: 409, error: 'Conflict', message, code });
 
 /**
  * Galerie des événements (6.7, 6.15) : couverture (position 0) + 9 photos, JPEG/PNG/WebP, 10 Mo

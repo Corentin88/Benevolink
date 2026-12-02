@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { conflict } from 'src/utils/http-errors';
 import { CreateEventDto } from './dto/create-event.dto';
 import { UpdateEventDto } from './dto/update-event.dto';
 import { ManagedEventsQueryDto } from './dto/managed-events-query.dto';
@@ -45,7 +45,7 @@ import {
   TASK_INCLUDE,
   presentTask,
 } from 'src/task/task-view';
-import { dismissCancelledReplacementBonuses } from 'src/schedule/transaction';
+import { dismissCancelledReplacementBonuses } from 'src/schedule/replacement-bonus';
 import { notify } from 'src/notification/notify';
 import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import {
@@ -144,16 +144,6 @@ function withVolunteerCounts<
     numberOfVolunteer,
     organization_name: event.organization?.name,
   };
-}
-
-function conflict(message: string, code: string, extra: object = {}) {
-  return new ConflictException({
-    statusCode: 409,
-    error: 'Conflict',
-    message,
-    code,
-    ...extra,
-  });
 }
 
 @Injectable()

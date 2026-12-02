@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import * as argon2 from 'argon2';
+import { hashSecret } from '../password';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import { user_token_type } from 'prisma/generated/prisma/enums';
@@ -333,7 +333,7 @@ export class AccountSecurityService {
     });
     if (!candidate) throw new BadRequestException(INVALID_LINK_MESSAGE);
     // Hachage hors transaction (coûteux)
-    const hashed = await argon2.hash(password);
+    const hashed = await hashSecret(password);
     const reset = await this.prisma.$transaction(async (tx) => {
       const userId = await this.consumeToken(
         tx,
