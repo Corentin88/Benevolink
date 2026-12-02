@@ -37,9 +37,7 @@ import {
 } from "../services/hooks/use-club.service";
 import { getApiErrorData, getApiErrorMessage, getApiErrorStatus } from "../services/utils/api-error";
 import { useAuthStore } from "../store/auth.store";
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+import { formatLongDate } from "../utils/relative-date";
 
 const memberName = (member: Pick<ClubManager, "first_name" | "last_name">) =>
   [member.first_name, member.last_name].filter(Boolean).join(" ") || "Membre sans profil";
@@ -229,7 +227,7 @@ const TeamSection = ({ club, suspended }: SectionProps) => {
                     {member.role === "owner"
                       ? "Propriétaire de l'association"
                       : member.since
-                        ? `Gestionnaire depuis le ${formatDate(member.since)}`
+                        ? `Gestionnaire depuis le ${formatLongDate(member.since)}`
                         : "Gestionnaire"}
                   </p>
                 </div>
@@ -305,7 +303,7 @@ const InvitationsSection = ({ club, suspended }: SectionProps) => {
       { clubId: club.id, mail: mail.trim() },
       {
         onSuccess: (invitation) => {
-          setSuccess(`Invitation envoyée à ${invitation.mail}. Elle expire le ${formatDate(invitation.expires_at)}.`);
+          setSuccess(`Invitation envoyée à ${invitation.mail}. Elle expire le ${formatLongDate(invitation.expires_at)}.`);
           setMail("");
         },
         onError: (err) => setError(getApiErrorMessage(err, "L'invitation n'a pas pu être envoyée.")),
@@ -388,7 +386,7 @@ const InvitationsSection = ({ club, suspended }: SectionProps) => {
               <div className="min-w-0">
                 <p className="text-sm font-medium text-ink truncate">{invitation.mail}</p>
                 <p className="text-xs text-ink-subtle">
-                  Envoyée le {formatDate(invitation.created_at)} · expire le {formatDate(invitation.expires_at)}
+                  Envoyée le {formatLongDate(invitation.created_at)} · expire le {formatLongDate(invitation.expires_at)}
                 </p>
               </div>
               <Button
@@ -604,7 +602,7 @@ const DangerZone = ({ club, suspended }: SectionProps) => {
                   <Link to={`/event/${event.id}`} className="font-medium underline hover:no-underline">
                     {event.name}
                   </Link>{" "}
-                  — {formatDate(event.start)}
+                  — {formatLongDate(event.start)}
                 </li>
               ))}
             </ul>

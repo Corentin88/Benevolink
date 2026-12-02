@@ -14,3 +14,7 @@ export function formatRelativeDate(iso: string, now = Date.now()): string {
 
 export const formatFullDate = (iso: string) =>
   new Date(iso).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+
+/** Date longue en français : « 12 novembre 2026 ». */
+export const formatLongDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });

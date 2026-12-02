@@ -35,14 +35,12 @@ import { ReviewModerationService } from './review-moderation.service';
 import { anonymizeReviews } from './review-anonymize';
 import { DAY_MS } from './review-rules';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { ago } from 'src/testing/helpers';
 
 jest.setTimeout(180_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.6c.${SUFFIX}@test.fr`;
-const H = 3_600_000;
-const ago = (hours: number) =>
-  new Date(Math.floor((Date.now() - hours * H) / 1000) * 1000);
 
 type Who =
   | 'owner'

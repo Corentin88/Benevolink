@@ -48,12 +48,6 @@ export interface NavItem {
   end?: boolean;
 }
 
-export interface NavSection {
-  space: UserSpace | "public" | "account";
-  title: string;
-  items: NavItem[];
-}
-
 type SessionUser = Pick<User, "id" | "role"> | null | undefined;
 
 export const SPACE_LABELS: Record<UserSpace, string> = {

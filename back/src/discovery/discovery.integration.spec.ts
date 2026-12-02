@@ -54,6 +54,7 @@ import { PersonalProfileService } from './personal-profile.service';
 import { SavedSearchService } from './saved-search.service';
 import { VocabularyService } from './vocabulary.service';
 import { localDayStart } from './discovery-rules';
+import { codeOf, fail, H } from 'src/testing/helpers';
 
 /** Créneaux à heures LOCALES fixes : minuit (Paris) dans 2 jours + n heures */
 const BASE = localDayStart(new Date(), 2).getTime();
@@ -61,17 +62,6 @@ const BASE = localDayStart(new Date(), 2).getTime();
 const SUFFIX = `${Date.now()}`;
 const TAG = `zorglub${SUFFIX.slice(-5)}`;
 const mailOf = (n: string) => `${n}.l8.${SUFFIX}@test.fr`;
-const H = 3_600_000;
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
-const fail = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('Échec attendu');
-};
 
 type Name = 'owner' | 'v1' | 'v2' | 'outsider';
 

@@ -20,6 +20,7 @@ import { dateTimeLabel } from "../../utils/chat";
 import {
   authorRoleLabel,
   canContestDecision,
+  CONTEST_ROOM_ID,
   exclusionStateLabel,
   moderationErrorText,
   moderationKindLabel,
@@ -227,7 +228,7 @@ const ModerationPage = () => {
 
       {contest && (
         <ReportModal
-          target={{ roomId: 0, targetType: "moderation", moderationId: contest.id }}
+          target={{ roomId: CONTEST_ROOM_ID, targetType: "moderation", moderationId: contest.id }}
           title="Contester cette décision"
           subtitle={moderationKindLabel(contest.kind)}
           onClose={() => setContest(null)}

@@ -43,14 +43,6 @@ export function useAdminBadges(params: { q?: string; beneficiary?: string; famil
   });
 }
 
-export function useAdminBadge(id: number | null) {
-  return useQuery({
-    queryKey: [KEY, "badge", id],
-    queryFn: () => AdminReputationApi.badge(id!),
-    enabled: id !== null,
-  });
-}
-
 export function useAdminCategories() {
   return useQuery({ queryKey: [KEY, "categories"], queryFn: () => AdminReputationApi.categories() });
 }

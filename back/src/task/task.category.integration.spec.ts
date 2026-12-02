@@ -32,12 +32,12 @@ import { ReviewService } from 'src/review/review.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import { TaskService } from './task.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { DAY } from 'src/testing/helpers';
 
 jest.setTimeout(120_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.6bcat.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
 const inDays = (d: number, hours = 0) =>
   new Date(Date.now() + d * DAY + hours * 3_600_000);
 const CAT = `Logistique 6bcat ${SUFFIX}`;

@@ -19,9 +19,7 @@ import {
 import { getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
 import { useAuthStore } from "../store/auth.store";
 import type { MembershipAccepted } from "../interfaces/Club";
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+import { formatLongDate } from "../utils/relative-date";
 
 const personName = (person: { first_name: string | null; last_name: string | null }) =>
   [person.first_name, person.last_name].filter(Boolean).join(" ") || "Un membre";
@@ -142,7 +140,7 @@ const InvitationsPage = () => {
                             propriétaire de <span className="font-semibold">{transfer.organization.name}</span>.
                           </p>
                           <p className="text-xs text-ink-subtle mt-0.5">
-                            Demande du {formatDate(transfer.created_at)} · l'actuel propriétaire deviendra gestionnaire.
+                            Demande du {formatLongDate(transfer.created_at)} · l'actuel propriétaire deviendra gestionnaire.
                           </p>
                         </div>
                       </div>
@@ -193,7 +191,7 @@ const InvitationsPage = () => {
                             gérer <span className="font-semibold">{invitation.organization.name}</span>.
                           </p>
                           <p className="text-xs text-ink-subtle mt-0.5">
-                            Reçue le {formatDate(invitation.created_at)} · expire le {formatDate(invitation.expires_at)}
+                            Reçue le {formatLongDate(invitation.created_at)} · expire le {formatLongDate(invitation.expires_at)}
                           </p>
                         </div>
                       </div>

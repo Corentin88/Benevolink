@@ -1,5 +1,7 @@
 /// <reference types="cypress" />
 
+import { mockSession } from "../support/mock-session";
+
 // Lot 8 (espace personnel) — tests de RENDU à API simulées (cy.intercept) : ils vérifient l'affichage
 // et les interactions des écrans à partir de réponses figées. Ce ne sont PAS des tests de bout en
 // bout : les règles métier et les droits réels sont couverts par les tests d'intégration du back.
@@ -7,15 +9,7 @@
 
 
 /** Session restaurée au chargement (refresh simulé) pour un bénévole. */
-function session(id = 1) {
-  // Toute autre requête API : liste vide (évite les redirections 404 de l'intercepteur Axios)
-  cy.intercept({ url: "**", resourceType: "xhr" }, { statusCode: 200, body: [] });
-  cy.intercept("GET", "**/auth/refresh-token", {
-    statusCode: 200,
-    body: { accessToken: "token-volunteer", user: { id, role: "volunteer" } },
-  });
-  cy.intercept("GET", "**/notifications/unread-count", { statusCode: 200, body: { count: 0 } });
-}
+const session = (id = 1) => mockSession("volunteer", id);
 
 const eventCard = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,

@@ -19,8 +19,7 @@ import {
   sanitizePractical,
 } from './practical-info';
 import { parseCriteria, storableCriteria } from './search-criteria';
-
-const H = 3_600_000;
+import { H } from 'src/testing/helpers';
 
 describe('Lot 8 — règles pures de découverte', () => {
   describe('fuseau Europe/Paris et périodes (6.4)', () => {

@@ -16,6 +16,7 @@ import {
   task_type,
   user_role,
 } from 'prisma/generated/prisma/enums';
+import { H } from 'src/testing/helpers';
 
 const API = process.env.E2E_API_URL;
 const run = API ? describe : describe.skip;
@@ -23,7 +24,6 @@ jest.setTimeout(240_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.e2e7j.${SUFFIX}@test.fr`;
-const H = 3_600_000;
 const EICAR =
   'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

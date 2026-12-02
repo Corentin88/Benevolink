@@ -205,10 +205,6 @@ export class AdminReputationApi {
     return (await api.get("admin/badges", { ...LOCAL, params })).data;
   }
 
-  static async badge(id: number): Promise<AdminBadge & { history: AdminHistoryEntry[] }> {
-    return (await api.get(`admin/badges/${id}`, LOCAL)).data;
-  }
-
   static async createBadge(payload: BadgePayload): Promise<AdminBadge> {
     return (await api.post("admin/badges", payload, LOCAL)).data;
   }

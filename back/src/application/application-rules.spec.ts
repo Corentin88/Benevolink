@@ -6,8 +6,8 @@ import {
   safeFileName,
   sniffAttachmentType,
 } from './application-rules';
+import { H } from 'src/testing/helpers';
 
-const H = 3_600_000;
 const now = new Date(Date.UTC(2030, 0, 1, 12));
 const inH = (h: number) => new Date(now.getTime() + h * H);
 

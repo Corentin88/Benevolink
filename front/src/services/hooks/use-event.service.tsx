@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EventApi, type EventPayload, type HomePageResponse } from "../api/Event.api";
+import { EventApi, type EventPayload } from "../api/Event.api";
 import type { EventStatus, IEvent, ManagedEventsResponse } from "../../interfaces/Event";
 import { useAuthStore } from "../../store/auth.store";
 
@@ -72,27 +72,6 @@ export function useManagedEvents(filters: { status?: EventStatus; organizationId
   })
 }
 
-export function useHomePage() {
-  const user = useAuthStore((state) => state.user)
-  return useQuery<HomePageResponse>({
-    queryKey: ["homePage", user],
-    queryFn: () => EventApi.EventHomePage(),
-    refetchOnWindowFocus: false,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  })
-}
-
-export function usePage(page: number) {
-  return useQuery<{ Event: IEvent[], totalPages: number }>({
-    queryKey: ["page", page],
-    queryFn: () => EventApi.EventPage(page),
-    refetchOnWindowFocus: false,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  })
-}
-
 export function useOneEvent(id: number) {
   const user = useAuthStore((state) => state.user)
   return useQuery<IEvent>({
@@ -106,12 +85,3 @@ export function useOneEvent(id: number) {
   })
 }
 
-export function useMapEvents() {
-  return useQuery<IEvent[]>({
-    queryKey: ["events", "map"],
-    queryFn: () => EventApi.EventMap(),
-    refetchOnWindowFocus: false,
-    retry: false,
-    staleTime: 5 * 60 * 1000,
-  })
-}

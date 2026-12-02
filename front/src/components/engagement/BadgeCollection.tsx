@@ -8,9 +8,7 @@ import FilterChips from "../ui/FilterChips";
 import SectionHeader from "../ui/SectionHeader";
 import BadgeMedal, { TierBadge } from "./BadgeMedal";
 import BadgeTrackCard from "./BadgeTrackCard";
-
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+import { formatLongDate } from "../../utils/relative-date";
 
 interface BadgeCollectionProps<G extends string> {
   title: string;
@@ -103,7 +101,7 @@ export default function BadgeCollection<G extends string>({
                   <p className="text-sm text-ink-muted mt-1">{b.description}</p>
                   <p className="flex items-center gap-1 text-xs text-ink-subtle mt-1">
                     <Archive className="w-3.5 h-3.5" aria-hidden="true" />
-                    Obtenu le {dateFr(b.firstAwardedAt)} · retiré du catalogue
+                    Obtenu le {formatLongDate(b.firstAwardedAt)} · retiré du catalogue
                   </p>
                 </div>
               </Card>

@@ -16,9 +16,8 @@ import { useClubModeration, useClubReviews } from "../../services/hooks/use-orga
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatScore, REPORT_REASONS, REPORT_STATUS_LABELS } from "../../utils/engagement";
 import { useReputationClub } from "./reputation-context";
+import { formatLongDate } from "../../utils/relative-date";
 
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const reasonLabel = (value: string) => REPORT_REASONS.find((r) => r.value === value)?.label ?? value;
 
 type Dialog =
@@ -217,12 +216,12 @@ function ModerationFollowUp({
                 </Badge>
               </div>
               <p className="text-xs text-ink-subtle">
-                {dateFr(r.createdAt)} · {reasonLabel(r.reason)} · {r.mine ? "par vous" : "par un membre de l'équipe"}
+                {formatLongDate(r.createdAt)} · {reasonLabel(r.reason)} · {r.mine ? "par vous" : "par un membre de l'équipe"}
               </p>
               {r.explanation && <p className="text-sm text-ink-muted whitespace-pre-line break-words">{r.explanation}</p>}
               {r.decisionNote && (
                 <p className="text-sm text-ink-muted whitespace-pre-line break-words">
-                  <span className="font-medium text-ink">Décision{r.decidedAt ? ` du ${dateFr(r.decidedAt)}` : ""} :</span>{" "}
+                  <span className="font-medium text-ink">Décision{r.decidedAt ? ` du ${formatLongDate(r.decidedAt)}` : ""} :</span>{" "}
                   {r.decisionNote}
                 </p>
               )}
@@ -234,7 +233,7 @@ function ModerationFollowUp({
                 <ShieldCheck className="w-4 h-4 text-brand-600" aria-hidden="true" />
                 {d.action === "hide" ? "Réponse masquée par la modération" : "Réponse rétablie par la modération"}
               </p>
-              <p className="text-xs text-ink-subtle">{dateFr(d.createdAt)}</p>
+              <p className="text-xs text-ink-subtle">{formatLongDate(d.createdAt)}</p>
               <p className="text-sm text-ink-muted whitespace-pre-line break-words">{d.reason}</p>
             </Card>
           ))}

@@ -10,7 +10,6 @@ import { Test } from '@nestjs/testing';
 import {
   ForbiddenException,
   GoneException,
-  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
@@ -39,18 +38,15 @@ import { WaitlistService } from './waitlist.service';
 import { WithdrawalService } from './withdrawal.service';
 import { ApplicationQueryService } from './application-query.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { codeOf, DAY, H } from 'src/testing/helpers';
 
 jest.setTimeout(30_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.4a.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
-const H = 3_600_000;
 let BASE = 0;
 const at = (d: number, h = 0) =>
   new Date(Math.floor((BASE + d * DAY + h * H) / 1000) * 1000);
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
 const PDF = Buffer.from('%PDF-1.4 justificatif de test');
 
 describe('Candidatures, liste d’attente et désistements (intégration)', () => {

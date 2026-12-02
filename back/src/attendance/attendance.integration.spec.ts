@@ -7,11 +7,7 @@ import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
-import {
-  ForbiddenException,
-  HttpException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import {
   assignment_status,
@@ -27,17 +23,13 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { AttendanceService } from './attendance.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { ago, codeOf, H } from 'src/testing/helpers';
 
 jest.setTimeout(30_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.4c.${SUFFIX}@test.fr`;
-const H = 3_600_000;
 const PDF = Buffer.from('%PDF-1.4 justificatif 4c');
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
-const ago = (hours: number) =>
-  new Date(Math.floor((Date.now() - hours * H) / 1000) * 1000);
 
 describe('Suivi des participations (intégration)', () => {
   let prisma: PrismaService;

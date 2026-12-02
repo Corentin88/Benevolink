@@ -11,7 +11,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
@@ -36,18 +35,16 @@ import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { ScheduleService } from './schedule.service';
 import { ReconfirmationService } from './reconfirmation.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { codeOf, DAY } from 'src/testing/helpers';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3c.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
 let BASE = 0;
 /** Instant à J+d, heure h, arrondi à la seconde. */
 const at = (d: number, h = 0) =>
   new Date(Math.floor((BASE + d * DAY + h * 3_600_000) / 1000) * 1000);
 const sec = (d: Date | null | undefined) =>
   d ? Math.floor(d.getTime() / 1000) : null;
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
 const REASON = 'Météo défavorable';
 
 jest.setTimeout(30_000);

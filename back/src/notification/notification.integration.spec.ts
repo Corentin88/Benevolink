@@ -10,7 +10,7 @@ import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
-import { HttpException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import {
   assignment_status,
@@ -41,18 +41,15 @@ import { EmailOutboxService, OUTBOX } from './email-outbox.service';
 import { MailService } from 'src/mail/mail.service';
 import { DEFAULT_MAIL_FROM, type MailConfig } from 'src/mail/mail.config';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { codeOf, DAY, H } from 'src/testing/helpers';
 
 jest.setTimeout(30_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.5a.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
-const H = 3_600_000;
 let BASE = 0;
 const at = (d: number, h = 0) =>
   new Date(Math.floor((BASE + d * DAY + h * H) / 1000) * 1000);
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
 
 describe('Notifications internes (intégration)', () => {
   let prisma: PrismaService;

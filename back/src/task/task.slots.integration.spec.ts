@@ -10,7 +10,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import {
@@ -30,17 +29,14 @@ import {
 } from 'src/auth/access/resource-access.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { codeOf, DAY } from 'src/testing/helpers';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3b.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
 /** Instant à J+d, heure h (heures fractionnaires possibles), arrondi à la seconde. */
 const at = (d: number, h = 0) =>
   new Date(Math.floor((BASE + d * DAY + h * 3_600_000) / 1000) * 1000);
 let BASE = 0;
-
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
 
 describe('Tâches et créneaux (intégration)', () => {
   let prisma: PrismaService;

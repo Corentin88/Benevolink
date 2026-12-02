@@ -25,9 +25,7 @@ import {
   REVIEW_STATUS_LABELS,
   submitStateMessage,
 } from "../../utils/engagement";
-
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+import { formatLongDate } from "../../utils/relative-date";
 
 const STATUS_TONES: Record<ReviewStatus, BadgeTone> = {
   pending: "info",
@@ -70,7 +68,7 @@ function ModerationHistory({ reviewId }: { reviewId: number }) {
           <ul className="mt-1 space-y-1">
             {data!.map((d, i) => (
               <li key={i} className="text-xs text-ink-muted">
-                {dateFr(d.createdAt)} · {d.target === "review" ? "Évaluation" : "Réponse"}{" "}
+                {formatLongDate(d.createdAt)} · {d.target === "review" ? "Évaluation" : "Réponse"}{" "}
                 {d.action === "hide" ? "masquée" : "rétablie"} — {d.reason}
               </li>
             ))}
@@ -96,7 +94,7 @@ function GivenBlock({
       <div>
         {item.canSubmit ? (
           <>
-            <p className="text-sm text-ink-muted mb-2">À déposer avant le {dateFr(item.deadlineAt)}.</p>
+            <p className="text-sm text-ink-muted mb-2">À déposer avant le {formatLongDate(item.deadlineAt)}.</p>
             <Button size="sm" variant="primary" icon={<Star className="w-3.5 h-3.5" aria-hidden="true" />} onClick={() => onDialog({ kind: "review", item })}>
               Évaluer l'association
             </Button>
@@ -114,7 +112,7 @@ function GivenBlock({
       </Badge>
       {g.status === "pending" && (
         <p className="text-xs text-ink-subtle">
-          Révélé quand l'association aura déposé son avis, ou le {dateFr(g.deadlineAt)} au plus tard.
+          Révélé quand l'association aura déposé son avis, ou le {formatLongDate(g.deadlineAt)} au plus tard.
         </p>
       )}
       <ReviewScores criteria={ORGANIZATION_CRITERIA} values={g.criteria} />
@@ -167,7 +165,7 @@ function ReceivedBlock({
       <p className="flex items-start gap-1.5 text-sm text-ink-subtle">
         <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
         {item.eligible
-          ? `Rien à afficher pour l'instant. Une évaluation de l'association est publiée quand les deux avis sont déposés, ou au plus tard le ${dateFr(item.deadlineAt)}.`
+          ? `Rien à afficher pour l'instant. Une évaluation de l'association est publiée quand les deux avis sont déposés, ou au plus tard le ${formatLongDate(item.deadlineAt)}.`
           : "Aucune évaluation publiée pour cette participation."}
       </p>
     );
@@ -183,7 +181,7 @@ function ReceivedBlock({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="brand" dot>
-          Publiée le {dateFr(r.publishedAt)}
+          Publiée le {formatLongDate(r.publishedAt)}
         </Badge>
         <span className="text-sm font-semibold text-ink">{formatScore(r.overall)}</span>
       </div>
@@ -260,12 +258,12 @@ function ReportsSection({ reports, items }: { reports: MyReport[]; items: Review
                   </Badge>
                 </div>
                 <p className="text-xs text-ink-subtle mt-0.5 break-words">
-                  {dateFr(rep.createdAt)} · {reason}
+                  {formatLongDate(rep.createdAt)} · {reason}
                   {ctx && <> · {ctx.event.name}</>}
                 </p>
                 {rep.decisionNote && (
                   <p className="text-sm text-ink-muted mt-2">
-                    <span className="font-medium text-ink">Décision{rep.decidedAt && ` du ${dateFr(rep.decidedAt)}`} : </span>
+                    <span className="font-medium text-ink">Décision{rep.decidedAt && ` du ${formatLongDate(rep.decidedAt)}`} : </span>
                     {rep.decisionNote}
                   </p>
                 )}
@@ -358,7 +356,7 @@ export default function MyReviewsPage() {
                       </Link>
                       <p className="text-xs text-ink-subtle break-words">
                         {item.organization.name}
-                        {item.event.end && <> · terminé le {dateFr(item.event.end)}</>}
+                        {item.event.end && <> · terminé le {formatLongDate(item.event.end)}</>}
                       </p>
                     </div>
                     {item.canSubmit && (

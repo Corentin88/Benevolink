@@ -21,9 +21,8 @@ import {
 } from "../../../services/hooks/use-admin-reputation.service";
 import { getApiErrorMessage } from "../../../services/utils/api-error";
 import { REPORT_REASONS, REPORT_STATUS_LABELS, REVIEW_STATUS_LABELS } from "../../../utils/engagement";
+import { formatLongDate } from "../../../utils/relative-date";
 
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const reasonLabel = (v: string) => REPORT_REASONS.find((r) => r.value === v)?.label ?? v;
 const STATUS_TONE: Record<ReportStatus, BadgeTone> = { open: "warning", rejected: "neutral", upheld: "brand" };
 const DIRECTION_LABEL = {
@@ -121,7 +120,7 @@ export default function ReviewModerationPage() {
                     <Badge tone={STATUS_TONE[r.status]}>{REPORT_STATUS_LABELS[r.status]}</Badge>
                   </p>
                   <p className="text-xs text-ink-subtle break-words">
-                    {dateFr(r.createdAt)} · {reasonLabel(r.reason)} · {r.review.event.name ?? "Événement"}
+                    {formatLongDate(r.createdAt)} · {reasonLabel(r.reason)} · {r.review.event.name ?? "Événement"}
                     {r.review.organization && ` · ${r.review.organization.name}`}
                   </p>
                   {r.explanation && <p className="text-sm text-ink-muted whitespace-pre-line break-words">{r.explanation}</p>}
@@ -207,8 +206,8 @@ function ReviewFileModal({ reviewId, onClose }: { reviewId: number; onClose: () 
                 />
                 {f.comment && <p className="text-sm text-ink-muted whitespace-pre-line break-words">{f.comment}</p>}
                 <p className="text-xs text-ink-subtle">
-                  Déposée le {dateFr(f.submittedAt)}
-                  {f.publishedAt && ` · publiée le ${dateFr(f.publishedAt)}`}
+                  Déposée le {formatLongDate(f.submittedAt)}
+                  {f.publishedAt && ` · publiée le ${formatLongDate(f.publishedAt)}`}
                   {f.revisions.length > 1 && ` · ${f.revisions.length} versions avant révélation`}. Les notes ne sont jamais modifiables.
                 </p>
                 {(f.status === "published" || f.status === "hidden") && (
@@ -253,7 +252,7 @@ function ReviewFileModal({ reviewId, onClose }: { reviewId: number; onClose: () 
                         <Badge tone={STATUS_TONE[p.status]}>{REPORT_STATUS_LABELS[p.status]}</Badge>
                       </p>
                       <p className="text-xs text-ink-subtle">
-                        {dateFr(p.createdAt)} · par {p.reporter?.name ?? "Compte supprimé"}
+                        {formatLongDate(p.createdAt)} · par {p.reporter?.name ?? "Compte supprimé"}
                         {p.decidedBy && ` · décidé par ${p.decidedBy.name}`}
                       </p>
                       {p.explanation && <p className="text-sm text-ink-muted whitespace-pre-line break-words">{p.explanation}</p>}
@@ -290,7 +289,7 @@ function ReviewFileModal({ reviewId, onClose }: { reviewId: number; onClose: () 
                     {f.moderation.map((m) => (
                       <li key={m.id} className="text-ink-muted break-words">
                         <span className="font-medium text-ink">{ACTION_LABEL[m.action] ?? m.action}</span>
-                        {m.responseId ? " (réponse)" : " (évaluation)"} · {dateFr(m.createdAt)} · {m.actor?.name ?? "—"} : {m.reason}
+                        {m.responseId ? " (réponse)" : " (évaluation)"} · {formatLongDate(m.createdAt)} · {m.actor?.name ?? "—"} : {m.reason}
                       </li>
                     ))}
                   </ol>

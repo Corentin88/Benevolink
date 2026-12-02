@@ -180,14 +180,3 @@ export function cleanText(
     );
   return text;
 }
-
-export const REASON_LABELS: Record<chat_report_reason, string> = {
-  harassment: 'Harcèlement ou insultes',
-  discrimination: 'Discrimination',
-  threat: 'Menace ou violence',
-  spam: 'Spam ou publicité',
-  personal_data: 'Données personnelles',
-  inappropriate: 'Contenu inapproprié',
-  abuse_of_power: 'Abus de pouvoir',
-  other: 'Autre',
-};

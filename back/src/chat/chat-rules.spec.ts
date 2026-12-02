@@ -5,8 +5,8 @@ import {
   chatTimeline,
   resolveChatAccess,
 } from './chat-rules';
+import { H } from 'src/testing/helpers';
 
-const H = 3_600_000;
 const NOW = new Date('2026-11-19T12:00:00Z');
 const at = (hours: number) => new Date(NOW.getTime() + hours * H);
 

@@ -39,9 +39,6 @@ export const fromColumns = (
   return { [a]: row.criterion_1, [b]: row.criterion_2, [c]: row.criterion_3 };
 };
 
-export const isValidScore = (v: unknown): v is number =>
-  typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5;
-
 /**
  * Ouverture de la fenêtre : la clôture de l'événement, ou la première validation éligible de
  * présence si elle est postérieure. Calculée une seule fois (fenêtre créée puis figée).
@@ -110,8 +107,6 @@ export function summarize(direction: review_direction, row?: ReputationRow) {
     criteria: { [a]: values[0], [b]: values[1], [c]: values[2] },
   };
 }
-
-export type ReputationSummary = ReturnType<typeof summarize>;
 
 /**
  * État explicite du dépôt d'une évaluation par une partie (lot 6e), calculé par l'API : le
