@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   BadRequestException,
@@ -15,6 +16,19 @@ import {
   formatEntry,
 } from './logging.interceptor';
 
+/**
+ * Valeurs sensibles FICTIVES, générées en mémoire à chaque exécution (aucun secret dans le
+ * dépôt) : jeton au format JWT (trois segments base64url, jamais signé ni vérifié), cookie de
+ * session, mot de passe et jeton de chaîne de requête.
+ */
+const fakeSecret = (bytes = 24) => randomBytes(bytes).toString('base64url');
+const SENSITIVE = {
+  jwt: [fakeSecret(12), fakeSecret(24), fakeSecret(32)].join('.'),
+  refreshCookie: fakeSecret(),
+  password: fakeSecret(16),
+  queryToken: fakeSecret(12),
+};
+
 /** Requête et réponse Express simulées : la réponse émet `finish` quand le test l'envoie. */
 function http(
   over: { url?: string; routePath?: string; correlationId?: string } = {},
@@ -24,10 +38,10 @@ function http(
     url: over.url ?? '/discovery/search?lat=48.856613&lng=2.352222',
     route: { path: over.routePath ?? '/discovery/search' },
     headers: {
-      authorization: 'Bearer eyJhbGciOiJIUzI1NiJ9.secret.jwt',
-      cookie: 'refresh_token=secret-refresh',
+      authorization: `Bearer ${SENSITIVE.jwt}`,
+      cookie: `refresh_token=${SENSITIVE.refreshCookie}`,
     },
-    body: { password: 'mot-de-passe-secret', mail: 'personne@example.org' },
+    body: { password: SENSITIVE.password, mail: 'personne@example.org' },
     user: { userId: 42, role: 'volunteer' },
     correlationId: over.correlationId,
   };
@@ -204,7 +218,7 @@ describe('LoggingInterceptor (journalisation technique locale)', () => {
 
   it('aucune donnée sensible : ni URL réelle, chaîne de requête, GPS, corps, jeton, cookie ni compte', async () => {
     const { context, finish } = http({
-      url: '/event/12?token=abc&lat=48.856613',
+      url: `/event/12?token=${SENSITIVE.queryToken}&lat=48.856613`,
       routePath: '/event/:id',
     });
     await expect(
@@ -218,14 +232,17 @@ describe('LoggingInterceptor (journalisation technique locale)', () => {
     expect(text).toContain('GET /event/:id status=500');
     for (const secret of [
       '?',
-      'token=abc',
+      'token=',
+      SENSITIVE.queryToken,
       '48.856613',
       '/event/12',
-      'mot-de-passe-secret',
+      SENSITIVE.password,
       'personne@example.org',
-      'eyJhbGciOiJIUzI1NiJ9',
+      SENSITIVE.jwt,
+      ...SENSITIVE.jwt.split('.'),
+      'Bearer',
       'refresh_token',
-      'secret-refresh',
+      SENSITIVE.refreshCookie,
       'boom personne',
       'userId',
       'stack',
