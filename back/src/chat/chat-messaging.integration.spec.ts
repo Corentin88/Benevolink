@@ -33,25 +33,13 @@ import { chatEmailSkip } from './chat-outbox-check';
 import { anonymizeChatRoles } from './chat-anonymize';
 import { CHAT_LIMITS } from './chat-message-rules';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
+import { ago, codeOf, fail, H } from 'src/testing/helpers';
 
 jest.setTimeout(60_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.7b.${SUFFIX}@test.fr`;
-const H = 3_600_000;
-const ago = (hours: number) =>
-  new Date(Math.floor((Date.now() - hours * H) / 1000) * 1000);
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
 const statusOf = (e: unknown) => (e as HttpException).getStatus();
-const fail = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('Échec attendu');
-};
 let seq = 0;
 const cid = () => `test-${SUFFIX}-${++seq}`.slice(0, 36);
 

@@ -2,17 +2,6 @@ import { api } from "../utils/axios-client";
 import type { PracticalInfo } from "../../interfaces/Discovery";
 import type { EventStatus, IEvent, ManagedEventsResponse } from "../../interfaces/Event";
 
-export interface HomePageResponse {
-    Event: IEvent[]
-    EventUpcoming: IEvent[]
-    EventNeed: IEvent[]
-    /** Missions à venir du compte connecté */
-    YourEvent: IEvent[]
-    /** Événements à venir des associations possédées ou gérées */
-    YourOrganizedEvent: IEvent[]
-    page: number
-}
-
 /** Corps de POST /event et PATCH /event/:id (le statut n'en fait jamais partie). */
 export interface EventPayload {
     name?: string;
@@ -45,30 +34,6 @@ export class EventApi {
         return mapDomains<IEvent>([data])[0];
     }
 
-    static async EventHomePage(): Promise<HomePageResponse> {
-        const { data } = await api.get("Event/homePage")
-        return {
-            ...data,
-            Event: mapDomains(data.Event),
-            EventUpcoming: mapDomains(data.EventUpcoming),
-            EventNeed: mapDomains(data.EventNeed),
-            YourEvent: mapDomains(data.YourEvent ?? []),
-            YourOrganizedEvent: mapDomains(data.YourOrganizedEvent ?? []),
-        }
-    }
-
-    static async EventPage(page: number): Promise<{ Event: IEvent[], totalPages: number }> {
-        const { data } = await api.get(`Event?page=${page}`)
-        return {
-            ...data,
-            Event: mapDomains(data.Event),
-        }
-    }
-// Tous les events en cours/à venir sans pagination — pour la carte
-    static async EventMap(): Promise<IEvent[]> {
-        const { data } = await api.get("event/map")
-        return mapDomains(data)
-    }
     static async OneEvent(id: number): Promise<IEvent> {
         const { data } = await api.get(`Event/${id}`, {
             headers: {

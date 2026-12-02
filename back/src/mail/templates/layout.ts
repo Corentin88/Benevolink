@@ -14,8 +14,6 @@ export type MailTemplateType =
   | 'transfer_declined'
   | 'organization_suspended'
   | 'organization_unsuspended'
-  | 'schedule_change_request'
-  | 'engagement_cancelled'
   | 'notification';
 
 /** E-mail prêt à l'envoi : versions HTML et texte brut. */

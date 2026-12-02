@@ -3,7 +3,6 @@
  * purge J+7 et conservation des preuves. Base benevolink_test, vrais services et Prisma.
  */
 import { Test } from '@nestjs/testing';
-import { HttpException } from '@nestjs/common';
 import type { Socket } from 'socket.io';
 import { PrismaService } from 'prisma/prisma.service';
 import {
@@ -36,25 +35,15 @@ import { ChatReportService } from './chat-report.service';
 import { ChatReportAdminService } from './chat-report-admin.service';
 import { ChatPurgeService } from './chat-purge.service';
 import { anonymizeChatRoles } from './chat-anonymize';
+import { codeOf, fail, H } from 'src/testing/helpers';
 
 jest.setTimeout(60_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.7h.${SUFFIX}@test.fr`;
-const H = 3_600_000;
 const D = 24 * H;
 const ago = (ms: number) =>
   new Date(Math.floor((Date.now() - ms) / 1000) * 1000);
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
-const fail = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('Échec attendu');
-};
 let seq = 0;
 const cid = () => `t7h-${SUFFIX}-${++seq}`.slice(0, 36);
 

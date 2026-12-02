@@ -18,8 +18,8 @@ import {
   GEO_LIMITS,
   ProviderUnavailableError,
 } from 'src/utils/serviceGeoLoc/geo-provider';
+import { H } from 'src/testing/helpers';
 
-const H = 3_600_000;
 const NOW = new Date('2026-11-20T10:00:00Z');
 const at = (h: number) => new Date(NOW.getTime() + h * H);
 const METZ = { lat: 49.12, lng: 6.18, city: 'Metz', addressId: 1 };

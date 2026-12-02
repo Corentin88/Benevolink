@@ -53,13 +53,6 @@ export function displayName(identity: Pick<PublicIdentity, "firstName" | "lastIn
   return initial ? `${first} ${initial.replace(/\.$/, "")}.` : first;
 }
 
-export function initialsOf(identity: Pick<PublicIdentity, "firstName" | "lastInitial"> | null | undefined): string {
-  if (!identity) return "?";
-  const a = identity.firstName?.trim().charAt(0) ?? "";
-  const b = identity.lastInitial?.trim().charAt(0) ?? "";
-  return (a + b).toUpperCase() || "?";
-}
-
 /** « Nouveau bénévole » seulement pour 0 événement réalisé (neutre, jamais dévalorisant). */
 export const experienceLabel = (realizedEvents: number): string =>
   realizedEvents <= 0 ? "Nouveau bénévole" : `${realizedEvents} événement${realizedEvents > 1 ? "s" : ""} réalisé${realizedEvents > 1 ? "s" : ""}`;
@@ -143,8 +136,6 @@ export interface SelectedMention {
   /** Texte inséré, avec le « @ » */
   label: string;
 }
-
-export const EMPTY_MENTIONS: MentionTargets = { users: [], tasks: [], all: false };
 
 /** Identifiants envoyés au serveur : seules les mentions dont le texte est encore présent. */
 export function toMentionTargets(text: string, selected: SelectedMention[]): MentionTargets {

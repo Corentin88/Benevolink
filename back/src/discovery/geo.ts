@@ -82,12 +82,3 @@ export function parseBBox(raw: string): BBox | null {
   if (minLat >= maxLat || minLng >= maxLng) return null;
   return { minLat, minLng, maxLat, maxLng };
 }
-
-/** Distance d'un point au centre, arrondie à 0,1 km ; null si l'un des deux manque. */
-export function distanceFrom(
-  center: LatLng | null,
-  p: LatLng | null,
-): number | null {
-  if (!center || !p) return null;
-  return Math.round(haversineKm(center, p) * 10) / 10;
-}

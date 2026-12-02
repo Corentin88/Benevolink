@@ -31,14 +31,12 @@ import { KarmaService } from './karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { ago } from 'src/testing/helpers';
 
 jest.setTimeout(60_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.6a.${SUFFIX}@test.fr`;
-const H = 3_600_000;
-const ago = (hours: number) =>
-  new Date(Math.floor((Date.now() - hours * H) / 1000) * 1000);
 
 type Who = 'owner' | 'manager' | 'admin' | 'outsider' | 'v1' | 'v2' | 'heir';
 

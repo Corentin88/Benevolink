@@ -19,6 +19,7 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { blockAt } from 'src/testing/concurrency';
 import { ImageAssetService } from './image-asset.service';
+import { codeOf, fail } from 'src/testing/helpers';
 
 const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const mailOf = (n: string) => `${n}.img.${SUFFIX}@test.fr`;
@@ -27,16 +28,6 @@ const file = (name: string, b: Buffer) => ({
   size: b.length,
   buffer: b,
 });
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
-const fail = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('Échec attendu');
-};
 
 type Name = 'owner' | 'manager' | 'outsider' | 'admin';
 

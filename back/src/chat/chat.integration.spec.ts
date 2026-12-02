@@ -25,25 +25,13 @@ import { ChatService } from './chat.service';
 import { ChatPresenceService } from './chat-presence.service';
 import { PrincipalTransferService } from './principal-transfer.service';
 import { anonymizeChatRoles } from './chat-anonymize';
+import { ago, codeOf, fail, H } from 'src/testing/helpers';
 
 jest.setTimeout(30_000);
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.7a.${SUFFIX}@test.fr`;
-const H = 3_600_000;
-const ago = (hours: number) =>
-  new Date(Math.floor((Date.now() - hours * H) / 1000) * 1000);
 const statusOf = (e: unknown) => (e as HttpException).getStatus();
-const codeOf = (e: unknown) =>
-  ((e as HttpException).getResponse() as { code?: string }).code;
-const fail = async (p: Promise<unknown>) => {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('Échec attendu');
-};
 
 type Name =
   | 'owner'

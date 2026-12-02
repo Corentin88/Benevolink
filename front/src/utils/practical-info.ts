@@ -25,6 +25,3 @@ export function cleanPracticalInfo(info: PracticalInfo | null | undefined): Prac
   return Object.keys(out).length > 0 ? out : null;
 }
 
-export function hasPracticalInfo(info: PracticalInfo | null | undefined): boolean {
-  return cleanPracticalInfo(info) !== null;
-}

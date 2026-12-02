@@ -1,15 +1,14 @@
 /// <reference types="cypress" />
 
+import { mockSession } from "../support/mock-session";
+
 // Lots 7h-7j (modération du chat) — tests de RENDU à API simulées (cy.intercept) : ils vérifient
 // l'affichage, les formulaires et les requêtes émises à partir de réponses figées. Ce ne sont PAS
 // des tests de bout en bout : les droits et règles réels sont couverts par les tests d'intégration du back.
 
 
 function session(role: "volunteer" | "admin", id = 1) {
-  // Toute autre requête API : liste vide (évite les redirections 404 de l'intercepteur Axios)
-  cy.intercept({ url: "**", resourceType: "xhr" }, { statusCode: 200, body: [] });
-  cy.intercept("GET", "**/auth/refresh-token", { statusCode: 200, body: { accessToken: `token-${role}`, user: { id, role } } });
-  cy.intercept("GET", "**/notifications/unread-count", { statusCode: 200, body: { count: 0 } });
+  mockSession(role, id);
   cy.intercept("GET", "**/chat/unread-count", { statusCode: 200, body: { total: 0, rooms: 0 } });
   cy.intercept("GET", "**/account", { body: { id, isOrganizer: true } });
 }

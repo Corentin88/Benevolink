@@ -9,11 +9,9 @@ import Modal from "../ui/Modal";
 import { ModalBody, ModalFooter, ModalHeader } from "../ui/ModalSections";
 import RatingInput from "./RatingInput";
 import { ORGANIZATION_CRITERIA } from "./ReviewScores";
+import { formatLongDate } from "../../utils/relative-date";
 
 const TEXT_MAX = 1000;
-
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 const textareaClasses =
   "w-full rounded-xl border border-line-strong bg-surface p-3 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500";
@@ -59,7 +57,7 @@ export function OrganizationReviewModal({ item, onClose }: { item: ReviewWindowI
         <ModalBody className="space-y-4">
           <Alert tone="info">
             Votre avis reste confidentiel jusqu'à ce que l'association ait aussi déposé le sien, ou jusqu'au{" "}
-            {dateFr(item.deadlineAt)}. D'ici là, vous pouvez le modifier. Il n'a aucun effet sur votre karma.
+            {formatLongDate(item.deadlineAt)}. D'ici là, vous pouvez le modifier. Il n'a aucun effet sur votre karma.
           </Alert>
           <div className="space-y-3">
             {ORGANIZATION_CRITERIA.map((c) => (

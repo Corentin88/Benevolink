@@ -3,15 +3,13 @@ import type { KarmaEntry } from "../../interfaces/Engagement";
 import { karmaKind, karmaOriginLabel, signed, type KarmaKind } from "../../utils/engagement";
 import Badge, { type BadgeTone } from "../ui/Badge";
 import Card from "../ui/Card";
+import { formatLongDate } from "../../utils/relative-date";
 
 const KINDS: Record<KarmaKind, { label: string; tone: BadgeTone; icon: typeof Plus; chip: string }> = {
   gain: { label: "Gain", tone: "brand", icon: Plus, chip: "bg-brand-100 text-brand-700" },
   penalty: { label: "Pénalité", tone: "danger", icon: Minus, chip: "bg-red-50 text-red-700" },
   correction: { label: "Correction", tone: "info", icon: RotateCcw, chip: "bg-sky-50 text-sky-800" },
 };
-
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 /** Une ligne du registre : effet réellement appliqué (`applied`) et solde après, sans recalcul. */
 export default function KarmaEntryRow({ entry }: { entry: KarmaEntry }) {
@@ -28,7 +26,7 @@ export default function KarmaEntryRow({ entry }: { entry: KarmaEntry }) {
           <Badge tone={kind.tone}>{kind.label}</Badge>
         </div>
         <p className="text-xs text-ink-subtle mt-0.5 break-words">
-          {dateFr(entry.createdAt)}
+          {formatLongDate(entry.createdAt)}
           {entry.event && <> · {entry.event.name}</>}
         </p>
         {capped && (

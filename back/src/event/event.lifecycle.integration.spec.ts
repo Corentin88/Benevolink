@@ -38,10 +38,10 @@ import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { WaitlistService } from 'src/application/waitlist.service';
 import { WithdrawalService } from 'src/application/withdrawal.service';
 import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
+import { DAY } from 'src/testing/helpers';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3a.${SUFFIX}@test.fr`;
-const DAY = 86_400_000;
 const inDays = (d: number, hours = 0) =>
   new Date(Date.now() + d * DAY + hours * 3_600_000);
 

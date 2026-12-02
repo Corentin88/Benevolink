@@ -5,6 +5,7 @@ import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/Header";
 import Badge, { type BadgeTone } from "../components/ui/Badge";
 import { REVIEW_TODO_LABELS, type ReviewTodoState } from "../utils/engagement";
+import { formatLongDate } from "../utils/relative-date";
 
 // iso en date lisible, pour avoir la date de la notification
 function formaterDate(iso: string | null): string {
@@ -19,9 +20,6 @@ function formaterDate(iso: string | null): string {
   if (diffJ < 365) return `Il y a ${Math.floor(diffJ / 30)} mois`; // si moins de 365 jours, on affiche en mois
   return `Il y a ${Math.floor(diffJ / 365)} an${Math.floor(diffJ / 365) > 1 ? "s" : ""}`; // plus de 365 jours : en années
 }
-
-const dateFr = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 const STATE_TONES: Record<ReviewTodoState, BadgeTone> = { to_do: "warning", done: "brand", expired: "neutral" };
 const SECTIONS: { state: ReviewTodoState; title: string }[] = [
@@ -52,7 +50,7 @@ function FeedbackNotifCard({ notif, onClick }: { notif: FeedbackNotification; on
           <p className="text-xs text-gray-600 mt-2">
             {notif.feedbackDone} / {notif.totalAssigned} bénévole{notif.totalAssigned > 1 ? "s" : ""} évalué
             {notif.feedbackDone > 1 ? "s" : ""}
-            {notif.feedbackMissing > 0 && ` · ${notif.feedbackMissing} à faire avant le ${dateFr(notif.deadlineAt)}`}
+            {notif.feedbackMissing > 0 && ` · ${notif.feedbackMissing} à faire avant le ${formatLongDate(notif.deadlineAt)}`}
             {notif.feedbackExpired > 0 && ` · ${notif.feedbackExpired} non déposée${notif.feedbackExpired > 1 ? "s" : ""} dans le délai`}
           </p>
           {notif.feedbackDone > 0 && (

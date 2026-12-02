@@ -99,11 +99,6 @@ export const SKILL_LEVEL_LABELS: Record<number, string> = {
 };
 
 /** Libellé d'un niveau déclaratif ; les anciennes valeurs 4 et 5 sont affichées « Confirmé ». */
-export function skillLevelLabel(level: number | null | undefined): string {
-  if (level === null || level === undefined) return "Non précisé";
-  return SKILL_LEVEL_LABELS[Math.min(3, Math.max(1, level))] ?? "Non précisé";
-}
-
 /** Valeur enregistrable : 1 à 3 ou `null` (4 et 5 anciens ramenés à 3). */
 export function normalizeSkillLevel(level: number | null | undefined): number | null {
   if (level === null || level === undefined || !Number.isFinite(level) || level < 1) return null;

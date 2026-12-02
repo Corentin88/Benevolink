@@ -1,5 +1,7 @@
 /// <reference types="cypress" />
 
+import { mockSession } from "../support/mock-session";
+
 // Lot 6 (réputation) — tests de RENDU à API simulées (cy.intercept) : ils vérifient l'affichage et
 // la navigation des écrans à partir de réponses d'API figées. Ce ne sont PAS des tests de bout en
 // bout : les règles métier et les droits réels sont couverts par les tests d'intégration du back.
@@ -8,16 +10,7 @@ const SCALE = { initial: 100, min: 0, max: 200, version: 1 };
 const NO_REVIEWS = { count: 0, overall: null, criteria: { organization: null, welcome: null, communication: null } };
 
 /** Session restaurée au chargement (refresh simulé) pour un compte du rôle donné. */
-function session(role: "volunteer" | "admin", id = 1) {
-  // Toute autre requête API : liste vide (évite les redirections 404 de l'intercepteur Axios et
-  // les listes attendues par la navigation : associations, notifications…)
-  cy.intercept({ url: "**", resourceType: "xhr" }, { statusCode: 200, body: [] });
-  cy.intercept("GET", "**/auth/refresh-token", {
-    statusCode: 200,
-    body: { accessToken: `token-${role}`, user: { id, role } },
-  });
-  cy.intercept("GET", "**/notifications/unread-count", { statusCode: 200, body: { count: 0 } });
-}
+const session = (role: "volunteer" | "admin", id = 1) => mockSession(role, id);
 
 describe("Mon engagement (rendu, API simulées)", () => {
   it("nouveau bénévole : états vides, jamais 0/5, karma de départ non présenté comme acquis", () => {
