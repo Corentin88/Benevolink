@@ -19,7 +19,7 @@ import {
   AccountSecurityService,
   hashToken,
 } from './account-security/account-security.service';
-import { SessionService } from './session.service';
+import { SessionService, credentialVersion } from './session.service';
 import { ClubService } from 'src/club/club.service';
 import { ClubMembershipService } from 'src/club/club-membership.service';
 import { ClubNotificationService } from 'src/club/club-notification.service';
@@ -221,7 +221,11 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       });
       expect(after.email_verified_at).toBeInstanceOf(Date);
       await expect(
-        sessions.isActive({ userId: u.userId, role: u.role }),
+        sessions.isActive({
+          userId: u.userId,
+          role: u.role,
+          sv: credentialVersion(after.password),
+        }),
       ).resolves.toEqual({ emailVerified: true });
 
       await expect(security.verifyEmail(token)).rejects.toThrow(
@@ -339,6 +343,9 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         security.resetPassword(previous, 'nouveau-mdp'),
       ).rejects.toThrow(BadRequestException);
 
+      const before = await prisma.user.findUniqueOrThrow({
+        where: { id: u.userId },
+      });
       // Un autre jeton encore valide au moment du reset doit être invalidé
       const other = await insertToken(u.userId, user_token_type.password_reset);
       await expect(
@@ -353,9 +360,27 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       );
       expect(after.refreshToken).toBeNull();
       // Ancienne session (jeton d'accès / refresh) rejetée
+      const oldVersion = credentialVersion(before.password);
+      const newVersion = credentialVersion(after.password);
+      expect(newVersion).not.toBe(oldVersion);
       await expect(
-        sessions.isActive({ userId: u.userId, role: u.role }),
+        sessions.isActive({ userId: u.userId, role: u.role, sv: oldVersion }),
       ).resolves.toBeNull();
+      // Nouvelle connexion : un jeton d'accès émis avant le reset reste refusé
+      await prisma.user.update({
+        where: { id: u.userId },
+        data: { refreshToken: randomBytes(16).toString('hex') },
+      });
+      await expect(
+        sessions.isActive({ userId: u.userId, role: u.role, sv: oldVersion }),
+      ).resolves.toBeNull();
+      await expect(
+        sessions.isActive({ userId: u.userId, role: u.role, sv: newVersion }),
+      ).resolves.not.toBeNull();
+      await prisma.user.update({
+        where: { id: u.userId },
+        data: { refreshToken: null },
+      });
 
       await expect(security.resetPassword(token, 'autre-mdp')).rejects.toThrow(
         BadRequestException,
@@ -409,7 +434,11 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       });
       expect(after.email_verified_at).toBeInstanceOf(Date);
       await expect(
-        sessions.isActive({ userId: u.userId, role: u.role }),
+        sessions.isActive({
+          userId: u.userId,
+          role: u.role,
+          sv: credentialVersion(after.password),
+        }),
       ).resolves.toBeNull(); // sessions révoquées
       await expect(security.verifyEmail(verification)).rejects.toThrow(
         BadRequestException,

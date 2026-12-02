@@ -17,6 +17,7 @@ import {
   user_role,
 } from 'prisma/generated/prisma/enums';
 import { H } from 'src/testing/helpers';
+import { credentialVersion } from 'src/auth/session.service';
 
 const API = process.env.E2E_API_URL;
 const run = API ? describe : describe.skip;
@@ -119,7 +120,11 @@ run('Chat — téléversement réel (backend, volume, ClamAV)', () => {
       });
       ids[name] = u.id;
       tokens[name] = await jwt.signAsync(
-        { userId: u.id, role: user_role.volunteer },
+        {
+          userId: u.id,
+          role: user_role.volunteer,
+          sv: credentialVersion(u.password),
+        },
         { expiresIn: '1h', algorithm: 'HS256' },
       );
     }

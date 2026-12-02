@@ -16,7 +16,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { SessionService } from 'src/auth/session.service';
+import { SessionService, credentialVersion } from 'src/auth/session.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { ApplicationService } from 'src/application/application.service';
 import { WaitlistService } from 'src/application/waitlist.service';
@@ -943,6 +943,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       await sessions.isActive({
         userId: users.v2.userId,
         role: user_role.volunteer,
+        sv: credentialVersion(u.password),
       }),
     ).toBeNull();
     expect(sockets[0].disconnected).toBe(true);
@@ -970,6 +971,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       await sessions.isActive({
         userId: users.v2.userId,
         role: user_role.volunteer,
+        sv: credentialVersion(u.password),
       }),
     ).not.toBeNull();
   });

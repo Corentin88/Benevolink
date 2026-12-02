@@ -99,18 +99,17 @@ export class AccountService {
         'Le nouveau mot de passe doit être différent de l’actuel.',
       );
     }
+    const password = await this.authService.hash(newPassword);
     await this.prisma.user.update({
       where: { id: userId },
-      data: {
-        password: await this.authService.hash(newPassword),
-        refreshToken: null,
-      },
+      data: { password, refreshToken: null },
       select: { id: true },
     });
-    const tokens = await this.authService._createUserTokens({
-      userId,
-      role: account.role,
-    });
+    // Nouvelle version des identifiants : jetons d'accès des autres appareils refusés aussitôt
+    const tokens = await this.authService._createUserTokens(
+      { userId, role: account.role },
+      password,
+    );
     this.accountSecurity.notifyPasswordChanged(userId, account.mail);
     return tokens;
   }

@@ -3,9 +3,13 @@ import { AppModule } from './app.module';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { corsOrigins } from './utils/cors-origins';
 import { PrismaTransactionFilter } from './utils/filters/prisma-transaction.filter';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { configureHttpServer } from './utils/trust-proxy';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Adresse réelle du client derrière nginx (limitation de fréquence par IP), sans X-Powered-By
+  await configureHttpServer(app);
   app.enableCors({
     // FRONTEND_URL et, en local, son alias localhost / 127.0.0.1 (une session par hôte)
     origin: corsOrigins(process.env.FRONTEND_URL),

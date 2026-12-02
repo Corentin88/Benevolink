@@ -2,6 +2,7 @@
  * Limitation de fréquence sur /auth/login et /auth/signup — tests HTTP.
  * Vrais AuthGuard/RolesGuard/ThrottlerGuard et AuthController ; services simulés.
  */
+import { randomBytes } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
@@ -16,8 +17,12 @@ import { AuthController, LOGIN_LIMIT, SIGNUP_LIMIT } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UserService } from 'src/user/user.service';
 import { AccountSecurityService } from './account-security/account-security.service';
+import { configureHttpServer, TrustedProxies } from 'src/utils/trust-proxy';
 
-const SECRET = 'test-secret-throttle';
+// Valeurs sensibles générées en mémoire à chaque exécution (jamais écrites dans le dépôt)
+const SECRET = randomBytes(32).toString('base64url');
+const WRONG_PASSWORD = randomBytes(12).toString('base64url');
+const SIGNUP_PASSWORD = randomBytes(16).toString('base64url');
 
 describe('Limitation de fréquence /auth (HTTP)', () => {
   let app: INestApplication<App>;
@@ -33,16 +38,25 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
     create: jest.fn().mockResolvedValue({ id: 1 }),
   };
 
-  const badLogin = { mail: 'inconnu@example.org', password: 'mauvais-mdp' };
+  const badLogin = { mail: 'inconnu@example.org', password: WRONG_PASSWORD };
   const signupBody = (i: number) => ({
     mail: `compte${i}@example.org`,
-    password: 'motdepasse-solide',
+    password: SIGNUP_PASSWORD,
     role: 'volunteer',
     profil: { first_name: 'A', last_name: 'B' },
   });
 
-  // Nouvelle application (donc compteurs remis à zéro) pour chaque test
-  beforeEach(async () => {
+  // Le client de test (supertest) se connecte en boucle locale : il joue le rôle du pair TCP
+  const LOOPBACK = ['127.0.0.1', '::1'];
+  // nginx de Docker (le pair de test n'est PAS celui-ci : accès direct d'un autre conteneur)
+  const NGINX_ONLY = ['172.29.0.5'];
+  let stopRefresh: () => void = () => undefined;
+
+  /**
+   * Nouvelle application (donc compteurs remis à zéro), avec la configuration HTTP de main.ts.
+   * `trusted` : proxys de confiance (TRUSTED_PROXIES) ; vide = aucun, comme sans la variable.
+   */
+  const build = async (trusted: string[]) => {
     jest.clearAllMocks();
     process.env.SECRET_KEY = SECRET;
     const moduleRef = await Test.createTestingModule({
@@ -62,7 +76,10 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
             isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
           },
         },
-        { provide: AuthService, useValue: {} },
+        {
+          provide: AuthService,
+          useValue: { verifyLoginPassword: jest.fn().mockResolvedValue(false) },
+        },
         { provide: UserService, useValue: userService },
         {
           provide: AccountSecurityService,
@@ -72,6 +89,11 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
     }).compile();
 
     app = moduleRef.createNestApplication();
+    // Instance Express : même réglage que main.ts (NestExpressApplication.set / disable)
+    stopRefresh = await configureHttpServer(
+      app.getHttpAdapter().getInstance(),
+      trusted,
+    );
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
@@ -80,9 +102,14 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
       }),
     );
     await app.init();
-  });
+  };
 
-  afterEach(() => app.close());
+  beforeEach(() => build(LOOPBACK));
+
+  afterEach(async () => {
+    stopRefresh();
+    await app.close();
+  });
 
   it(`POST /auth/login : ${LOGIN_LIMIT} tentatives acceptées puis 429`, async () => {
     for (let i = 0; i < LOGIN_LIMIT; i++) {
@@ -152,5 +179,88 @@ describe('Limitation de fréquence /auth (HTTP)', () => {
       .post('/auth/login')
       .send(badLogin)
       .expect(429);
+  });
+
+  describe('derrière le proxy nginx (X-Forwarded-For)', () => {
+    // Adresses de documentation (RFC 5737), publiques : jamais traitées comme proxys
+    const clientA = '203.0.113.10';
+    const clientB = '198.51.100.20';
+    const login = (forwardedFor: string) =>
+      request(app.getHttpServer())
+        .post('/auth/login')
+        .set('X-Forwarded-For', forwardedFor)
+        .send(badLogin);
+
+    it('nginx non reconnu comme proxy de confiance : tous les visiteurs partagent son compteur (constat S1)', async () => {
+      await app.close();
+      await build([]);
+      for (let i = 0; i < LOGIN_LIMIT; i++) await login(clientA).expect(400);
+      // Un autre visiteur est bloqué par les échecs du premier : déni de service de la connexion
+      await login(clientB).expect(429);
+    });
+
+    it('chaque client a son propre compteur', async () => {
+      for (let i = 0; i < LOGIN_LIMIT; i++) await login(clientA).expect(400);
+      await login(clientA).expect(429);
+      await login(clientB).expect(400);
+    });
+
+    it('chaîne X-Forwarded-For : seule la dernière adresse (écrite par nginx) est retenue', async () => {
+      for (let i = 0; i < LOGIN_LIMIT; i++)
+        await login(`192.0.2.${i + 1}, ${clientA}`).expect(400);
+      await login(`192.0.2.99, ${clientA}`).expect(429);
+    });
+
+    it('accès direct depuis un réseau privé (pair ≠ nginx) : X-Forwarded-For ignoré, aucun contournement', async () => {
+      await app.close();
+      await build(NGINX_ONLY);
+      // Chaque requête prétend venir d'un visiteur différent : toutes comptées sous le pair réel
+      for (let i = 0; i < LOGIN_LIMIT; i++)
+        await login(`203.0.113.${i + 1}`).expect(400);
+      await login('198.51.100.99').expect(429);
+    });
+  });
+});
+
+describe('TrustedProxies (TRUSTED_PROXIES)', () => {
+  it('nom de conteneur résolu ; seul le pair direct (rang 0) est de confiance', async () => {
+    const proxies = new TrustedProxies(['benevolink-frontend-1'], () =>
+      Promise.resolve(['172.29.0.5']),
+    );
+    await proxies.refresh();
+    expect(proxies.trust('172.29.0.5', 0)).toBe(true);
+    expect(proxies.trust('::ffff:172.29.0.5', 0)).toBe(true);
+    expect(proxies.trust('172.29.0.5', 1)).toBe(false);
+    // Autre conteneur d'un réseau privé partagé (phpMyAdmin, MariaDB…)
+    expect(proxies.trust('172.19.0.4', 0)).toBe(false);
+  });
+
+  it('conteneur recréé : nouvelle adresse adoptée, ancienne oubliée ; nom introuvable = aucune confiance', async () => {
+    let current: string[] | null = ['172.29.0.5'];
+    const proxies = new TrustedProxies(['benevolink-frontend-1'], () =>
+      current
+        ? Promise.resolve(current)
+        : Promise.reject(new Error('ENOTFOUND')),
+    );
+    await proxies.refresh();
+    current = ['172.29.0.9'];
+    await proxies.refresh();
+    expect(proxies.trust('172.29.0.5', 0)).toBe(false);
+    expect(proxies.trust('172.29.0.9', 0)).toBe(true);
+    current = null;
+    await proxies.refresh();
+    expect(proxies.trust('172.29.0.9', 0)).toBe(false);
+  });
+
+  it('adresses IP acceptées telles quelles, sans résolution ; aucune entrée = aucune confiance', async () => {
+    const resolve = jest.fn();
+    const proxies = new TrustedProxies(['10.0.0.2', '::1'], resolve);
+    await proxies.refresh();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(proxies.trust('10.0.0.2', 0)).toBe(true);
+    expect(proxies.trust('::1', 0)).toBe(true);
+    const none = new TrustedProxies([]);
+    await none.refresh();
+    expect(none.trust('127.0.0.1', 0)).toBe(false);
   });
 });

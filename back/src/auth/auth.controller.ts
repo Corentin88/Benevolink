@@ -116,17 +116,19 @@ export class AuthController {
       const user: user | null = await this.userService.findByEmailOrThrow(
         body.mail,
       );
-      if (user === null) throw new NotFoundException('Email not found');
-
-      if (!(await this.authService.compare(user.password, body.password)))
-        throw new Error();
+      // Compte inconnu : même vérification Argon2 (empreinte factice), même délai, même erreur
+      const valid = await this.authService.verifyLoginPassword(
+        user?.password,
+        body.password,
+      );
+      if (!user || !valid) throw new Error();
       // Lot 7i : suspension individuelle — révélée seulement après un mot de passe correct
       if (user.suspended_at) throw accountSuspended();
 
       const payload = { userId: user.id, role: user.role };
 
       const { accessToken, refreshToken } =
-        await this.authService._createUserTokens(payload);
+        await this.authService._createUserTokens(payload, user.password);
 
       this.authService.insertCookie('refresh_token', refreshToken, response);
       return { accessToken, user: toSessionUser(user) };
@@ -179,7 +181,7 @@ export class AuthController {
       //generate tokens
       const payload = { userId: user.id, role: user.role };
       const { accessToken, refreshToken } =
-        await this.authService._createUserTokens(payload);
+        await this.authService._createUserTokens(payload, user.password);
       // insert new refreshToken in user info in DB
       this.authService.insertCookie('refresh_token', refreshToken, response);
 

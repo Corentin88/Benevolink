@@ -19,6 +19,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
+      # Seul proxy dont X-Forwarded-For est cru (limitation de fréquence par visiteur) : le nginx du
+      # frontend, désigné par son nom de conteneur (unique sur l'hôte ; un nom de service pourrait
+      # être repris par un autre projet du réseau partagé sgbd_default)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-benevolink-frontend-1}
       # Lot 7g : fichiers privés (volume persistant) et antivirus du réseau interne
       FILE_STORAGE_DIR: /data/files
       CLAMAV_HOST: clamav
