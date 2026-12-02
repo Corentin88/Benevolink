@@ -31,6 +31,7 @@ import {
 } from './dto/review.dto';
 import { ReviewModerationService } from './review-moderation.service';
 import { ReviewService } from './review.service';
+import { ReviewQueryService } from './review-query.service';
 
 /**
  * Évaluations réciproques (lot 6c). Chaque route contrôle elle-même la partie (bénévole ou
@@ -41,6 +42,7 @@ import { ReviewService } from './review.service';
 export class ReviewController {
   constructor(
     private readonly reviews: ReviewService,
+    private readonly queries: ReviewQueryService,
     private readonly moderation: ReviewModerationService,
   ) {}
 
@@ -48,7 +50,7 @@ export class ReviewController {
   /** Remplace `GET /feedback/notifications` (page « Évaluations à faire »). */
   @Get('reviews/organizer/to-do')
   organizerToDo(@Req() req: AuthenticatedRequest) {
-    return this.reviews.organizerToDo(req.user);
+    return this.queries.organizerToDo(req.user);
   }
 
   @Get('event/:eventId/reviews/volunteers')
@@ -56,7 +58,7 @@ export class ReviewController {
     @Req() req: AuthenticatedRequest,
     @Param('eventId', ParseIntPipe) eventId: number,
   ) {
-    return this.reviews.eventVolunteers(eventId, req.user);
+    return this.queries.eventVolunteers(eventId, req.user);
   }
 
   @Post('event/:eventId/reviews/volunteers/:userId')
@@ -77,7 +79,7 @@ export class ReviewController {
     @Param('userId', ParseIntPipe) userId: number,
     @Query() query: ReviewListQueryDto,
   ) {
-    return this.reviews.volunteerReviewsForEvent(
+    return this.queries.volunteerReviewsForEvent(
       eventId,
       userId,
       req.user,
@@ -97,7 +99,7 @@ export class ReviewController {
 
   @Get('reviews/mine')
   mine(@Req() req: AuthenticatedRequest, @Query() query: ReviewListQueryDto) {
-    return this.reviews.mine(req.user, query);
+    return this.queries.mine(req.user, query);
   }
 
   @Get('reviews/reports/mine')
@@ -176,7 +178,7 @@ export class ReviewController {
     @Param('id', ParseIntPipe) id: number,
     @Query() query: ReviewListQueryDto,
   ) {
-    return this.reviews.organizationReviews(id, req.user, query);
+    return this.queries.organizationReviews(id, req.user, query);
   }
 }
 

@@ -21,6 +21,7 @@ import {
 } from './account-security/account-security.service';
 import { SessionService } from './session.service';
 import { ClubService } from 'src/club/club.service';
+import { ClubMembershipService } from 'src/club/club-membership.service';
 import { ClubNotificationService } from 'src/club/club-notification.service';
 import {
   AuthUser,
@@ -62,6 +63,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
   let security: AccountSecurityService;
   let sessions: SessionService;
   let clubs: ClubService;
+  let membership: ClubMembershipService;
   let addressId: number;
 
   const mail = {
@@ -162,6 +164,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         AccountSecurityService,
         SessionService,
         ClubService,
+        ClubMembershipService,
         ClubNotificationService,
         ResourceAccessService,
         { provide: MailService, useValue: mail },
@@ -174,6 +177,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
     security = moduleRef.get(AccountSecurityService);
     sessions = moduleRef.get(SessionService);
     clubs = moduleRef.get(ClubService);
+    membership = moduleRef.get(ClubMembershipService);
     await purgeTestData();
     const address = await prisma.address.create({
       data: { city: 'Metz', postal_code: '57000', country: 'France' },
@@ -532,7 +536,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
 
     it('invitation : e-mail à l’invité ; acceptation refusée tant que non vérifié, puis e-mail au propriétaire', async () => {
       const invitee = await createUser('invite', false);
-      const invitation = await clubs.createInvitation(
+      const invitation = await membership.createInvitation(
         orgId,
         invitee.mail,
         owner,
@@ -545,7 +549,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       );
 
       const refused = await errorBody(
-        clubs.acceptInvitation(invitation.id, invitee),
+        membership.acceptInvitation(invitation.id, invitee),
       );
       expect(refused.body.code).toBe('EMAIL_NOT_VERIFIED');
       const pending = await prisma.organization_invitation.findUniqueOrThrow({
@@ -558,7 +562,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         data: { email_verified_at: new Date() },
       });
       await expect(
-        clubs.acceptInvitation(invitation.id, invitee),
+        membership.acceptInvitation(invitation.id, invitee),
       ).resolves.toMatchObject({ organizationId: orgId, role: 'manager' });
       await waitFor(
         () => sentTo(owner.mail, 'invitation_accepted').length === 1,
@@ -567,7 +571,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
 
     it('invitation vers une adresse sans compte : invite à créer un compte', async () => {
       const unknown = mailOf('sans-compte');
-      await clubs.createInvitation(orgId, unknown, owner);
+      await membership.createInvitation(orgId, unknown, owner);
       await waitFor(() => sentTo(unknown, 'manager_invitation').length === 1);
       const [, rendered] = sentTo(unknown, 'manager_invitation')[0];
       expect(rendered.text).toContain('créez-en un avec cette adresse');
@@ -577,8 +581,12 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
 
     it('refus d’invitation : e-mail au propriétaire', async () => {
       const u = await createUser('refus', true);
-      const invitation = await clubs.createInvitation(orgId, u.mail, owner);
-      await clubs.declineInvitation(invitation.id, u);
+      const invitation = await membership.createInvitation(
+        orgId,
+        u.mail,
+        owner,
+      );
+      await membership.declineInvitation(invitation.id, u);
       await waitFor(
         () => sentTo(owner.mail, 'invitation_declined').length === 1,
       );
@@ -587,7 +595,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
     it('un échec SMTP n’annule ni l’invitation ni le transfert', async () => {
       mail.send.mockRejectedValue(new Error('SMTP indisponible'));
       const target = await createUser('smtp-echec', true);
-      const invitation = await clubs.createInvitation(
+      const invitation = await membership.createInvitation(
         orgId,
         target.mail,
         owner,
@@ -599,8 +607,12 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         }),
       ).toBe(1);
 
-      await clubs.acceptInvitation(invitation.id, target);
-      const transfer = await clubs.requestTransfer(orgId, target.userId, owner);
+      await membership.acceptInvitation(invitation.id, target);
+      const transfer = await membership.requestTransfer(
+        orgId,
+        target.userId,
+        owner,
+      );
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(
         await prisma.organization_ownership_transfer.findUniqueOrThrow({
@@ -608,7 +620,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
         }),
       ).toMatchObject({ status: 'pending' });
       // Nettoyage : le transfert reste en attente, on l'annule
-      await clubs.cancelTransfer(orgId, owner);
+      await membership.cancelTransfer(orgId, owner);
     });
 
     it('transfert : demande au destinataire, refus à l’ancien propriétaire', async () => {
@@ -616,7 +628,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       await prisma.organization_manager.create({
         data: { organization_id: orgId, user_id: manager.userId },
       });
-      const transfer = await clubs.requestTransfer(
+      const transfer = await membership.requestTransfer(
         orgId,
         manager.userId,
         owner,
@@ -624,7 +636,7 @@ describe('Sécurité du compte et e-mails (intégration)', () => {
       await waitFor(
         () => sentTo(manager.mail, 'transfer_requested').length === 1,
       );
-      await clubs.declineTransfer(transfer.id, manager);
+      await membership.declineTransfer(transfer.id, manager);
       await waitFor(() => sentTo(owner.mail, 'transfer_declined').length === 1);
     });
 

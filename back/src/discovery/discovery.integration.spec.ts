@@ -33,7 +33,7 @@ import { variantKey } from 'src/antivirus/image-pipeline.service';
 import { blockAt } from 'src/testing/concurrency';
 import { fakeClamd } from 'src/antivirus/testing/fake-clamd';
 import { png } from 'src/antivirus/testing/fixtures';
-import { ReviewService } from 'src/review/review.service';
+import { ReviewQueryService } from 'src/review/review-query.service';
 import {
   geoProvider,
   ProviderUnavailableError,
@@ -240,7 +240,7 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
         DiscoveryService,
         HomeService,
         {
-          provide: ReviewService,
+          provide: ReviewQueryService,
           useValue: { volunteerToDoCount: () => Promise.resolve(0) },
         },
         FavoritesService,

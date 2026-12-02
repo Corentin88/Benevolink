@@ -31,12 +31,16 @@ import {
 import { ScheduleService } from 'src/schedule/schedule.service';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
 import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
+import { ApplicationQueryService } from 'src/application/application-query.service';
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { NotificationService } from './notification.service';
 import { notify } from './notify';
 import { EmailOutboxService, OUTBOX } from './email-outbox.service';
 import { MailService } from 'src/mail/mail.service';
 import { DEFAULT_MAIL_FROM, type MailConfig } from 'src/mail/mail.config';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(30_000);
 
@@ -57,6 +61,8 @@ describe('Notifications internes (intégration)', () => {
   let schedule: ScheduleService;
   let reconfirmations: ReconfirmationService;
   let apps: ApplicationService;
+  let waitlists: WaitlistService;
+  let withdrawals: WithdrawalService;
   let attendance: AttendanceService;
   let notifications: NotificationService;
   let orgId: number;
@@ -198,9 +204,13 @@ describe('Notifications internes (intégration)', () => {
       providers: [
         TaskService,
         EventService,
+        RewardSyncService,
         ScheduleService,
         ReconfirmationService,
         ApplicationService,
+        WaitlistService,
+        WithdrawalService,
+        ApplicationQueryService,
         AttendanceService,
         NotificationService,
         ResourceAccessService,
@@ -232,6 +242,8 @@ describe('Notifications internes (intégration)', () => {
     schedule = moduleRef.get(ScheduleService);
     reconfirmations = moduleRef.get(ReconfirmationService);
     apps = moduleRef.get(ApplicationService);
+    waitlists = moduleRef.get(WaitlistService);
+    withdrawals = moduleRef.get(WithdrawalService);
     attendance = moduleRef.get(AttendanceService);
     notifications = moduleRef.get(NotificationService);
     await purge();
@@ -356,7 +368,7 @@ describe('Notifications internes (intégration)', () => {
       where: { id: holder.id },
       data: { status: assignment_status.cancelled, active_slot_id: null },
     });
-    const offer = await apps.offerSeat(B, {}, users.owner);
+    const offer = await waitlists.offerSeat(B, {}, users.owner);
     const [o] = await notes(users.v1, 'waitlist_offer');
     expect(o).toMatchObject({
       resource_id: offer.id,
@@ -395,7 +407,11 @@ describe('Notifications internes (intégration)', () => {
         end: new Date(Date.now() + 8 * H),
       },
     });
-    await apps.withdrawAssignment(mission.id, { reason: 'Malade' }, users.v3);
+    await withdrawals.withdrawAssignment(
+      mission.id,
+      { reason: 'Malade' },
+      users.v3,
+    );
     const [late] = await notes(users.owner, 'late_withdrawal_review');
     expect(late.link).toBe(`/event/${eventId}/candidatures`);
     expect(late.body).not.toContain('Malade');

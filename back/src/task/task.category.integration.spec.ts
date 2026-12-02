@@ -31,6 +31,7 @@ import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import type { CreateTaskDto } from './dto/create-task.dto';
 import { TaskService } from './task.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(120_000);
 
@@ -151,6 +152,7 @@ describe('Catégorie de mission (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         EventService,
+        RewardSyncService,
         TaskService,
         ResourceAccessService,
         KarmaService,

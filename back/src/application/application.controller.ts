@@ -18,10 +18,13 @@ import type { Response } from 'express';
 import { user_role } from 'prisma/generated/prisma/enums';
 import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { Roles } from 'src/utils/decorators/roles.decorators';
+import { ApplicationService } from './application.service';
+import { ApplicationQueryService } from './application-query.service';
+import { WaitlistService } from './waitlist.service';
 import {
-  ApplicationService,
+  WithdrawalService,
   type UploadedJustification,
-} from './application.service';
+} from './withdrawal.service';
 import { ATTACHMENT_MAX_BYTES } from './application-rules';
 import {
   ApplyDto,
@@ -39,7 +42,12 @@ import {
 @Controller()
 @Roles(user_role.admin, user_role.volunteer)
 export class ApplicationController {
-  constructor(private readonly applications: ApplicationService) {}
+  constructor(
+    private readonly applications: ApplicationService,
+    private readonly waitlists: WaitlistService,
+    private readonly withdrawals: WithdrawalService,
+    private readonly queries: ApplicationQueryService,
+  ) {}
 
   // ------------------------------ Bénévole ------------------------------
 
@@ -55,7 +63,7 @@ export class ApplicationController {
   @Get('applications/mine')
   mine(@Req() req: AuthenticatedRequest, @Query('eventId') eventId?: string) {
     const parsed = eventId ? Number.parseInt(eventId, 10) : undefined;
-    return this.applications.mine(
+    return this.queries.mine(
       req.user,
       Number.isInteger(parsed) && parsed! > 0 ? parsed : undefined,
     );
@@ -77,7 +85,7 @@ export class ApplicationController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: WithdrawAssignmentDto,
   ) {
-    return this.applications.withdrawAssignment(id, dto, req.user);
+    return this.withdrawals.withdrawAssignment(id, dto, req.user);
   }
 
   /** Justificatif (multipart, champ `file`) : PDF / PNG / JPEG, 2 Mo, gardé en mémoire puis en base. */
@@ -92,7 +100,7 @@ export class ApplicationController {
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: UploadedJustification | undefined,
   ) {
-    return this.applications.addAttachment(id, file, req.user);
+    return this.withdrawals.addAttachment(id, file, req.user);
   }
 
   /** Téléchargement privé : jamais affiché dans le navigateur, jamais mis en cache. */
@@ -102,7 +110,7 @@ export class ApplicationController {
     @Param('id', ParseIntPipe) id: number,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const file = await this.applications.getAttachment(id, req.user);
+    const file = await this.withdrawals.getAttachment(id, req.user);
     res.set({
       'Content-Type': file.mimeType,
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
@@ -118,7 +126,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.acceptOffer(id, req.user);
+    return this.waitlists.acceptOffer(id, req.user);
   }
 
   @Post('waitlist-offers/:id/decline')
@@ -127,7 +135,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.declineOffer(id, req.user);
+    return this.waitlists.declineOffer(id, req.user);
   }
 
   // ------------------------------ Équipe de l'association (lot 4b) ------------------------------
@@ -137,7 +145,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.eventApplications(id, req.user);
+    return this.queries.eventApplications(id, req.user);
   }
 
   @Get('event/:id/withdrawals')
@@ -145,7 +153,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.eventWithdrawals(id, req.user);
+    return this.queries.eventWithdrawals(id, req.user);
   }
 
   @Post('applications/:id/decision')
@@ -164,7 +172,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.cancelOffer(id, req.user);
+    return this.waitlists.cancelOffer(id, req.user);
   }
 
   @Get('task-slot/:id/waitlist')
@@ -172,7 +180,7 @@ export class ApplicationController {
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.applications.waitlist(id, req.user);
+    return this.waitlists.waitlist(id, req.user);
   }
 
   @Post('task-slot/:id/waitlist/offer')
@@ -181,7 +189,7 @@ export class ApplicationController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: OfferSeatDto,
   ) {
-    return this.applications.offerSeat(id, dto, req.user);
+    return this.waitlists.offerSeat(id, dto, req.user);
   }
 
   @Post('withdrawals/:id/review')
@@ -191,6 +199,6 @@ export class ApplicationController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: ReviewWithdrawalDto,
   ) {
-    return this.applications.reviewWithdrawal(id, dto, req.user);
+    return this.withdrawals.reviewWithdrawal(id, dto, req.user);
   }
 }

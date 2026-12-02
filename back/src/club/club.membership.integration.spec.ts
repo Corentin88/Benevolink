@@ -13,6 +13,7 @@ import {
 import { PrismaService } from 'prisma/prisma.service';
 import { organization_status, user_role } from 'prisma/generated/prisma/enums';
 import { ClubService } from './club.service';
+import { ClubMembershipService } from './club-membership.service';
 import { AddressService } from '../address/address.service';
 import { DomainService } from '../domain/domain.service';
 import { UserService } from '../user/user.service';
@@ -29,6 +30,7 @@ const mailOf = (name: string) => `${name}.2a.${SUFFIX}@test.fr`;
 describe('Associations — gestionnaires, invitations, transferts, statuts (intégration)', () => {
   let prisma: PrismaService;
   let clubs: ClubService;
+  let membership: ClubMembershipService;
   let access: ResourceAccessService;
 
   const users: Record<
@@ -86,6 +88,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
     const moduleRef = await Test.createTestingModule({
       providers: [
         ClubService,
+        ClubMembershipService,
         ResourceAccessService,
         PrismaService,
         { provide: AddressService, useValue: {} },
@@ -104,6 +107,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
     }).compile();
     prisma = moduleRef.get(PrismaService);
     clubs = moduleRef.get(ClubService);
+    membership = moduleRef.get(ClubMembershipService);
     access = moduleRef.get(ResourceAccessService);
     await purgeTestData();
 
@@ -155,7 +159,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
     });
 
     it('le propriétaire invite (e-mail normalisé, expiration à 7 jours)', async () => {
-      const inv = await clubs.createInvitation(
+      const inv = await membership.createInvitation(
         orgId,
         ` ${mailOf('invitee')} `,
         users.owner,
@@ -169,28 +173,28 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
 
     it('409 si une invitation est déjà en attente pour ce mail', async () => {
       await expect(
-        clubs.createInvitation(orgId, mailOf('invitee'), users.owner),
+        membership.createInvitation(orgId, mailOf('invitee'), users.owner),
       ).rejects.toThrow(ConflictException);
     });
 
     it('409 si la personne invitée est déjà membre', async () => {
       await expect(
-        clubs.createInvitation(orgId, mailOf('manager'), users.owner),
+        membership.createInvitation(orgId, mailOf('manager'), users.owner),
       ).rejects.toThrow(ConflictException);
     });
 
     it('un gestionnaire ne peut ni inviter, ni lister les invitations, ni archiver, ni transférer (403)', async () => {
       await expect(
-        clubs.createInvitation(orgId, mailOf('other'), users.manager),
+        membership.createInvitation(orgId, mailOf('other'), users.manager),
       ).rejects.toThrow(ForbiddenException);
-      await expect(clubs.listInvitations(orgId, users.manager)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        membership.listInvitations(orgId, users.manager),
+      ).rejects.toThrow(ForbiddenException);
       await expect(clubs.archive(orgId, users.manager)).rejects.toThrow(
         ForbiddenException,
       );
       await expect(
-        clubs.requestTransfer(orgId, users.outsider.userId, users.manager),
+        membership.requestTransfer(orgId, users.outsider.userId, users.manager),
       ).rejects.toThrow(ForbiddenException);
     });
 
@@ -207,21 +211,21 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       await expect(
         clubs.update(orgId, { name: 'x' } as never, users.outsider),
       ).rejects.toThrow(ForbiddenException);
-      await expect(clubs.getManagers(orgId, users.outsider)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        membership.getManagers(orgId, users.outsider),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('mail des membres visible du seul propriétaire', async () => {
-      const asOwner = await clubs.getManagers(orgId, users.owner);
-      const asManager = await clubs.getManagers(orgId, users.manager);
+      const asOwner = await membership.getManagers(orgId, users.owner);
+      const asManager = await membership.getManagers(orgId, users.manager);
       expect(asOwner.map((m) => m.role)).toEqual(['owner', 'manager']);
       expect(asOwner[1].mail).toBe(mailOf('manager'));
       expect(asManager.every((m) => m.mail === undefined)).toBe(true);
     });
 
     it('le destinataire voit son invitation (mail insensible à la casse)', async () => {
-      const mine = await clubs.myInvitations(users.invitee);
+      const mine = await membership.myInvitations(users.invitee);
       expect(mine.map((i) => i.id)).toContain(invitationId);
       expect(mine.find((i) => i.id === invitationId)?.organization.id).toBe(
         orgId,
@@ -230,18 +234,18 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
 
     it('403 si le mail du compte connecté diffère', async () => {
       await expect(
-        clubs.acceptInvitation(invitationId, users.outsider),
+        membership.acceptInvitation(invitationId, users.outsider),
       ).rejects.toThrow(ForbiddenException);
     });
 
     it('acceptation concurrente : une seule réussit, la suivante → 409', async () => {
       const results = await Promise.allSettled([
-        clubs.acceptInvitation(invitationId, users.invitee),
-        clubs.acceptInvitation(invitationId, users.invitee),
+        membership.acceptInvitation(invitationId, users.invitee),
+        membership.acceptInvitation(invitationId, users.invitee),
       ]);
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
       await expect(
-        clubs.acceptInvitation(invitationId, users.invitee),
+        membership.acceptInvitation(invitationId, users.invitee),
       ).rejects.toThrow(ConflictException);
       const rows = await prisma.organization_manager.count({
         where: { organization_id: orgId, user_id: users.invitee.userId },
@@ -262,27 +266,31 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
         },
       });
       await expect(
-        clubs.acceptInvitation(expired.id, users.outsider),
+        membership.acceptInvitation(expired.id, users.outsider),
       ).rejects.toThrow(GoneException);
     });
 
     it('révocation par le propriétaire puis 409 à l’acceptation', async () => {
-      const inv = await clubs.createInvitation(
+      const inv = await membership.createInvitation(
         orgId,
         mailOf('outsider'),
         users.owner,
       );
-      await clubs.revokeInvitation(orgId, inv.id, users.owner);
+      await membership.revokeInvitation(orgId, inv.id, users.owner);
       await expect(
-        clubs.acceptInvitation(inv.id, users.outsider),
+        membership.acceptInvitation(inv.id, users.outsider),
       ).rejects.toThrow(ConflictException);
     });
 
     it('un gestionnaire peut quitter, mais pas retirer un autre gestionnaire', async () => {
       await expect(
-        clubs.removeManager(orgId, users.manager.userId, users.invitee),
+        membership.removeManager(orgId, users.manager.userId, users.invitee),
       ).rejects.toThrow(ForbiddenException);
-      await clubs.removeManager(orgId, users.invitee.userId, users.invitee);
+      await membership.removeManager(
+        orgId,
+        users.invitee.userId,
+        users.invitee,
+      );
       expect(
         await access.getOrganizationRole(orgId, users.invitee.userId),
       ).toBeNull();
@@ -302,12 +310,12 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
 
     it('400 vers un non-gestionnaire', async () => {
       await expect(
-        clubs.requestTransfer(orgId, users.outsider.userId, users.owner),
+        membership.requestTransfer(orgId, users.outsider.userId, users.owner),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('demande vers un gestionnaire puis 409 si une demande est en attente', async () => {
-      const t = await clubs.requestTransfer(
+      const t = await membership.requestTransfer(
         orgId,
         users.manager.userId,
         users.owner,
@@ -315,20 +323,20 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       transferId = t.id;
       expect(t.status).toBe('pending');
       await expect(
-        clubs.requestTransfer(orgId, users.manager.userId, users.owner),
+        membership.requestTransfer(orgId, users.manager.userId, users.owner),
       ).rejects.toThrow(ConflictException);
     });
 
     it('seul le destinataire peut accepter (403)', async () => {
       await expect(
-        clubs.acceptTransfer(transferId, users.outsider),
+        membership.acceptTransfer(transferId, users.outsider),
       ).rejects.toThrow(ForbiddenException);
-      const mine = await clubs.myTransfers(users.manager);
+      const mine = await membership.myTransfers(users.manager);
       expect(mine.map((t) => t.id)).toContain(transferId);
     });
 
     it('acceptation : un seul propriétaire, l’ancien devient gestionnaire', async () => {
-      await clubs.acceptTransfer(transferId, users.manager);
+      await membership.acceptTransfer(transferId, users.manager);
       const org = await prisma.organization.findUniqueOrThrow({
         where: { id: orgId },
         select: {
@@ -348,7 +356,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       expect(transfer.decided_at).not.toBeNull();
       // Une seconde acceptation est refusée
       await expect(
-        clubs.acceptTransfer(transferId, users.manager),
+        membership.acceptTransfer(transferId, users.manager),
       ).rejects.toThrow(ConflictException);
     });
 
@@ -360,11 +368,15 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
     });
 
     it('annulation par le propriétaire', async () => {
-      await clubs.requestTransfer(orgId, users.owner.userId, users.manager);
-      await clubs.cancelTransfer(orgId, users.manager);
-      await expect(clubs.cancelTransfer(orgId, users.manager)).rejects.toThrow(
-        NotFoundException,
+      await membership.requestTransfer(
+        orgId,
+        users.owner.userId,
+        users.manager,
       );
+      await membership.cancelTransfer(orgId, users.manager);
+      await expect(
+        membership.cancelTransfer(orgId, users.manager),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -463,7 +475,11 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       await prisma.organization_manager.create({
         data: { organization_id: orgId, user_id: users.manager.userId },
       });
-      await clubs.requestTransfer(orgId, users.manager.userId, users.owner);
+      await membership.requestTransfer(
+        orgId,
+        users.manager.userId,
+        users.owner,
+      );
       // Motif résiduel en base : ne doit jamais fuiter vers le public
       await prisma.organization.update({
         where: { id: orgId },
@@ -518,7 +534,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
     afterAll(clear);
 
     it('invitation : invité notifié (compte existant), réponse notifiée au propriétaire, sans e-mail en double', async () => {
-      const inv = await clubs.createInvitation(
+      const inv = await membership.createInvitation(
         orgId,
         mailOf('outsider'),
         users.owner,
@@ -532,7 +548,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       expect(received.email).toBeNull(); // e-mail direct d'invitation inchangé
       expect(await notes(users.owner)).toHaveLength(0); // auteur exclu
 
-      await clubs.declineInvitation(inv.id, users.outsider);
+      await membership.declineInvitation(inv.id, users.outsider);
       const [answer] = await notes(users.owner);
       expect(answer).toMatchObject({
         kind: 'organization_invitation_answered',
@@ -542,13 +558,13 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       expect(answer.body).not.toContain('outsider'); // aucune identité de tiers
       expect(answer.email).toBeNull();
       await expect(
-        clubs.declineInvitation(inv.id, users.outsider),
+        membership.declineInvitation(inv.id, users.outsider),
       ).rejects.toThrow(ConflictException);
       expect(await notes(users.owner)).toHaveLength(1);
 
       // Adresse sans compte : e-mail seul, aucune notification
       const count = await prisma.notification.count();
-      await clubs.createInvitation(orgId, mailOf('nobody'), users.owner);
+      await membership.createInvitation(orgId, mailOf('nobody'), users.owner);
       expect(await prisma.notification.count()).toBe(count);
     });
 
@@ -556,7 +572,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
       await prisma.organization_manager.create({
         data: { organization_id: orgId, user_id: users.manager.userId },
       });
-      const t = await clubs.requestTransfer(
+      const t = await membership.requestTransfer(
         orgId,
         users.manager.userId,
         users.owner,
@@ -566,7 +582,7 @@ describe('Associations — gestionnaires, invitations, transferts, statuts (int�
         kind: 'organization_transfer_requested',
         link: '/invitations',
       });
-      await clubs.declineTransfer(t.id, users.manager);
+      await membership.declineTransfer(t.id, users.manager);
       const [answer] = await notes(users.owner);
       expect(answer).toMatchObject({
         kind: 'organization_transfer_answered',

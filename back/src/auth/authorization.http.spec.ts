@@ -31,10 +31,12 @@ import {
   ReviewController,
 } from 'src/review/review.controller';
 import { ReviewService } from 'src/review/review.service';
+import { ReviewQueryService } from 'src/review/review-query.service';
 import { ReviewModerationService } from 'src/review/review-moderation.service';
 import { ClubController } from 'src/club/club.controller';
 import { BadgeController } from 'src/badge/badge.controller';
 import { BadgeService } from 'src/badge/badge.service';
+import { ReputationQueryService } from 'src/badge/reputation-query.service';
 import { KarmaController } from 'src/karma/karma.controller';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeAdminController } from 'src/badge/badge-admin.controller';
@@ -44,6 +46,7 @@ import { SkillCategoryService } from 'src/skill_category/skill_category.service'
 import { TaskPresetController } from 'src/task_preset/task_preset.controller';
 import { TaskPresetService } from 'src/task_preset/task_preset.service';
 import { ClubService } from 'src/club/club.service';
+import { ClubMembershipService } from 'src/club/club-membership.service';
 
 const SECRET = 'test-secret-p0-3';
 
@@ -152,9 +155,12 @@ describe('Autorisations HTTP (P0-3)', () => {
         { provide: EventService, useValue: eventService },
         { provide: AddressService, useValue: addressService },
         { provide: ReviewService, useValue: reviewService },
+        { provide: ReviewQueryService, useValue: reviewService },
         { provide: ReviewModerationService, useValue: moderationService },
         { provide: ClubService, useValue: clubService },
+        { provide: ClubMembershipService, useValue: clubService },
         { provide: BadgeService, useValue: badgeService },
+        { provide: ReputationQueryService, useValue: badgeService },
         { provide: KarmaService, useValue: karmaService },
         { provide: BadgeAdminService, useValue: badgeAdminService },
         { provide: SkillCategoryService, useValue: categoryService },

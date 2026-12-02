@@ -9,9 +9,11 @@ import { event_status } from 'prisma/generated/prisma/enums';
 import { ACTIVE_PUBLISHED_STATUSES, timeBasedStatus } from './event-rules';
 import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
-import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 import { ReviewService } from 'src/review/review.service';
 
 const SYNC_INTERVAL_MS = 60_000;
@@ -33,10 +35,12 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prismaService: PrismaService,
     private readonly reconfirmations: ReconfirmationService,
-    private readonly applications: ApplicationService,
+    private readonly waitlists: WaitlistService,
+    private readonly withdrawals: WithdrawalService,
     private readonly karma: KarmaService,
     private readonly badges: BadgeService,
     private readonly reviews: ReviewService,
+    private readonly rewards: RewardSyncService,
   ) {}
 
   onModuleInit() {
@@ -56,8 +60,8 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.reconfirmations.expireDue();
       // Lot 4a : propositions de place expirées, justificatifs arrivés à échéance
-      await this.applications.expireOffers();
-      await this.applications.purgeAttachments();
+      await this.waitlists.expireOffers();
+      await this.withdrawals.purgeAttachments();
       await this.syncTimeBasedStatuses();
       // Lot 6a : demandes de réévaluation du karma associatif dues (file persistante)
       await this.karma.processPendingOrganizationSyncs();
@@ -156,9 +160,7 @@ export class EventLifecycleService implements OnModuleInit, OnModuleDestroy {
       if (applied) changed++;
       // Lot 6a : récompense associative évaluée après la clôture validée
       if (applied === event_status.end) {
-        await this.karma.processOrganizationSyncSafely(event.id);
-        await this.badges.processEventSyncSafely(event.id);
-        await this.reviews.openForEventSafely(event.id);
+        await this.rewards.afterEventClosed(event.id);
       }
     }
     return changed;

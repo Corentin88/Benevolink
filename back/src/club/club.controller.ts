@@ -13,6 +13,7 @@ import {
   ParseIntPipe,
 } from '@nestjs/common';
 import { ClubService } from './club.service';
+import { ClubMembershipService } from './club-membership.service';
 import type {
   AuthenticatedRequest,
   OptionalAuthRequest,
@@ -44,7 +45,10 @@ const ANY_MEMBER = [user_role.admin, user_role.volunteer] as const;
  */
 @Controller('club')
 export class ClubController {
-  constructor(private readonly clubService: ClubService) {}
+  constructor(
+    private readonly clubService: ClubService,
+    private readonly membership: ClubMembershipService,
+  ) {}
 
   @Roles(...ANY_MEMBER)
   @Post('create')
@@ -93,7 +97,7 @@ export class ClubController {
   @Roles(...ANY_MEMBER)
   @Get('invitations/me')
   async myInvitations(@Req() req: AuthenticatedRequest) {
-    return this.clubService.myInvitations(req.user);
+    return this.membership.myInvitations(req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -103,7 +107,7 @@ export class ClubController {
     @Param('invitationId', ParseIntPipe) invitationId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.acceptInvitation(invitationId, req.user);
+    return this.membership.acceptInvitation(invitationId, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -113,14 +117,14 @@ export class ClubController {
     @Param('invitationId', ParseIntPipe) invitationId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.declineInvitation(invitationId, req.user);
+    return this.membership.declineInvitation(invitationId, req.user);
   }
 
   // ── Transferts reçus ──
   @Roles(...ANY_MEMBER)
   @Get('transfers/me')
   async myTransfers(@Req() req: AuthenticatedRequest) {
-    return this.clubService.myTransfers(req.user);
+    return this.membership.myTransfers(req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -130,7 +134,7 @@ export class ClubController {
     @Param('transferId', ParseIntPipe) transferId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.acceptTransfer(transferId, req.user);
+    return this.membership.acceptTransfer(transferId, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -140,7 +144,7 @@ export class ClubController {
     @Param('transferId', ParseIntPipe) transferId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.declineTransfer(transferId, req.user);
+    return this.membership.declineTransfer(transferId, req.user);
   }
 
   // ── Fiche association ──
@@ -201,7 +205,7 @@ export class ClubController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.getManagers(id, req.user);
+    return this.membership.getManagers(id, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -211,7 +215,7 @@ export class ClubController {
     @Param('userId', ParseIntPipe) userId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.removeManager(id, userId, req.user);
+    return this.membership.removeManager(id, userId, req.user);
   }
 
   // ── Invitations envoyées (propriétaire) ──
@@ -221,7 +225,7 @@ export class ClubController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.listInvitations(id, req.user);
+    return this.membership.listInvitations(id, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -231,7 +235,7 @@ export class ClubController {
     @Body() dto: InviteManagerDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.createInvitation(id, dto.mail, req.user);
+    return this.membership.createInvitation(id, dto.mail, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -241,7 +245,7 @@ export class ClubController {
     @Param('invitationId', ParseIntPipe) invitationId: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.revokeInvitation(id, invitationId, req.user);
+    return this.membership.revokeInvitation(id, invitationId, req.user);
   }
 
   // ── Transfert de propriété (propriétaire) ──
@@ -252,7 +256,7 @@ export class ClubController {
     @Body() dto: TransferOwnershipDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.requestTransfer(id, dto.toUserId, req.user);
+    return this.membership.requestTransfer(id, dto.toUserId, req.user);
   }
 
   @Roles(...ANY_MEMBER)
@@ -261,7 +265,7 @@ export class ClubController {
     @Param('id', ParseIntPipe) id: number,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.clubService.cancelTransfer(id, req.user);
+    return this.membership.cancelTransfer(id, req.user);
   }
 
   // ── Administration ──

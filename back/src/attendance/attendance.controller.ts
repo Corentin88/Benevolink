@@ -18,7 +18,7 @@ import { user_role } from 'prisma/generated/prisma/enums';
 import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { ATTACHMENT_MAX_BYTES } from 'src/application/application-rules';
-import type { UploadedJustification } from 'src/application/application.service';
+import type { UploadedJustification } from 'src/application/withdrawal.service';
 import { AttendanceService } from './attendance.service';
 import {
   CreateClaimDto,

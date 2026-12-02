@@ -31,6 +31,7 @@ import { TaskService } from 'src/task/task.service';
 import { UpdateClubDto } from 'src/club/dto/update-club.dto';
 import { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { UpdateSlotDto } from 'src/task/dto/update-slot.dto';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 const SECRET = 'test-secret-event-sensitive';
 const OWNER_ID = 1; // gère l'association 10, qui porte l'événement 5
@@ -171,6 +172,7 @@ describe('Routes événementielles sensibles (HTTP)', () => {
           },
         },
         EventService,
+        RewardSyncService,
         ResourceAccessService,
         {
           provide: KarmaService,

@@ -13,7 +13,7 @@ import {
   user_role,
 } from 'prisma/generated/prisma/enums';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
-import { ReviewService } from 'src/review/review.service';
+import { ReviewQueryService } from 'src/review/review-query.service';
 import { CandidateLoader } from './candidate-loader.service';
 import { DiscoveryService } from './discovery.service';
 import { HomeService } from './home.service';
@@ -66,7 +66,7 @@ const WORDS = [
         DiscoveryService,
         HomeService,
         {
-          provide: ReviewService,
+          provide: ReviewQueryService,
           useValue: { volunteerToDoCount: () => Promise.resolve(0) },
         },
       ],

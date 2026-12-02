@@ -35,6 +35,7 @@ import {
 import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { ScheduleService } from './schedule.service';
 import { ReconfirmationService } from './reconfirmation.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3c.${SUFFIX}@test.fr`;
@@ -227,6 +228,7 @@ describe('Reports et reconfirmations (intégration)', () => {
       providers: [
         TaskService,
         EventService,
+        RewardSyncService,
         ScheduleService,
         ReconfirmationService,
         ResourceAccessService,

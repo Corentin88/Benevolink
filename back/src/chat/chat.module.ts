@@ -13,6 +13,7 @@ import { ChatAttachmentService } from './chat-attachment.service';
 import { SessionService } from 'src/auth/session.service';
 import { ChatModerationService } from './chat-moderation.service';
 import { ChatReportService } from './chat-report.service';
+import { ChatReportAdminService } from './chat-report-admin.service';
 import { ChatPurgeService } from './chat-purge.service';
 import {
   ChatAdminController,
@@ -35,6 +36,7 @@ import {
     SessionService,
     ChatModerationService,
     ChatReportService,
+    ChatReportAdminService,
     ChatPurgeService,
   ],
   exports: [ChatAccessService],

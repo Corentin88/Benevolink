@@ -23,15 +23,14 @@ import {
 import { AttendanceService } from 'src/attendance/attendance.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { readCommitted } from 'src/utils/transactions';
-import {
-  BadgeService,
-  relevantExperience,
-  volunteerHighlights,
-} from './badge.service';
+import { BadgeService } from './badge.service';
+import { ReputationQueryService } from './reputation-query.service';
+import { relevantExperience, volunteerHighlights } from './badge-presentation';
 import { ReviewService } from 'src/review/review.service';
 import { BadgeAdminService } from './badge-admin.service';
 import { SkillCategoryService } from 'src/skill_category/skill_category.service';
 import { HttpException } from '@nestjs/common';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(180_000);
 
@@ -64,6 +63,7 @@ describe('Moteur de badges (intégration)', () => {
   let attendance: AttendanceService;
   let karma: KarmaService;
   let badges: BadgeService;
+  let reputation: ReputationQueryService;
   let badgeAdmin: BadgeAdminService;
   let categoriesAdmin: SkillCategoryService;
   let orgId: number;
@@ -402,8 +402,10 @@ describe('Moteur de badges (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AttendanceService,
+        RewardSyncService,
         KarmaService,
         BadgeService,
+        ReputationQueryService,
         BadgeAdminService,
         SkillCategoryService,
         ReviewService,
@@ -417,6 +419,7 @@ describe('Moteur de badges (intégration)', () => {
     attendance = moduleRef.get(AttendanceService);
     karma = moduleRef.get(KarmaService);
     badges = moduleRef.get(BadgeService);
+    reputation = moduleRef.get(ReputationQueryService);
     trackDefinitions(badges, 'ensureCatalog');
     trackDefinitions(badges, 'initialize');
     trackDefinitions(badgeAdmin, 'create');
@@ -490,7 +493,7 @@ describe('Moteur de badges (intégration)', () => {
   });
 
   it('catalogue : badges généraux, paliers par catégorie et par domaine, identifiants stables', async () => {
-    const catalog = await badges.catalog();
+    const catalog = await reputation.catalog();
     const codes = catalog.map((d) => d.code);
     expect(codes).toEqual(
       expect.arrayContaining([
@@ -582,7 +585,7 @@ describe('Moteur de badges (intégration)', () => {
       }),
     ).toBe(0);
     // Progression : meilleur palier et suivant
-    const { progress } = await badges.mine(v);
+    const { progress } = await reputation.mine(v);
     const service = progress.find(
       (t) => t.family === 'volunteer_category' && t.refKey === CAT.service,
     )!;
@@ -635,7 +638,7 @@ describe('Moteur de badges (intégration)', () => {
     expect(of('category')).toEqual([CAT.accueil, CAT.service].sort());
     expect(of('domain')).toEqual([DOM.social, DOM.sport].sort());
     expect(of('organization')).toEqual([String(orgId)]);
-    const { progress } = await badges.mine(v);
+    const { progress } = await reputation.mine(v);
     const cur = (ref: string) =>
       progress.find(
         (t) => t.refKey === ref && t.family === 'volunteer_category',
@@ -842,7 +845,7 @@ describe('Moteur de badges (intégration)', () => {
     await participate(users.v2);
     expect(await has(users.v2, 'volunteer.events.1')).toBe(false);
     expect(await has(v, 'volunteer.events.1')).toBe(true);
-    const mine = await badges.mine(v);
+    const mine = await reputation.mine(v);
     expect(
       mine.earned.find((b) => b.code === 'volunteer.events.1'),
     ).toMatchObject({
@@ -901,7 +904,7 @@ describe('Moteur de badges (intégration)', () => {
     const e2 = await validated(crowd.slice(3, 9), [DOM.sport]);
     await closeEvent(e2.eventId);
     const prog = async () =>
-      (await badges.organizationBadges(orgId, users.owner)).progress!;
+      (await reputation.organizationBadges(orgId, users.owner)).progress!;
     let mob = (await prog()).find(
       (t) => t.family === 'organization_mobilization',
     )!;
@@ -1015,11 +1018,7 @@ describe('Moteur de badges (intégration)', () => {
     expect(sync).toMatchObject({ attempts: 1, last_error: 'Error' });
     expect(sync.next_attempt_at!.getTime()).toBeGreaterThan(now.getTime());
     // « Redémarrage » : nouvelle instance, passage après le délai
-    const restarted = new BadgeService(
-      prisma,
-      new ResourceAccessService(prisma),
-      karma,
-    );
+    const restarted = new BadgeService(prisma, karma);
     await restarted.processPendingEventSyncs(
       new Date(now.getTime() + 2 * 60_000),
       1000,
@@ -1103,14 +1102,14 @@ describe('Moteur de badges (intégration)', () => {
     const s = await participate(users.v1);
     await closeEvent(s.eventId);
     // Fiche publique : badges visibles, progression réservée à l'équipe
-    const pub = await badges.organizationBadges(orgId, users.outsider);
+    const pub = await reputation.organizationBadges(orgId, users.outsider);
     expect(pub.earned.map((b) => b.code)).toEqual(['organization.events.1']);
     expect(pub.progress).toBeNull();
     expect(
-      (await badges.organizationBadges(orgId, users.manager)).progress,
+      (await reputation.organizationBadges(orgId, users.manager)).progress,
     ).not.toBeNull();
     expect(
-      (await badges.organizationBadges(orgId, users.admin)).progress,
+      (await reputation.organizationBadges(orgId, users.admin)).progress,
     ).not.toBeNull();
     await prisma.organization.update({
       where: { id: orgId },
@@ -1118,7 +1117,7 @@ describe('Moteur de badges (intégration)', () => {
     });
     try {
       await expect(
-        badges.organizationBadges(orgId, users.outsider),
+        reputation.organizationBadges(orgId, users.outsider),
       ).rejects.toBeInstanceOf(NotFoundException);
     } finally {
       await prisma.organization.update({
@@ -1127,7 +1126,7 @@ describe('Moteur de badges (intégration)', () => {
       });
     }
     // Bénévole affecté : badges visibles par l'équipe, sans progression ni historique
-    const seen = await badges.volunteerInEvent(
+    const seen = await reputation.volunteerInEvent(
       s.eventId,
       users.v1.userId,
       users.manager,
@@ -1136,14 +1135,14 @@ describe('Moteur de badges (intégration)', () => {
     expect(Object.keys(seen)).toEqual(['volunteerId', 'earned']);
     expect(Object.keys(seen.earned[0])).not.toContain('firstAwardedAt');
     await expect(
-      badges.volunteerInEvent(s.eventId, users.v1.userId, users.outsider),
+      reputation.volunteerInEvent(s.eventId, users.v1.userId, users.outsider),
     ).rejects.toBeInstanceOf(ForbiddenException);
     // Hors contexte (aucune candidature ni affectation) : 404, pas d'annuaire
     await expect(
-      badges.volunteerInEvent(s.eventId, users.v2.userId, users.manager),
+      reputation.volunteerInEvent(s.eventId, users.v2.userId, users.manager),
     ).rejects.toBeInstanceOf(NotFoundException);
     // Ses propres badges : lui seul (route /badges/me)
-    expect((await badges.mine(users.v2)).earned).toEqual([]);
+    expect((await reputation.mine(users.v2)).earned).toEqual([]);
   });
 
   it('réputation (6d.2) : synthèse publique sans identité ni progression ; deux associations cloisonnées', async () => {
@@ -1160,7 +1159,7 @@ describe('Moteur de badges (intégration)', () => {
         ).id,
       },
     });
-    const empty = await badges.organizationReputation(other.id, undefined);
+    const empty = await reputation.organizationReputation(other.id, undefined);
     expect(empty).toEqual({
       organizationId: other.id,
       karma: { balance: 100, scale: { initial: 100, min: 0, max: 200 } },
@@ -1176,7 +1175,7 @@ describe('Moteur de badges (intégration)', () => {
     const s = await participate([users.v1, users.v2]);
     await closeEvent(s.eventId);
     await karma.processOrganizationSync(s.eventId);
-    const rep = await badges.organizationReputation(orgId, undefined);
+    const rep = await reputation.organizationReputation(orgId, undefined);
     expect(rep.karma.balance).toBe(110);
     expect(rep.stats).toEqual({ realizedEvents: 1, distinctVolunteers: 2 });
     expect(rep.badges.map((b) => b.code)).toEqual(['organization.events.1']);
@@ -1191,12 +1190,12 @@ describe('Moteur de badges (intégration)', () => {
     expect(Object.keys(rep.badges[0])).not.toContain('firstAwardedAt');
     // B reste vierge : rien de A ne fuit
     expect(
-      (await badges.organizationReputation(other.id, users.manager)).stats,
+      (await reputation.organizationReputation(other.id, users.manager)).stats,
     ).toEqual({ realizedEvents: 0, distinctVolunteers: 0 });
 
     // Équipe de A sur B : ni progression, ni historique, ni modération
     expect(
-      (await badges.organizationBadges(other.id, users.manager)).progress,
+      (await reputation.organizationBadges(other.id, users.manager)).progress,
     ).toBeNull();
     await expect(
       karma.organizationHistory(other.id, users.manager, {}),
@@ -1217,17 +1216,17 @@ describe('Moteur de badges (intégration)', () => {
       data: { status: organization_status.archived },
     });
     await expect(
-      badges.organizationReputation(other.id, undefined),
+      reputation.organizationReputation(other.id, undefined),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      badges.organizationReputation(other.id, users.owner),
+      reputation.organizationReputation(other.id, users.owner),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(
-      (await badges.organizationReputation(other.id, users.outsider))
+      (await reputation.organizationReputation(other.id, users.outsider))
         .organizationId,
     ).toBe(other.id);
     expect(
-      (await badges.organizationReputation(other.id, users.admin))
+      (await reputation.organizationReputation(other.id, users.admin))
         .organizationId,
     ).toBe(other.id);
   });
@@ -1281,7 +1280,7 @@ describe('Moteur de badges (intégration)', () => {
     });
 
     // Profil : équipe de l'événement, bénévole de CET événement
-    const profile = await badges.volunteerProfileInEvent(
+    const profile = await reputation.volunteerProfileInEvent(
       last.eventId,
       users.v1.userId,
       users.manager,
@@ -1300,14 +1299,14 @@ describe('Moteur de badges (intégration)', () => {
     // Hors contexte : bénévole d'un autre événement, tiers, association B
     const other = await participate(users.v2);
     await expect(
-      badges.volunteerProfileInEvent(
+      reputation.volunteerProfileInEvent(
         other.eventId,
         users.v1.userId,
         users.manager,
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      badges.volunteerProfileInEvent(
+      reputation.volunteerProfileInEvent(
         last.eventId,
         users.v1.userId,
         users.outsider,
@@ -1328,7 +1327,7 @@ describe('Moteur de badges (intégration)', () => {
     const eventB = await scenario([{ categories: [] }], [], orgB.id);
     await eventB.assign(0, 0, users.v1);
     await expect(
-      badges.volunteerProfileInEvent(
+      reputation.volunteerProfileInEvent(
         eventB.eventId,
         users.v1.userId,
         users.manager,
@@ -1336,7 +1335,7 @@ describe('Moteur de badges (intégration)', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(
       (
-        await badges.volunteerProfileInEvent(
+        await reputation.volunteerProfileInEvent(
           eventB.eventId,
           users.v1.userId,
           users.outsider,
@@ -1490,7 +1489,7 @@ describe('Moteur de badges (intégration)', () => {
       displayName: `Accueil corrigé ${SUFFIX}`,
     });
     // Références intactes : badge acquis, faits, définitions inchangées
-    const mine = await badges.mine(users.v1);
+    const mine = await reputation.mine(users.v1);
     const bronze = mine.earned.find(
       (b) => b.family === 'volunteer_category' && b.refKey === CAT.accueil,
     )!;
@@ -1708,7 +1707,7 @@ describe('Moteur de badges (intégration)', () => {
         }),
       ).toBe(0);
       await expect(
-        badges.volunteerInEvent(s.eventId, users.v2.userId, users.owner),
+        reputation.volunteerInEvent(s.eventId, users.v2.userId, users.owner),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(
         await prisma.achievement_fact.count({

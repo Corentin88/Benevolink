@@ -20,6 +20,9 @@ import {
 import { SessionService } from 'src/auth/session.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
+import { ApplicationQueryService } from 'src/application/application-query.service';
 import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
@@ -30,6 +33,7 @@ import { ChatPresenceService } from './chat-presence.service';
 import { ChatRealtimeService } from './chat-realtime.service';
 import { ChatModerationService } from './chat-moderation.service';
 import { ChatReportService } from './chat-report.service';
+import { ChatReportAdminService } from './chat-report-admin.service';
 import { ChatPurgeService } from './chat-purge.service';
 import { anonymizeChatRoles } from './chat-anonymize';
 
@@ -61,6 +65,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
   let messages: ChatMessageService;
   let moderation: ChatModerationService;
   let reports: ChatReportService;
+  let reportAdmin: ChatReportAdminService;
   let purger: ChatPurgeService;
   let access: ChatAccessService;
   let realtime: ChatRealtimeService;
@@ -273,9 +278,13 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
         ChatMessageService,
         ChatModerationService,
         ChatReportService,
+        ChatReportAdminService,
         ChatPurgeService,
         FileStorageService,
         ApplicationService,
+        WaitlistService,
+        WithdrawalService,
+        ApplicationQueryService,
         KarmaService,
         BadgeService,
         ReviewService,
@@ -285,6 +294,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     messages = moduleRef.get(ChatMessageService);
     moderation = moduleRef.get(ChatModerationService);
     reports = moduleRef.get(ChatReportService);
+    reportAdmin = moduleRef.get(ChatReportAdminService);
     purger = moduleRef.get(ChatPurgeService);
     access = moduleRef.get(ChatAccessService);
     realtime = moduleRef.get(ChatRealtimeService);
@@ -819,7 +829,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     const escalated = await reports.escalate(r2.id, users.co);
     expect(escalated).toMatchObject({ route: 'admin' });
     expect(
-      (await reports.adminList('open')).items.some(
+      (await reportAdmin.adminList('open')).items.some(
         (x) => x.id === r2.id && x.routeReason === 'unresolved',
       ),
     ).toBe(true);
@@ -848,7 +858,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
         ?.contestReportId,
     ).toBe(contest.id);
 
-    const view = await reports.adminDetail(contest.id, users.admin);
+    const view = await reportAdmin.adminDetail(contest.id, users.admin);
     expect(view.reporter?.userId).toBe(users.v3.userId);
     expect(view.actions).toMatchObject({ liftExclusion: true, suspend: true });
     expect(
@@ -861,7 +871,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       }),
     ).toBe(1);
 
-    await reports.adminDecide(contest.id, users.admin, {
+    await reportAdmin.adminDecide(contest.id, users.admin, {
       decision: 'upheld',
       note: 'Exclusion non justifiée',
       liftExclusion: true,
@@ -892,10 +902,10 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       moderationId: removal.moderationId,
       reason: 'abuse_of_power',
     });
-    const v2view = await reports.adminDetail(c2.id, users.admin);
+    const v2view = await reportAdmin.adminDetail(c2.id, users.admin);
     expect(v2view.actions.restore).toBe(true);
     expect(v2view.evidence[0].body).toBe('Message légitime');
-    await reports.adminDecide(c2.id, users.admin, {
+    await reportAdmin.adminDecide(c2.id, users.admin, {
       decision: 'upheld',
       note: 'Retrait injustifié',
       restore: true,
@@ -910,7 +920,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     expect(
       codeOf(
         await fail(
-          reports.adminDecide(c2.id, users.admin, {
+          reportAdmin.adminDecide(c2.id, users.admin, {
             decision: 'rejected',
             note: 'Doublon',
           }),
@@ -929,7 +939,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       reason: 'threat',
     });
     const sockets = fakeSockets(e.roomId, [users.v2, users.v1]);
-    await reports.adminDecide(r.id, users.admin, {
+    await reportAdmin.adminDecide(r.id, users.admin, {
       decision: 'upheld',
       note: 'Menaces graves',
       remove: true,
@@ -951,14 +961,18 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     expect(codeOf(await fail(access.forRoom(e.roomId, users.v2.userId)))).toBe(
       'CHAT_ROOM_NOT_FOUND',
     );
-    expect((await reports.suspension(users.v2.userId)).suspended).toBe(true);
+    expect((await reportAdmin.suspension(users.v2.userId)).suspended).toBe(
+      true,
+    );
 
-    await reports.liftSuspension(
+    await reportAdmin.liftSuspension(
       users.v2.userId,
       users.admin,
       'Fin de la sanction',
     );
-    expect((await reports.suspension(users.v2.userId)).suspended).toBe(false);
+    expect((await reportAdmin.suspension(users.v2.userId)).suspended).toBe(
+      false,
+    );
     await prisma.user.update({
       where: { id: users.v2.userId },
       data: { refreshToken: 'session' },
@@ -1084,9 +1098,9 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     await purger.run();
 
     // Résolution puis échéance des 3 mois : dossier et preuves supprimés
-    const view = await reports.adminDetail(r.id, users.admin);
+    const view = await reportAdmin.adminDetail(r.id, users.admin);
     expect(view.actions.remove).toBe(false);
-    await reports.adminDecide(r.id, users.admin, {
+    await reportAdmin.adminDecide(r.id, users.admin, {
       decision: 'upheld',
       note: 'Constaté',
     });
@@ -1284,8 +1298,8 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       moderationId: exDecision.id,
       reason: 'abuse_of_power',
     });
-    await reports.adminDetail(exContest.id, users.admin);
-    await reports.adminDecide(exContest.id, users.admin, {
+    await reportAdmin.adminDetail(exContest.id, users.admin);
+    await reportAdmin.adminDecide(exContest.id, users.admin, {
       decision: 'rejected',
       note: 'Exclusion justifiée',
     });
@@ -1354,7 +1368,7 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
       }),
     ).toBe(1);
     // Aperçu de l'admin toujours possible après purge du salon
-    const view = await reports.adminDetail(contest.id, users.admin);
+    const view = await reportAdmin.adminDetail(contest.id, users.admin);
     expect(
       view.evidence.some((x) => x.body === 'Message retiré puis contesté'),
     ).toBe(true);

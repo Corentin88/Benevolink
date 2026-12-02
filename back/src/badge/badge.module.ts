@@ -5,11 +5,12 @@ import { ResourceAccessModule } from 'src/auth/access/resource-access.module';
 import { KarmaModule } from 'src/karma/karma.module';
 import { BadgeController } from './badge.controller';
 import { BadgeService } from './badge.service';
+import { ReputationQueryService } from './reputation-query.service';
 
 @Module({
   imports: [ResourceAccessModule, KarmaModule],
   controllers: [BadgeController, BadgeAdminController],
-  providers: [BadgeService, BadgeAdminService],
-  exports: [BadgeService],
+  providers: [BadgeService, ReputationQueryService, BadgeAdminService],
+  exports: [BadgeService, ReputationQueryService],
 })
 export class BadgeModule {}

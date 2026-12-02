@@ -17,7 +17,8 @@ import {
   FAMILY_RULES,
   TIERS,
 } from './badge-rules';
-import { BadgeService, categoryLabels, displayRef } from './badge.service';
+import { BadgeService } from './badge.service';
+import { categoryLabels, displayRef } from './badge-presentation';
 import type {
   BadgeListQueryDto,
   CreateBadgeDto,

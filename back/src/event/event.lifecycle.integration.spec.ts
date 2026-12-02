@@ -35,7 +35,9 @@ import type { CreateEventDto } from './dto/create-event.dto';
 import type { CreateTaskDto } from 'src/task/dto/create-task.dto';
 import { TaskService } from 'src/task/task.service';
 import { ReconfirmationService } from 'src/schedule/reconfirmation.service';
-import { ApplicationService } from 'src/application/application.service';
+import { WaitlistService } from 'src/application/waitlist.service';
+import { WithdrawalService } from 'src/application/withdrawal.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 const SUFFIX = `${Date.now()}`;
 const mailOf = (name: string) => `${name}.3a.${SUFFIX}@test.fr`;
@@ -153,6 +155,7 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         EventService,
+        RewardSyncService,
         TaskService,
         EventLifecycleService,
         ResourceAccessService,
@@ -164,11 +167,12 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
           useValue: { expireDue: jest.fn().mockResolvedValue(0) },
         },
         {
-          provide: ApplicationService,
-          useValue: {
-            expireOffers: jest.fn().mockResolvedValue(0),
-            purgeAttachments: jest.fn().mockResolvedValue(0),
-          },
+          provide: WaitlistService,
+          useValue: { expireOffers: jest.fn().mockResolvedValue(0) },
+        },
+        {
+          provide: WithdrawalService,
+          useValue: { purgeAttachments: jest.fn().mockResolvedValue(0) },
         },
         PrismaService,
         DomainService,

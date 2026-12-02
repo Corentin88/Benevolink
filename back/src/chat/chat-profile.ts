@@ -4,7 +4,7 @@ import {
   DEFINITION_SELECT,
   categoryLabels,
   presentDefinition,
-} from 'src/badge/badge.service';
+} from 'src/badge/badge-presentation';
 import { KARMA_SCALE } from 'src/karma/karma-rules';
 
 type Db = Prisma.TransactionClient | PrismaService;

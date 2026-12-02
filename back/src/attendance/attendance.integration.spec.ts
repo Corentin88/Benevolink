@@ -26,6 +26,7 @@ import {
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
 import { AttendanceService } from './attendance.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(30_000);
 
@@ -169,6 +170,7 @@ describe('Suivi des participations (intégration)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         AttendanceService,
+        RewardSyncService,
         ResourceAccessService,
         KarmaService,
         BadgeService,

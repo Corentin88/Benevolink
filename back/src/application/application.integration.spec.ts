@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
-import { holdTransaction, pauseAt } from 'src/testing/concurrency';
+import { holdTransaction, waitForBlockedQuery } from 'src/testing/concurrency';
 import {
   assignment_status,
   reconfirmation_status,
@@ -35,6 +35,10 @@ import {
 } from 'src/auth/access/resource-access.service';
 import { ScheduleService } from 'src/schedule/schedule.service';
 import { ApplicationService } from './application.service';
+import { WaitlistService } from './waitlist.service';
+import { WithdrawalService } from './withdrawal.service';
+import { ApplicationQueryService } from './application-query.service';
+import { RewardSyncService } from 'src/reward-sync/reward-sync.service';
 
 jest.setTimeout(30_000);
 
@@ -55,6 +59,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
   let events: EventService;
   let schedule: ScheduleService;
   let apps: ApplicationService;
+  let waitlists: WaitlistService;
+  let withdrawals: WithdrawalService;
+  let appQueries: ApplicationQueryService;
   let orgId: number;
   const users: Record<
     | 'owner'
@@ -202,8 +209,12 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       providers: [
         TaskService,
         EventService,
+        RewardSyncService,
         ScheduleService,
         ApplicationService,
+        WaitlistService,
+        WithdrawalService,
+        ApplicationQueryService,
         ResourceAccessService,
         KarmaService,
         BadgeService,
@@ -232,6 +243,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     events = moduleRef.get(EventService);
     schedule = moduleRef.get(ScheduleService);
     apps = moduleRef.get(ApplicationService);
+    waitlists = moduleRef.get(WaitlistService);
+    withdrawals = moduleRef.get(WithdrawalService);
+    appQueries = moduleRef.get(ApplicationQueryService);
     await purge();
     await prisma.domain.upsert({
       where: { name: 'Autre' },
@@ -346,7 +360,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         }),
       ).toBe(1);
       // Après retrait, une nouvelle candidature est possible
-      const mine = await apps.mine(users.v2);
+      const mine = await appQueries.mine(users.v2);
       await apps.withdrawApplication(mine.applications[0].id, users.v2);
       await expect(apps.apply(A, {}, users.v2)).resolves.toBeDefined();
     });
@@ -390,13 +404,13 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         await tx.$queryRaw`SELECT id FROM task WHERE id = ${taskId} FOR UPDATE`;
         await change(tx);
       });
-      // La candidature a fait sa lecture préalable (état validé = ouvert) et arrive au verrou
-      const atLock = pauseAt(apps as never, 'lockSlot');
       const applying = apps.apply(slotId, dto, users.v1).then(
         (value) => ({ value }),
         (error: unknown) => ({ error }),
       );
-      await atLock;
+      // La candidature a fait sa lecture préalable (état validé = ouvert) et attend le verrou
+      // partagé de la tâche (`lockSlot`, application-guards) tenu par la transaction concurrente
+      await waitForBlockedQuery(prisma, 'LOCK IN SHARE MODE');
       await held.commit();
       return applying;
     };
@@ -464,7 +478,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         where: { id: holder.id },
         data: { status: assignment_status.cancelled, active_slot_id: null },
       });
-      await apps.offerSeat(B, {}, users.owner);
+      await waitlists.offerSeat(B, {}, users.owner);
       const managed = await events.findManaged(users.owner, {});
       expect(
         managed.events.find((e) => e.id === eventId)?.applicationCounts,
@@ -489,15 +503,15 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const w1 = await apps.apply(B, { waitlist: true }, users.v1);
       const w2 = await apps.apply(B, { waitlist: true }, users.v2);
       expect(w1.state).toBe(user_apply_task_state.waitlisted);
-      const list = await apps.waitlist(B, users.owner);
+      const list = await waitlists.waitlist(B, users.owner);
       expect(list.entries.map((e) => e.applicationId)).toEqual([w1.id, w2.id]);
       expect(list.free).toBe(0);
-      await expect(apps.waitlist(B, users.v1)).rejects.toThrow(
+      await expect(waitlists.waitlist(B, users.v1)).rejects.toThrow(
         ForbiddenException,
       );
-      expect((await apps.mine(users.v2)).applications[0].waitlistPosition).toBe(
-        2,
-      );
+      expect(
+        (await appQueries.mine(users.v2)).applications[0].waitlistPosition,
+      ).toBe(2);
     });
 
     it('place libérée → proposée au premier, réservée, acceptation explicite = affectation', async () => {
@@ -506,16 +520,16 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const w1 = await apps.apply(B, { waitlist: true }, users.v1);
       await apps.apply(B, { waitlist: true }, users.v2);
       expect(
-        codeOf(await apps.offerSeat(B, {}, users.owner).catch((e) => e)),
+        codeOf(await waitlists.offerSeat(B, {}, users.owner).catch((e) => e)),
       ).toBe('NO_FREE_SEAT');
       await prisma.task_assign.update({
         where: { id: holder.id },
         data: { status: assignment_status.cancelled, active_slot_id: null },
       });
-      await expect(apps.offerSeat(B, {}, users.v1)).rejects.toThrow(
+      await expect(waitlists.offerSeat(B, {}, users.v1)).rejects.toThrow(
         ForbiddenException,
       );
-      const offer = await apps.offerSeat(B, {}, users.owner);
+      const offer = await waitlists.offerSeat(B, {}, users.owner);
       expect(offer.application_id).toBe(w1.id);
       // La place est réservée : une nouvelle candidature ne la prend pas
       expect(codeOf(await apps.apply(B, {}, users.v3).catch((e) => e))).toBe(
@@ -526,10 +540,10 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
           where: { slot_id: B, user_id: users.v1.userId },
         }),
       ).toBe(0);
-      await expect(apps.acceptOffer(offer.id, users.v2)).rejects.toThrow(
+      await expect(waitlists.acceptOffer(offer.id, users.v2)).rejects.toThrow(
         NotFoundException,
       );
-      const accepted = await apps.acceptOffer(offer.id, users.v1);
+      const accepted = await waitlists.acceptOffer(offer.id, users.v1);
       expect(accepted.status).toBe(waitlist_offer_status.accepted);
       const assignment = await prisma.task_assign.findFirstOrThrow({
         where: { slot_id: B, user_id: users.v1.userId },
@@ -555,8 +569,8 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
           waitlisted_at: new Date(),
         },
       });
-      const offer = await apps.offerSeat(B, {}, users.owner);
-      await apps.declineOffer(offer.id, users.v1);
+      const offer = await waitlists.offerSeat(B, {}, users.owner);
+      await waitlists.declineOffer(offer.id, users.v1);
       expect(
         (
           await prisma.user_apply_task.findUniqueOrThrow({
@@ -573,14 +587,18 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
           waitlisted_at: new Date(),
         },
       });
-      const second = await apps.offerSeat(B, {}, users.owner);
-      await apps.expireOffers(new Date(second.expires_at.getTime() + 1000));
+      const second = await waitlists.offerSeat(B, {}, users.owner);
+      await waitlists.expireOffers(
+        new Date(second.expires_at.getTime() + 1000),
+      );
       expect(
-        codeOf(await apps.acceptOffer(second.id, users.v2).catch((e) => e)),
+        codeOf(
+          await waitlists.acceptOffer(second.id, users.v2).catch((e) => e),
+        ),
       ).toBe('OFFER_EXPIRED');
       // Personne d'autre éligible (proposition expirée = pas reproposée automatiquement)
       expect(
-        codeOf(await apps.offerSeat(B, {}, users.owner).catch((e) => e)),
+        codeOf(await waitlists.offerSeat(B, {}, users.owner).catch((e) => e)),
       ).toBe('NO_WAITLIST_CANDIDATE');
     });
 
@@ -596,16 +614,16 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
             waitlisted_at: new Date(),
           },
         });
-      const o1 = await apps.offerSeat(A, {}, users.owner);
-      const o2 = await apps.offerSeat(A, {}, users.owner);
+      const o1 = await waitlists.offerSeat(A, {}, users.owner);
+      const o2 = await waitlists.offerSeat(A, {}, users.owner);
       // Plus de place : les deux sont réservées par des propositions ouvertes
       expect(codeOf(await apps.apply(A, {}, users.v3).catch((e) => e))).toBe(
         'SLOT_FULL',
       );
       await Promise.all([
-        apps.acceptOffer(o1.id, users.v1),
-        apps.acceptOffer(o1.id, users.v1),
-        apps.acceptOffer(o2.id, users.v2),
+        waitlists.acceptOffer(o1.id, users.v1),
+        waitlists.acceptOffer(o1.id, users.v1),
+        waitlists.acceptOffer(o2.id, users.v2),
       ]);
       expect(
         await prisma.task_assign.count({
@@ -626,7 +644,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
           waitlisted_at: new Date(),
         },
       });
-      const offer = await apps.offerSeat(A, {}, users.owner);
+      const offer = await waitlists.offerSeat(A, {}, users.owner);
       const slot = await prisma.task_slot.findUniqueOrThrow({
         where: { id: A },
       });
@@ -635,7 +653,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         .catch((e) => e);
       expect(codeOf(err)).toBe('CAPACITY_BELOW_RESERVED');
       // Proposition expirée : la place n'est plus réservée, la réduction passe
-      await apps.expireOffers(new Date(offer.expires_at.getTime() + 1000));
+      await waitlists.expireOffers(new Date(offer.expires_at.getTime() + 1000));
       await tasks.updateSlot(
         A,
         { capacity: 1, version: slot.version },
@@ -652,10 +670,10 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     it('anticipé (> 48 h) : libre, place libérée, historique conservé', async () => {
       const { barId, A } = await setup();
       const a = await assignDirect(barId, A, users.v1);
-      await expect(apps.withdrawAssignment(a.id, {}, users.v2)).rejects.toThrow(
-        NotFoundException,
-      );
-      const w = await apps.withdrawAssignment(
+      await expect(
+        withdrawals.withdrawAssignment(a.id, {}, users.v2),
+      ).rejects.toThrow(NotFoundException);
+      const w = await withdrawals.withdrawAssignment(
         a.id,
         { reason: 'Imprévu' },
         users.v1,
@@ -671,7 +689,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         await prisma.karma_event.count({ where: { assignment_id: a.id } }),
       ).toBe(0);
       // Idempotent
-      expect((await apps.withdrawAssignment(a.id, {}, users.v1)).id).toBe(w.id);
+      expect(
+        (await withdrawals.withdrawAssignment(a.id, {}, users.v1)).id,
+      ).toBe(w.id);
     });
 
     it('tardif (≤ 48 h) : immédiat, examen organisateur, justificatif privé, aucune note modifiée', async () => {
@@ -687,7 +707,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       });
       void A;
       const a = await assignDirect(barId, near.id, users.v2);
-      const w = await apps.withdrawAssignment(
+      const w = await withdrawals.withdrawAssignment(
         a.id,
         { reason: 'Malade' },
         users.v2,
@@ -706,55 +726,55 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
 
       // Justificatif : contenu vérifié, accès propriétaire + équipe uniquement
       await expect(
-        apps.addAttachment(
+        withdrawals.addAttachment(
           w.id,
           { originalname: 'x.pdf', size: 10, buffer: Buffer.from('<html>') },
           users.v2,
         ),
       ).rejects.toThrow();
-      await apps.addAttachment(
+      await withdrawals.addAttachment(
         w.id,
         { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
         users.v2,
       );
       // Lot 7g : quarantaine jusqu'au verdict antivirus, puis analyse saine
-      await expect(apps.getAttachment(w.id, users.v2)).rejects.toThrow(
+      await expect(withdrawals.getAttachment(w.id, users.v2)).rejects.toThrow(
         'Analyse antivirus',
       );
       await prisma.withdrawal_attachment.updateMany({
         where: { withdrawal_id: w.id },
         data: { scan_status: 'clean' },
       });
-      expect((await apps.getAttachment(w.id, users.v2)).data.equals(PDF)).toBe(
-        true,
-      );
-      expect((await apps.getAttachment(w.id, users.owner)).mimeType).toBe(
-        'application/pdf',
-      );
-      await expect(apps.getAttachment(w.id, users.outsider)).rejects.toThrow(
-        ForbiddenException,
-      );
+      expect(
+        (await withdrawals.getAttachment(w.id, users.v2)).data.equals(PDF),
+      ).toBe(true);
+      expect(
+        (await withdrawals.getAttachment(w.id, users.owner)).mimeType,
+      ).toBe('application/pdf');
+      await expect(
+        withdrawals.getAttachment(w.id, users.outsider),
+      ).rejects.toThrow(ForbiddenException);
       // Autre bénévole (même événement) : ni lecture, ni dépôt
-      await expect(apps.getAttachment(w.id, users.v1)).rejects.toThrow(
+      await expect(withdrawals.getAttachment(w.id, users.v1)).rejects.toThrow(
         ForbiddenException,
       );
       await expect(
-        apps.addAttachment(
+        withdrawals.addAttachment(
           w.id,
           { originalname: 'y.pdf', size: PDF.length, buffer: PDF },
           users.v1,
         ),
       ).rejects.toThrow(NotFoundException);
       // Données binaires jamais exposées dans les listes
-      const mineView = JSON.stringify(await apps.mine(users.v2));
+      const mineView = JSON.stringify(await appQueries.mine(users.v2));
       expect(mineView).toContain('certificat.pdf');
       expect(mineView).not.toContain('"data"');
 
       // Examen : seule l'équipe ; décision tracée, pas d'auto-examen ; une seule fois
       await expect(
-        apps.reviewWithdrawal(w.id, { justified: true }, users.v1),
+        withdrawals.reviewWithdrawal(w.id, { justified: true }, users.v1),
       ).rejects.toThrow(ForbiddenException);
-      const reviewed = await apps.reviewWithdrawal(
+      const reviewed = await withdrawals.reviewWithdrawal(
         w.id,
         {
           justified: false,
@@ -774,21 +794,21 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       ).toBe('confirmed');
       expect(
         codeOf(
-          await apps
+          await withdrawals
             .reviewWithdrawal(w.id, { justified: true }, users.owner)
             .catch((e) => e),
         ),
       ).toBe('WITHDRAWAL_NOT_PENDING');
 
       // Purge du justificatif : rien avant l'échéance (30 j après examen), puis contenu effacé
-      await apps.purgeAttachments(new Date(Date.now() + 29 * DAY));
-      expect((await apps.getAttachment(w.id, users.v2)).data.equals(PDF)).toBe(
-        true,
-      );
-      await apps.purgeAttachments(new Date(Date.now() + 31 * DAY));
-      await expect(apps.getAttachment(w.id, users.owner)).rejects.toThrow(
-        GoneException,
-      );
+      await withdrawals.purgeAttachments(new Date(Date.now() + 29 * DAY));
+      expect(
+        (await withdrawals.getAttachment(w.id, users.v2)).data.equals(PDF),
+      ).toBe(true);
+      await withdrawals.purgeAttachments(new Date(Date.now() + 31 * DAY));
+      await expect(
+        withdrawals.getAttachment(w.id, users.owner),
+      ).rejects.toThrow(GoneException);
       const att = await prisma.withdrawal_attachment.findUniqueOrThrow({
         where: { withdrawal_id: w.id },
       });
@@ -810,7 +830,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const a = await assignDirect(barId, started.id, users.v3);
       expect(
         codeOf(
-          await apps.withdrawAssignment(a.id, {}, users.v3).catch((e) => e),
+          await withdrawals
+            .withdrawAssignment(a.id, {}, users.v3)
+            .catch((e) => e),
         ),
       ).toBe('MISSION_STARTED');
     });
@@ -889,10 +911,10 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const { eventId, A } = await setup();
       const app = await apps.apply(A, {}, users.v1);
       for (const u of [users.outsider, users.v1]) {
-        await expect(apps.eventApplications(eventId, u)).rejects.toThrow(
+        await expect(appQueries.eventApplications(eventId, u)).rejects.toThrow(
           ForbiddenException,
         );
-        await expect(apps.eventWithdrawals(eventId, u)).rejects.toThrow(
+        await expect(appQueries.eventWithdrawals(eventId, u)).rejects.toThrow(
           ForbiddenException,
         );
         await expect(
@@ -900,7 +922,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ).rejects.toThrow(ForbiddenException);
       }
       for (const u of [users.owner, users.manager, users.admin]) {
-        const view = await apps.eventApplications(eventId, u);
+        const view = await appQueries.eventApplications(eventId, u);
         expect(view.applications.map((a) => a.id)).toContain(app.id);
       }
       const own = await prisma.user_apply_task.create({
@@ -976,9 +998,9 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ),
       ).toBe('APPLICATION_NOT_PENDING');
       // Le bénévole voit le motif ; l'équipe voit l'historique (auteur, date)
-      const mine = await apps.mine(users.v2);
+      const mine = await appQueries.mine(users.v2);
       expect(mine.applications[0].decision_note).toBe('Profil complet');
-      const view = await apps.eventApplications(eventId, users.owner);
+      const view = await appQueries.eventApplications(eventId, users.owner);
       const row = view.applications.find((a) => a.id === a1.id)!;
       expect(row.decidedBy).toContain('manager');
       expect(row.decidedAt).toBeInstanceOf(Date);
@@ -994,7 +1016,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const pending = await apps.apply(A, {}, users.v1);
       const waiting = await apps.apply(A, {}, users.v2);
       await waitlistDirect(waiting.id);
-      const offer = await apps.offerSeat(
+      const offer = await waitlists.offerSeat(
         A,
         { applicationId: waiting.id },
         users.owner,
@@ -1003,7 +1025,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         .decide(pending.id, { decision: 'accept' }, users.owner)
         .catch((e) => e);
       expect(codeOf(err)).toBe('SLOT_FULL');
-      const view = await apps.eventApplications(eventId, users.owner);
+      const view = await appQueries.eventApplications(eventId, users.owner);
       expect(view.slots.find((s) => s.id === A)).toMatchObject({
         held: 1,
         offered: 1,
@@ -1026,10 +1048,10 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ),
       ).toBe('APPLICATION_NOT_PENDING');
       // Proposition retirée par l'équipe : place libre, bénévole toujours en liste
-      await expect(apps.cancelOffer(offer.id, users.v2)).rejects.toThrow(
+      await expect(waitlists.cancelOffer(offer.id, users.v2)).rejects.toThrow(
         ForbiddenException,
       );
-      await apps.cancelOffer(offer.id, users.owner);
+      await waitlists.cancelOffer(offer.id, users.owner);
       expect(
         (
           await prisma.user_apply_task.findUniqueOrThrow({
@@ -1053,7 +1075,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         where: { id: holder.id },
         data: { status: assignment_status.cancelled, active_slot_id: null },
       });
-      const offer = await apps.offerSeat(B, {}, users.owner);
+      const offer = await waitlists.offerSeat(B, {}, users.owner);
       await apps.decide(waiting.id, { decision: 'deny' }, users.owner);
       expect(
         (
@@ -1063,7 +1085,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         ).status,
       ).toBe(waitlist_offer_status.cancelled);
       expect(
-        codeOf(await apps.acceptOffer(offer.id, users.v1).catch((e) => e)),
+        codeOf(await waitlists.acceptOffer(offer.id, users.v1).catch((e) => e)),
       ).toBe('OFFER_CLOSED');
       const fresh = await apps.apply(B, {}, users.v2);
       expect(fresh.state).toBe(user_apply_task_state.in_progress);
@@ -1073,7 +1095,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       const { eventId, barId, A, C } = await setup();
       const onC = await apps.apply(C, {}, users.v1);
       await assignDirect(barId, A, users.v1); // mission confirmée qui chevauche C
-      const view = await apps.eventApplications(eventId, users.owner);
+      const view = await appQueries.eventApplications(eventId, users.owner);
       expect(
         view.applications
           .find((a) => a.id === onC.id)!
@@ -1178,7 +1200,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         },
         users.owner,
       );
-      const view = await apps.eventApplications(eventId, users.owner);
+      const view = await appQueries.eventApplications(eventId, users.owner);
       expect(
         view.applications
           .find((a) => a.id === onB.id)!
@@ -1238,7 +1260,7 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
     it('désistements : anticipés et tardifs distingués, justificatif sans contenu, décision tracée', async () => {
       const { eventId, barId, A } = await setup();
       const early = await assignDirect(barId, A, users.v1);
-      await apps.withdrawAssignment(early.id, {}, users.v1);
+      await withdrawals.withdrawAssignment(early.id, {}, users.v1);
       const near = await prisma.task_slot.create({
         data: {
           task_id: barId,
@@ -1248,25 +1270,25 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         },
       });
       const late = await assignDirect(barId, near.id, users.v2);
-      const w = await apps.withdrawAssignment(
+      const w = await withdrawals.withdrawAssignment(
         late.id,
         { reason: 'Malade' },
         users.v2,
       );
-      await apps.addAttachment(
+      await withdrawals.addAttachment(
         w.id,
         { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
         users.v2,
       );
       // Lot 7g : quarantaine jusqu'au verdict antivirus, puis analyse saine
-      await expect(apps.getAttachment(w.id, users.v2)).rejects.toThrow(
+      await expect(withdrawals.getAttachment(w.id, users.v2)).rejects.toThrow(
         'Analyse antivirus',
       );
       await prisma.withdrawal_attachment.updateMany({
         where: { withdrawal_id: w.id },
         data: { scan_status: 'clean' },
       });
-      const list = await apps.eventWithdrawals(eventId, users.manager);
+      const list = await appQueries.eventWithdrawals(eventId, users.manager);
       expect(list).toHaveLength(2);
       const lateRow = list.find((r) => r.id === w.id)!;
       expect(lateRow).toMatchObject({
@@ -1283,16 +1305,16 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       });
       // Gestionnaire : téléchargement autorisé, décision sans pénalité
       expect(
-        (await apps.getAttachment(w.id, users.manager)).data.equals(PDF),
+        (await withdrawals.getAttachment(w.id, users.manager)).data.equals(PDF),
       ).toBe(true);
-      await apps.reviewWithdrawal(
+      await withdrawals.reviewWithdrawal(
         w.id,
         { justified: true, note: 'Certificat reçu' },
         users.manager,
       );
-      const after = (await apps.eventWithdrawals(eventId, users.owner)).find(
-        (r) => r.id === w.id,
-      )!;
+      const after = (
+        await appQueries.eventWithdrawals(eventId, users.owner)
+      ).find((r) => r.id === w.id)!;
       expect(after).toMatchObject({
         status: 'justified',
         penaltyApplicable: false,
