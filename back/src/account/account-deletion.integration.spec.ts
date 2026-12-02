@@ -22,7 +22,7 @@ import {
   DELETED_LAST_NAME,
   deletedMailOf,
 } from './account-deletion.service';
-import { SessionService } from 'src/auth/session.service';
+import { SessionService, credentialVersion } from 'src/auth/session.service';
 import { MailService } from 'src/mail/mail.service';
 import { SkillService } from 'src/skill/skill.service';
 import { ProfilService } from 'src/profil/profil.service';
@@ -422,7 +422,12 @@ describe('Suppression de compte et catalogue de compétences (intégration)', ()
       // Connexion impossible, session révoquée
       await expect(argon2.verify(after.password, 'mdp-test')).rejects.toThrow();
       await expect(
-        sessions.isActive({ userId: u.id, role: user_role.volunteer }),
+        // Même avec la version actuelle des identifiants : compte supprimé, session close
+        sessions.isActive({
+          userId: u.id,
+          role: user_role.volunteer,
+          sv: credentialVersion(after.password),
+        }),
       ).resolves.toBeNull();
 
       for (const count of await Promise.all([

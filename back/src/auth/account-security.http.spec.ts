@@ -48,8 +48,14 @@ describe('Sécurité du compte (HTTP)', () => {
     create: jest.fn(),
     findByEmailOrThrow: jest.fn(),
   };
+  const compare = jest.fn().mockResolvedValue(true);
   const authService = {
-    compare: jest.fn().mockResolvedValue(true),
+    compare,
+    // Comportement réel : sans empreinte (compte inconnu), refus après vérification factice
+    verifyLoginPassword: jest.fn(
+      (hashed: string | null | undefined, password: string) =>
+        hashed ? compare(hashed, password) : Promise.resolve(false),
+    ),
     _createUserTokens: jest
       .fn()
       .mockResolvedValue({ accessToken: 'acc', refreshToken: 'ref' }),

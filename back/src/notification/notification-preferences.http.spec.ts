@@ -3,6 +3,7 @@
  * jeton (jamais du corps), DTO strict. Vrais AuthGuard / RolesGuard / SessionService ;
  * NotificationService simulé.
  */
+import { randomBytes } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -13,11 +14,13 @@ import { user_role } from 'prisma/generated/prisma/enums';
 import { PrismaService } from 'prisma/prisma.service';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
-import { SessionService } from 'src/auth/session.service';
+import { SessionService, credentialVersion } from 'src/auth/session.service';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 
-const SECRET = 'test-secret-preferences';
+// Valeurs sensibles générées en mémoire à chaque exécution
+const SECRET = randomBytes(32).toString('base64url');
+const PASSWORD_HASH = randomBytes(24).toString('base64url');
 
 describe('Préférences de notification (HTTP)', () => {
   let app: INestApplication<App>;
@@ -31,12 +34,17 @@ describe('Préférences de notification (HTTP)', () => {
       findUnique: jest.fn().mockResolvedValue({
         role: user_role.volunteer,
         refreshToken: 'hash',
+        password: PASSWORD_HASH,
         email_verified_at: new Date(),
       }),
     },
   };
   const auth = () => ({
-    Authorization: `Bearer ${jwt.sign({ userId: 7, role: user_role.volunteer })}`,
+    Authorization: `Bearer ${jwt.sign({
+      userId: 7,
+      role: user_role.volunteer,
+      sv: credentialVersion(PASSWORD_HASH),
+    })}`,
   });
 
   beforeAll(async () => {

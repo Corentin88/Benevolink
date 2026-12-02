@@ -137,3 +137,10 @@ describe('processImage', () => {
     expect(imageJobsRunning()).toBe(0);
   });
 });
+
+describe('version de libvips (images déposées par les utilisateurs)', () => {
+  it('libvips >= 8.18.2 : correctifs CVE-2026-35590 (EXIF, lu dès metadata()) et CVE-2026-33327/35591', () => {
+    const [major, minor, patch] = sharp.versions.vips.split('.').map(Number);
+    expect(major * 1e6 + minor * 1e3 + patch).toBeGreaterThanOrEqual(8_018_002);
+  });
+});

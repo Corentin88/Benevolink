@@ -36,8 +36,14 @@ describe('Compte suspendu — /auth (HTTP)', () => {
     findOne: jest.fn(),
     setRefreshToken: jest.fn(),
   };
+  const compare = jest.fn();
   const authService = {
-    compare: jest.fn(),
+    compare,
+    // Comportement réel : sans empreinte (compte inconnu), refus après vérification factice
+    verifyLoginPassword: jest.fn(
+      (hashed: string | null | undefined, password: string) =>
+        hashed ? compare(hashed, password) : Promise.resolve(false),
+    ),
     _createUserTokens: jest.fn().mockResolvedValue({
       accessToken: 'a',
       refreshToken: 'r',
