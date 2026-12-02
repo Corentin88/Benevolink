@@ -12,7 +12,6 @@ import { DomainService } from 'src/domain/domain.service';
 import { SkillCategoryService } from 'src/skill_category/skill_category.service';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import {
-  assignment_status,
   event_status,
   organization_status,
   reconfirmation_status,
@@ -45,7 +44,7 @@ import {
   TASK_INCLUDE,
   presentTask,
 } from 'src/task/task-view';
-import { dismissCancelledReplacementBonuses } from 'src/schedule/replacement-bonus';
+import { cancelEngagements } from 'src/schedule/engagement-cancellation';
 import { notify } from 'src/notification/notify';
 import { effectiveEventEnd, lastSlotEnds } from './effective-end';
 import {
@@ -533,69 +532,16 @@ export class EventService {
             },
             data: { status: task_slot_status.cancelled },
           });
-          const engaged = await tx.task_assign.findMany({
-            where: {
-              task: { event_id: id },
-              status: { in: ENGAGED_ASSIGNMENT_STATUSES },
-              // Créneaux terminés : mission réalisée, validée au lot présence
-              OR: [{ slot_id: null }, { slot: { end: { gt: cancelledAt } } }],
-            },
-            select: { user_id: true, slot_id: true },
-          });
-          const pendingApplicants = await tx.user_apply_task.findMany({
-            where: {
-              task: { event_id: id },
-              state: { in: ACTIVE_APPLICATION_STATES },
-            },
-            select: { user_id: true, slot_id: true },
-          });
-          const applications = await tx.user_apply_task.updateMany({
-            where: {
-              task: { event_id: id },
-              state: { in: ACTIVE_APPLICATION_STATES },
-            },
-            data: {
-              state: user_apply_task_state.cancelled,
-              active_slot_id: null,
-            },
-          });
-          // Places proposées à la liste d'attente : propositions closes
-          await tx.waitlist_offer.updateMany({
-            where: { slot: { task: { event_id: id } }, status: 'pending' },
-            data: { status: 'cancelled', responded_at: cancelledAt },
-          });
-          const assignments = await tx.task_assign.updateMany({
-            where: {
-              task: { event_id: id },
-              status: { in: ENGAGED_ASSIGNMENT_STATUSES },
-              // Créneaux terminés : mission réalisée, validée au lot présence
-              OR: [{ slot_id: null }, { slot: { end: { gt: cancelledAt } } }],
-            },
-            data: {
-              status: assignment_status.cancelled,
-              active_slot_id: null,
-              cancelled_at: cancelledAt,
-              cancel_reason: `Événement annulé : ${reason}`.slice(0, 255),
-            },
-          });
-          await dismissCancelledReplacementBonuses(
+          // Engagements à venir annulés (créneaux terminés conservés), reconfirmations closes
+          // sans note (comportement historique de l'annulation d'événement)
+          const cancelled = await cancelEngagements(
             tx,
-            { task: { event_id: id } },
-            cancelledAt,
+            { kind: 'event', eventId: id },
             `Événement annulé : ${reason}`,
+            cancelledAt,
+            { noteReconfirmations: false },
           );
-          const reconfirmations = await tx.assignment_reconfirmation.updateMany(
-            {
-              where: {
-                slot: { task: { event_id: id } },
-                status: reconfirmation_status.pending,
-              },
-              data: { status: reconfirmation_status.cancelled },
-            },
-          );
-          const toNotify = new Set<number>();
-          for (const e of [...engaged, ...pendingApplicants])
-            if (e.slot_id !== null) toNotify.add(e.user_id);
+          const toNotify = new Set(cancelled.userIds);
           // Un avis par bénévole concerné (missions et candidatures en cours annulées)
           const label = await tx.event.findUniqueOrThrow({
             where: { id },
@@ -627,9 +573,9 @@ export class EventService {
             toNotify,
           );
           return {
-            cancelledApplications: applications.count,
-            cancelledAssignments: assignments.count,
-            cancelledReconfirmations: reconfirmations.count,
+            cancelledApplications: cancelled.applications,
+            cancelledAssignments: cancelled.assignments,
+            cancelledReconfirmations: cancelled.reconfirmations,
           };
         },
       },

@@ -11,11 +11,7 @@ import { PrismaService } from 'prisma/prisma.service';
 import type { AuthUser } from 'src/auth/access/resource-access.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
 import { NotificationInput, notify } from 'src/notification/notify';
-import { dismissCancelledReplacementBonuses } from 'src/schedule/replacement-bonus';
-import {
-  ACTIVE_APPLICATION_STATES,
-  ENGAGED_ASSIGNMENT_STATUSES,
-} from 'src/task/task-view';
+import { cancelEngagements } from 'src/schedule/engagement-cancellation';
 import { ChatAccessService, type ChatRoomContext } from './chat-access.service';
 import {
   ModerationRuleError,
@@ -396,61 +392,16 @@ export class ChatModerationService {
       // Affectations RESTANTES (créneau non terminé) annulées, places libérées ; missions
       // terminées, présences et faits historiques conservés. Aucune pénalité de karma.
       const cancelReason = 'Exclusion de l’événement par l’organisateur';
-      const remaining = await tx.task_assign.findMany({
-        where: {
-          user_id: targetId,
-          task: { event_id: eventId },
-          status: { in: ENGAGED_ASSIGNMENT_STATUSES },
-          slot: { end: { gt: now } },
-        },
-        select: { id: true },
-      });
-      const ids = remaining.map((a) => a.id);
-      if (ids.length) {
-        await tx.task_assign.updateMany({
-          where: { id: { in: ids } },
-          data: {
-            status: 'cancelled',
-            active_slot_id: null,
-            cancelled_at: now,
-            cancel_reason: cancelReason,
-          },
-        });
-        await dismissCancelledReplacementBonuses(
-          tx,
-          { id: { in: ids } },
-          now,
-          cancelReason,
-        );
-        await tx.assignment_reconfirmation.updateMany({
-          where: { assignment_id: { in: ids }, status: 'pending' },
-          data: { status: 'cancelled', response_note: cancelReason },
-        });
-      }
-      const apps = await tx.user_apply_task.findMany({
-        where: {
-          user_id: targetId,
-          task: { event_id: eventId },
-          state: { in: ACTIVE_APPLICATION_STATES },
-        },
-        select: { id: true },
-      });
-      if (apps.length) {
-        await tx.waitlist_offer.updateMany({
-          where: {
-            application_id: { in: apps.map((a) => a.id) },
-            status: 'pending',
-          },
-          data: { status: 'cancelled', responded_at: now },
-        });
-        await tx.user_apply_task.updateMany({
-          where: { id: { in: apps.map((a) => a.id) } },
-          data: { state: 'cancelled', active_slot_id: null },
-        });
-      }
+      // Reconfirmations en attente des affectations ET des candidatures annulées (C3.2)
+      const cancelled = await cancelEngagements(
+        tx,
+        { kind: 'volunteer', eventId, userId: targetId },
+        cancelReason,
+        now,
+      );
       await tx.event_exclusion.update({
         where: { id: exclusion.id },
-        data: { cancelled_assignments: ids.length },
+        data: { cancelled_assignments: cancelled.assignments },
       });
       const mod = await tx.chat_moderation.create({
         data: {
@@ -484,7 +435,7 @@ export class ChatModerationService {
         ],
         user.userId,
       );
-      return { exclusionId: exclusion.id, cancelled: ids.length };
+      return { exclusionId: exclusion.id, cancelled: cancelled.assignments };
     }, RC);
     if (roomId !== null) this.realtime.revokeUserFromRoom(targetId, roomId);
     this.realtime.toUser(targetId, 'notifications:changed', {});

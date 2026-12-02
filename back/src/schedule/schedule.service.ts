@@ -23,7 +23,6 @@ import {
   slotTimingIssue,
 } from 'src/event/event-rules';
 import {
-  ACTIVE_APPLICATION_STATES,
   CONFIRMED_ASSIGNMENT_STATUSES,
   ENGAGED_ASSIGNMENT_STATUSES,
 } from 'src/task/task-view';
@@ -44,7 +43,7 @@ import {
 import { formatPeriod } from 'src/mail/templates';
 import { conflict } from 'src/utils/http-errors';
 import { displayName } from 'src/user/display-name';
-import { dismissCancelledReplacementBonuses } from './replacement-bonus';
+import { cancelEngagements } from './engagement-cancellation';
 import { readCommitted } from 'src/utils/transactions';
 import {
   describeSlot,
@@ -494,42 +493,7 @@ export class ScheduleService {
       const engagements = await this.engagementsOf(tx, [slotId]);
       const cancelReason = `Créneau annulé : ${dto.reason}`.slice(0, 255);
 
-      await tx.task_assign.updateMany({
-        where: {
-          slot_id: slotId,
-          status: { in: ENGAGED_ASSIGNMENT_STATUSES },
-        },
-        data: {
-          status: assignment_status.cancelled,
-          active_slot_id: null,
-          cancelled_at: now,
-          cancel_reason: cancelReason,
-        },
-      });
-      await dismissCancelledReplacementBonuses(
-        tx,
-        { slot_id: slotId },
-        now,
-        cancelReason,
-      );
-      await tx.user_apply_task.updateMany({
-        where: { slot_id: slotId, state: { in: ACTIVE_APPLICATION_STATES } },
-        data: {
-          state: user_apply_task_state.cancelled,
-          active_slot_id: null,
-        },
-      });
-      await tx.waitlist_offer.updateMany({
-        where: { slot_id: slotId, status: 'pending' },
-        data: { status: 'cancelled', responded_at: now },
-      });
-      await tx.assignment_reconfirmation.updateMany({
-        where: { slot_id: slotId, status: reconfirmation_status.pending },
-        data: {
-          status: reconfirmation_status.cancelled,
-          response_note: cancelReason,
-        },
-      });
+      await cancelEngagements(tx, { kind: 'slot', slotId }, cancelReason, now);
       await tx.task_slot.update({
         where: { id: slotId },
         data: {
