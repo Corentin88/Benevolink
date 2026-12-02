@@ -19,9 +19,6 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
-      MS_NAME: ${MS_NAME:-app}
-      NATS_LOGS_ENABLED: ${NATS_LOGS_ENABLED:-false}
-      NATS_URL: ${NATS_URL:-nats://host.docker.internal:4222}
       # Lot 7g : fichiers privés (volume persistant) et antivirus du réseau interne
       FILE_STORAGE_DIR: /data/files
       CLAMAV_HOST: clamav
@@ -38,8 +35,8 @@ services:
       - default
       - sgbd
     healthcheck:
-      # Vivacité HTTP : toute réponse < 500 (y compris 401 sur une route protégée)
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      # Vivacité HTTP : GET /health public, 200 attendu (aucun accès à la base)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

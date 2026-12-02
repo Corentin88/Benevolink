@@ -89,7 +89,7 @@ Add-Type -Namespace Seed -Name Power -MemberDefinition '[DllImport("kernel32.dll
 try {
   docker run --rm --network sgbd_default --user node `
     -e DATABASE_URL -e SEED_PASSWORD -e FILE_STORAGE_DIR=/data/files -e "SEED_STORAGE_ID=$E2eStorageId" `
-    -e SEED_REPORT_DIR=/report -e "SEED_TIMEOUT_MINUTES=$timeout" -e MAIL_TRANSPORT=disabled -e NATS_LOGS_ENABLED=false `
+    -e SEED_REPORT_DIR=/report -e "SEED_TIMEOUT_MINUTES=$timeout" -e MAIL_TRANSPORT=disabled `
     -v "${dist}:/app/dist:ro" -v "${E2eStorage}:/data/files" -v "${report}:/report" `
     $BackendImage node dist/src/seed/recette-seed.cli.js --apply 2>&1 | Tee-Object -FilePath $log | Out-Host
   $code = $LASTEXITCODE

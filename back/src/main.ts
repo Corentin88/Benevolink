@@ -35,10 +35,6 @@ async function bootstrap() {
   app.useGlobalFilters(
     new PrismaTransactionFilter(app.get(HttpAdapterHost).httpAdapter),
   );
-  // const natsService = app.get(NatsService);
-  // const configService = app.get(ConfigService);
-  // app.useGlobalInterceptors(new LoggingInterceptor(natsService, configService));
-
   // PORT : seulement pour un backend lancé hors Docker (recette E2E isolée) ; Docker = 3000
   await app.listen(Number(process.env.PORT) || 3000);
 }
