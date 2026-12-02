@@ -561,6 +561,143 @@ describe('Chat — modération, signalements, purge (intégration)', () => {
     expect(ex[0]).toMatchObject({ active: true, cancelledAssignments: 1 });
   });
 
+  it('exclusion (C3.2) : reconfirmations des affectations ET des candidatures annulées, rien pour les autres', async () => {
+    const e = await makeEvent();
+    const other = await makeEvent();
+    const laterSlot = await prisma.task_slot.create({
+      data: {
+        task_id: e.taskId,
+        start: ago(-10 * H),
+        end: ago(-12 * H),
+        capacity: 2,
+      },
+    });
+    const change = (eventId: number, slotId: number) =>
+      prisma.schedule_change.create({
+        data: {
+          event_id: eventId,
+          slot_id: slotId,
+          scope: 'slot',
+          old_start: ago(-10 * H),
+          old_end: ago(-12 * H),
+          new_start: ago(-11 * H),
+          new_end: ago(-13 * H),
+          requires_reconfirmation: true,
+          user_id: users.owner.userId,
+        },
+        select: { id: true },
+      });
+    const apply = (taskId: number, slotId: number, user: AuthUser) =>
+      prisma.user_apply_task.create({
+        data: {
+          task_id: taskId,
+          slot_id: slotId,
+          active_slot_id: slotId,
+          user_id: user.userId,
+          state: 'in_progress',
+          slot_task: [],
+        },
+        select: { id: true },
+      });
+    const reconfirm = (
+      changeId: number,
+      slotId: number,
+      user: AuthUser,
+      link: { assignment_id: number } | { application_id: number },
+    ) =>
+      prisma.assignment_reconfirmation.create({
+        data: {
+          change_id: changeId,
+          slot_id: slotId,
+          user_id: user.userId,
+          ...link,
+          previous_start: ago(-10 * H),
+          previous_end: ago(-12 * H),
+          proposed_start: ago(-11 * H),
+          proposed_end: ago(-13 * H),
+          respond_before: ago(-9 * H),
+        },
+        select: { id: true },
+      });
+    const assignmentOf = (ev: Ev, user: AuthUser) =>
+      prisma.task_assign.findFirstOrThrow({
+        where: { task_id: ev.taskId, slot_id: ev.slotId, user_id: user.userId },
+        select: { id: true },
+      });
+
+    const ch = await change(e.id, laterSlot.id);
+    const chOther = await change(other.id, other.slotId);
+    // Bénévole exclu : reconfirmation liée à son affectation et à sa candidature
+    const v1App = await apply(e.taskId, laterSlot.id, users.v1);
+    const v1ByAssignment = await reconfirm(ch.id, e.slotId, users.v1, {
+      assignment_id: (await assignmentOf(e, users.v1)).id,
+    });
+    const v1ByApplication = await reconfirm(ch.id, laterSlot.id, users.v1, {
+      application_id: v1App.id,
+    });
+    // Autre bénévole du même événement, et même bénévole sur un autre événement
+    const v2App = await apply(e.taskId, laterSlot.id, users.v2);
+    const v2ByAssignment = await reconfirm(ch.id, e.slotId, users.v2, {
+      assignment_id: (await assignmentOf(e, users.v2)).id,
+    });
+    const v2ByApplication = await reconfirm(ch.id, laterSlot.id, users.v2, {
+      application_id: v2App.id,
+    });
+    const v1Elsewhere = await reconfirm(chOther.id, other.slotId, users.v1, {
+      assignment_id: (await assignmentOf(other, users.v1)).id,
+    });
+
+    await moderation.exclude(e.id, users.owner, {
+      userId: users.v1.userId,
+      reason: 'Comportement agressif',
+    });
+
+    const statusOf = async (id: number) =>
+      (
+        await prisma.assignment_reconfirmation.findUniqueOrThrow({
+          where: { id },
+          select: { status: true },
+        })
+      ).status;
+    expect(await statusOf(v1ByAssignment.id)).toBe('cancelled');
+    expect(await statusOf(v1ByApplication.id)).toBe('cancelled');
+    for (const id of [v2ByAssignment.id, v2ByApplication.id, v1Elsewhere.id])
+      expect(await statusOf(id)).toBe('pending');
+    // Historique conservé : lignes gardées, motif renseigné
+    expect(
+      await prisma.assignment_reconfirmation.findUniqueOrThrow({
+        where: { id: v1ByApplication.id },
+        select: { response_note: true },
+      }),
+    ).toEqual({ response_note: 'Exclusion de l’événement par l’organisateur' });
+    expect(
+      (
+        await prisma.user_apply_task.findUniqueOrThrow({
+          where: { id: v1App.id },
+        })
+      ).state,
+    ).toBe('cancelled');
+    // Engagements des autres intacts
+    expect(
+      (
+        await prisma.user_apply_task.findUniqueOrThrow({
+          where: { id: v2App.id },
+        })
+      ).state,
+    ).toBe('in_progress');
+    const untouched = await prisma.task_assign.findMany({
+      where: {
+        OR: [
+          { task_id: e.taskId, user_id: { not: users.v1.userId } },
+          { task_id: other.taskId },
+        ],
+      },
+      select: { status: true },
+    });
+    expect(untouched.length).toBeGreaterThan(0);
+    expect(untouched.every((a) => a.status === 'active')).toBe(true);
+  });
+
   it('signalements : circuit, confidentialité du déclarant, doublon, décision d’équipe, transmission', async () => {
     const e = await makeEvent();
     const m = await say(e, users.v1, 'Spam publicitaire');
