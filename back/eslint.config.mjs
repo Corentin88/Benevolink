@@ -40,7 +40,7 @@ export default tseslint.config(
   {
     // Tests : les doublures Jest (jest.fn(), mock.calls, réponses supertest) sont dynamiques par nature.
     // Les règles « no-unsafe-* » et « no-explicit-any » restent actives sur le code applicatif.
-    files: ['**/*.spec.ts', 'test/**/*.ts'],
+    files: ['**/*.spec.ts'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unsafe-argument': 'off',

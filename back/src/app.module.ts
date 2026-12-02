@@ -26,9 +26,8 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthGuard } from './auth/guards/auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
-import { LogsModule } from './logsMs/logs.module';
+import { HealthModule } from './health/health.module';
 import { LoggingInterceptor } from './utils/interceptors/logging.interceptor';
-import { NatsModule } from './nats/nats.module';
 import { ReviewModule } from './review/review.module';
 import { ChatModule } from './chat/chat.module';
 import { AntivirusModule } from './antivirus/antivirus.module';
@@ -56,8 +55,7 @@ import { AntivirusModule } from './antivirus/antivirus.module';
     SkillModule,
     SkillCategoryModule,
     TaskPresetModule,
-    LogsModule,
-    NatsModule,
+    HealthModule,
     ReviewModule,
     AntivirusModule,
     ChatModule,
@@ -89,7 +87,8 @@ import { AntivirusModule } from './antivirus/antivirus.module';
     },
     {
       provide: APP_INTERCEPTOR,
-      useClass: LoggingInterceptor, // ✅ NestJS injecte NatsService et ConfigService automatiquement
+      // Journalisation technique locale : erreurs 5xx et requêtes lentes seulement
+      useClass: LoggingInterceptor,
     },
   ],
 })

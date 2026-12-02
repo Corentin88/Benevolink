@@ -171,7 +171,7 @@ async function main() {
   }
 }
 
-// Sortie explicite : des clients réseau du contexte Nest (NATS) peuvent garder le processus ouvert
+// Sortie explicite : des minuteries ou connexions du contexte Nest peuvent garder le processus ouvert
 void main()
   .then(() => process.exit(0))
   .catch((error) => {

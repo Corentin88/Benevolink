@@ -1,6 +1,6 @@
-# Intégration continue Bénévolink (monorepo : back, ms-logs, front).
+# Intégration continue Bénévolink (monorepo : back, front).
 #
-# - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`, NATS, MongoDB).
+# - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`).
 # - La seule base utilisée est une MariaDB éphémère, conteneur de service propre au job
 #   `back-integration`, détruite automatiquement par GitHub Actions en fin de job ; idem pour
 #   le serveur SMTP de test Mailpit (aucun e-mail ne quitte le runner).
@@ -104,7 +104,6 @@ jobs:
       REFRESH_SECRET_KEY: ci-refresh-secret-not-a-real-secret
       TIME_ACCESS_TOKEN: 30m
       TIME_REFRESH_TOKEN: 1w
-      NATS_LOGS_ENABLED: 'false'
       # Mailpit de test (aucun identifiant SMTP : serveur local sans authentification)
       MAILPIT_API: http://127.0.0.1:8026
       MAILPIT_SMTP_PORT: '1026'
@@ -139,35 +138,6 @@ jobs:
       - name: Tests d'intégration
         # Appel direct de Jest : le script npm charge back/.env.test, absent du dépôt
         run: npx jest --ci --config jest.integration.json --runInBand
-
-  # ---------------------------------------------------------------------------
-  # Microservice de logs (aucun test unitaire à ce jour)
-  # ---------------------------------------------------------------------------
-  ms-logs:
-    name: ms-logs — qualité, build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: ms-logs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: ms-logs/package-lock.json
-
-      - run: npm ci
-      - name: TypeScript
-        run: npm run typecheck
-      - name: ESLint
-        run: npm run lint
-      - name: Prettier
-        run: npm run format:check
-      - name: Build
-        run: npm run build
 
   # ---------------------------------------------------------------------------
   # Frontend React : qualité, build, Cypress sur API simulées (sans backend)

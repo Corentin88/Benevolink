@@ -71,7 +71,6 @@ $backendEnv = @{
   SMTP_PASSWORD = $null
   SMTP_SECURE = 'false'
   MAIL_FROM = 'Bénévolink E2E <no-reply@e2e.test>'
-  NATS_LOGS_ENABLED = 'false'
   FILE_STORAGE_DIR = $E2eStorage
   CLAMAV_HOST = '127.0.0.1'
   CLAMAV_PORT = '3399'
