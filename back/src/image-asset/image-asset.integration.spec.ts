@@ -17,6 +17,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
+import { blockAt } from 'src/testing/concurrency';
 import { ImageAssetService } from './image-asset.service';
 
 const SUFFIX = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
@@ -329,6 +330,87 @@ describe('Images d’association et avatars (intégration)', () => {
     });
     expect(active).toHaveLength(1);
     expect(active[0].status).toBe('available');
+  });
+
+  /**
+   * C2 : un envoi en cours d'analyse appartient à SON pipeline. Le premier envoi est suspendu
+   * au déplacement quarantaine → zone publique ; un second envoi (qui le remplace) ou un
+   * retrait s'exécute entièrement ; puis le premier reprend.
+   */
+  const variantsOnDisk = async (key: string, widths: number[]) => {
+    const found: string[] = [];
+    for (const area of ['media', 'media_quarantine'] as const)
+      for (const w of widths)
+        if (await storage.exists(area, variantKey(key, w as 400)))
+          found.push(`${area}/${w}`);
+    return found;
+  };
+
+  it('couverture remplacée pendant son analyse : aucun fichier retiré sous le pipeline, une seule image en service', async () => {
+    const paused = blockAt(storage, 'move');
+    const first = images
+      .uploadOrganization(
+        org,
+        'cover',
+        users.owner,
+        file('r1.png', png(610, 300)),
+      )
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+    await paused.reached;
+    const second = await images.uploadOrganization(
+      org,
+      'cover',
+      users.owner,
+      file('r2.png', png(620, 300)),
+    );
+    paused.release();
+    const result = await first;
+    expect('error' in result ? result.error : null).toBeNull();
+    const r1 = (result as { value: { id: number } }).value;
+    expect((await row(r1.id)).status).toBe('deleted');
+    expect(second.status).toBe('available');
+    const active = await prisma.image_asset.findMany({
+      where: {
+        organization_id: org,
+        purpose: 'organization_cover',
+        active_slot: { not: null },
+      },
+    });
+    expect(active.map((a) => a.id)).toEqual([second.id]);
+    // Image en service : toutes ses variantes en zone publique ; remplacée : plus aucun fichier
+    const live = await row(second.id);
+    const widths = live.variants as number[];
+    expect(await variantsOnDisk(live.storage_key, widths)).toEqual(
+      widths.map((w) => `media/${w}`),
+    );
+    const dropped = await row(r1.id);
+    expect(
+      await variantsOnDisk(dropped.storage_key, dropped.variants as number[]),
+    ).toEqual([]);
+  });
+
+  it('avatar retiré pendant son analyse : jamais mis en service, fichiers supprimés', async () => {
+    const paused = blockAt(storage, 'move');
+    const uploading = images
+      .uploadAvatar(users.manager, file('a.png', png(300, 300)))
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+    await paused.reached;
+    await images.removeAvatar(users.manager);
+    paused.release();
+    const result = await uploading;
+    expect('error' in result ? result.error : null).toBeNull();
+    const r = await row((result as { value: { id: number } }).value.id);
+    expect(r.status).toBe('deleted');
+    expect(r.active_slot).toBeNull();
+    expect(await variantsOnDisk(r.storage_key, r.variants as number[])).toEqual(
+      [],
+    );
   });
 
   it('suppression et anciennes URL : retrait explicite par l’équipe seulement', async () => {

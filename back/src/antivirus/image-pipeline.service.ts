@@ -147,6 +147,12 @@ export class ImagePipelineService {
    * Analyse des variantes en quarantaine. Sain : déplacement en zone `media`, `promote` appelé
    * (mise en service par la table propriétaire). Détecté : fichiers supprimés. Antivirus
    * indisponible : nouvel essai planifié, abandon (fichiers supprimés) après 24 h.
+   *
+   * C2 — propriété des fichiers : tant que la ligne est en quarantaine, ses fichiers appartiennent
+   * au pipeline qui la traite. Un remplacement ou un retrait concurrent change seulement le
+   * statut en base ; `update` et `promote` n'agissent que sur une ligne ENCORE en quarantaine, et
+   * `promote` supprime lui-même les fichiers d'une ligne retirée entre-temps. Personne d'autre ne
+   * déplace ni ne supprime ces fichiers (sinon : ENOENT ici, ou ligne servie sans fichiers).
    */
   async scan(
     row: {

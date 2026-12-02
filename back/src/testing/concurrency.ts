@@ -96,6 +96,37 @@ export async function waitForBlockedQuery(
   }
 }
 
+export interface Blocked {
+  /** Résolue quand le prochain appel arrive (il est alors suspendu). */
+  reached: Promise<void>;
+  /** Laisse l'appel suspendu s'exécuter. */
+  release: () => void;
+}
+
+/**
+ * Suspend le PROCHAIN appel de `target[method]` jusqu'à `release()` (les appels suivants ne
+ * sont pas interceptés) : met une opération en pause à un point précis pendant qu'une autre
+ * s'exécute entièrement.
+ */
+export function blockAt<T extends object>(
+  target: T,
+  method: keyof T & string,
+): Blocked {
+  const reached = gate();
+  const released = gate();
+  const record = target as Record<string, unknown>;
+  const original = record[method] as (...args: unknown[]) => unknown;
+  const hadOwn = Object.hasOwn(target, method);
+  record[method] = async function (this: unknown, ...args: unknown[]) {
+    if (hadOwn) record[method] = original;
+    else delete record[method];
+    reached.open();
+    await released.promise;
+    return (await original.apply(this, args)) as unknown;
+  };
+  return { reached: reached.promise, release: released.open };
+}
+
 /** Résolue quand le PROCHAIN appel de `target[method]` commence ; l'appel continue ensuite. */
 export function pauseAt<T extends object>(
   target: T,

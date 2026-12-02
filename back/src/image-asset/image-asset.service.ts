@@ -301,7 +301,7 @@ export class ImageAssetService implements OnModuleInit, OnModuleDestroy {
     const rules = IMAGE_RULES[owner.purpose];
     const image = await this.images.prepare(file, rules);
     // Un seul envoi en attente par usage : l'envoi précédent non analysé est abandonné
-    const { row, dropped } = await this.prisma.$transaction(async (tx) => {
+    const row = await this.prisma.$transaction(async (tx) => {
       await this.lockOwner(tx, owner);
       const dropped = await tx.image_asset.findMany({
         where: { ...ownerWhere(owner), status: event_media_status.quarantined },
@@ -326,10 +326,12 @@ export class ImageAssetService implements OnModuleInit, OnModuleDestroy {
           sha256: image.sha256,
         },
       });
-      return { row, dropped };
+      return row;
     });
-    for (const d of dropped)
-      await this.images.removeFiles(d.storage_key, widthsOf(d.variants));
+    // C2 : les fichiers d'un envoi abandonné ne sont PAS retirés ici. Une ligne en quarantaine
+    // appartient à son pipeline (envoi ou reprise en cours) : il constate l'abandon à la mise
+    // en service et retire lui-même ses fichiers ; sans pipeline actif (arrêt brutal), le
+    // balayage des orphelins s'en charge (ligne non vivante).
     try {
       await this.images.stage(image);
     } catch (error) {
@@ -351,8 +353,13 @@ export class ImageAssetService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async scan(row: Row, owner: Owner, buffers?: Buffer[]) {
+    // C2 : écritures du pipeline sur la ligne ENCORE en quarantaine seulement (jamais de
+    // retour d'une image remplacée ou retirée entre-temps vers « infectée » ou « à réessayer »)
     const update = async (data: ScanUpdate) => {
-      await this.prisma.image_asset.update({ where: { id: row.id }, data });
+      await this.prisma.image_asset.updateMany({
+        where: { id: row.id, status: event_media_status.quarantined },
+        data,
+      });
     };
     await this.images.scan(
       {
@@ -437,8 +444,11 @@ export class ImageAssetService implements OnModuleInit, OnModuleDestroy {
         });
       return rows;
     });
+    // C2 : seules les images DÉJÀ en service sont retirées du disque ici. Un envoi encore en
+    // quarantaine appartient à son pipeline, qui constate le retrait et supprime ses fichiers.
     for (const r of rows)
-      await this.images.removeFiles(r.storage_key, widthsOf(r.variants));
+      if (r.status === event_media_status.available)
+        await this.images.removeFiles(r.storage_key, widthsOf(r.variants));
   }
 
   /** Reprise des analyses en attente ou interrompues (réservation par jeton). */
