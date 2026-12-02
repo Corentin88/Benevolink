@@ -14,6 +14,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import { holdTransaction, waitForBlockedQuery } from 'src/testing/concurrency';
 import {
   event_status,
   organization_status,
@@ -734,6 +735,178 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       const e = await read(id);
       expect(e.status).toBe(event_status.end);
       expect(e.closed_at).toEqual(before.closed_at);
+    });
+  });
+
+  /**
+   * C2 : transactions entrelacées par synchronisation explicite. Une transaction concurrente
+   * tient un verrou ; l'opération testée est lancée, on attend qu'elle soit BLOQUÉE sur ce
+   * verrou (requête visible dans PROCESSLIST), puis la transaction concurrente est validée.
+   */
+  describe('concurrence (C2)', () => {
+    const published = async () => {
+      const { id } = await createDraft({}, users.owner);
+      await events.publish(id, users.owner);
+      const slot = await prisma.task_slot.findFirstOrThrow({
+        where: { task: { event_id: id } },
+        select: { id: true, task_id: true },
+      });
+      return { id, slot };
+    };
+
+    it('annulation : une affectation validée pendant l’attente du verrou est annulée ET son bénévole prévenu', async () => {
+      const { id, slot } = await published();
+      // Décision d'acceptation concurrente (verrou partagé de la tâche, comme decide)
+      const held = await holdTransaction(prisma, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM task WHERE id = ${slot.task_id} LOCK IN SHARE MODE`;
+        await tx.task_assign.create({
+          data: {
+            task_id: slot.task_id,
+            slot_id: slot.id,
+            user_id: users.volunteer.userId,
+            active_slot_id: slot.id,
+            slot_task: [],
+          },
+        });
+      });
+      const cancelling = events.cancel(id, 'Intempéries', users.owner).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await waitForBlockedQuery(prisma, 'FROM task WHERE event_id');
+      await held.commit();
+      const result = await cancelling;
+      expect('value' in result && result.value.cancelledAssignments).toBe(1);
+      const assignment = await prisma.task_assign.findFirstOrThrow({
+        where: { slot_id: slot.id, user_id: users.volunteer.userId },
+      });
+      expect(assignment.status).toBe('cancelled');
+      expect(assignment.active_slot_id).toBeNull();
+      expect(
+        await prisma.notification.count({
+          where: {
+            user_id: users.volunteer.userId,
+            kind: 'event_cancelled',
+            event_id: id,
+          },
+        }),
+      ).toBe(1);
+    });
+
+    it('modification : événement annulé pendant l’attente du verrou → 409, rien écrit', async () => {
+      const { id } = await published();
+      const held = await holdTransaction(prisma, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event WHERE id = ${id} FOR UPDATE`;
+        await tx.event.update({
+          where: { id },
+          data: { status: event_status.cancelled, cancelled_at: new Date() },
+        });
+      });
+      const updating = events
+        .update(id, { name: 'Renommé pendant l’annulation' }, users.owner)
+        .then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+      await waitForBlockedQuery(prisma, 'FROM event WHERE id');
+      await held.commit();
+      const result = await updating;
+      expect('error' in result && result.error).toBeInstanceOf(
+        ConflictException,
+      );
+      expect(
+        (
+          (result as { error: ConflictException }).error.getResponse() as {
+            code?: string;
+          }
+        ).code,
+      ).toBe('EVENT_LOCKED');
+      const after = await prisma.event.findUniqueOrThrow({ where: { id } });
+      expect(after.name).not.toBe('Renommé pendant l’annulation');
+      expect(after.status).toBe(event_status.cancelled);
+    });
+
+    /** Événement en cours, fin publique passée, une mission « after » déjà terminée. */
+    const ended = async () => {
+      const { id } = await createDraft({}, users.owner);
+      const start = inDays(-1);
+      const end = inDays(0, -3);
+      await prisma.event.update({
+        where: { id },
+        data: { status: event_status.in_progress, start, end },
+      });
+      await prisma.task_slot.updateMany({
+        where: { task: { event_id: id } },
+        data: { start, end },
+      });
+      const task = await prisma.task.findFirstOrThrow({
+        where: { event_id: id },
+      });
+      const after = await prisma.task.create({
+        data: {
+          name: 'Rangement',
+          description: 'Rangement après l’événement',
+          status: task.status,
+          type: task_type.after,
+          number_of_volunteer: 2,
+          start: inDays(0, -3),
+          end: inDays(0, -2),
+          event_id: id,
+          slot_task: [],
+        },
+      });
+      const slot = await prisma.task_slot.create({
+        data: {
+          task_id: after.id,
+          start: inDays(0, -3),
+          end: inDays(0, -2),
+          capacity: 2,
+        },
+      });
+      return { id, afterTaskId: after.id, slotId: slot.id };
+    };
+
+    it('clôture automatique : créneau futur ajouté pendant l’attente du verrou → l’événement reste en cours', async () => {
+      const { id, afterTaskId } = await ended();
+      // Écriture de créneau concurrente (verrou partagé de l'événement, comme TaskService)
+      const held = await holdTransaction(prisma, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event WHERE id = ${id} LOCK IN SHARE MODE`;
+        await tx.task_slot.create({
+          data: {
+            task_id: afterTaskId,
+            start: inDays(0, -1),
+            end: inDays(0, 3),
+            capacity: 2,
+          },
+        });
+      });
+      const syncing = lifecycle.syncTimeBasedStatuses();
+      await waitForBlockedQuery(prisma, 'FROM event WHERE id');
+      await held.commit();
+      await syncing;
+      const e = await prisma.event.findUniqueOrThrow({ where: { id } });
+      expect(e.status).toBe(event_status.in_progress);
+      expect(e.closed_at).toBeNull();
+    });
+
+    it('clôture automatique : closed_at = fin effective recalculée sous verrou', async () => {
+      const { id, slotId } = await ended();
+      const moved = new Date(Math.floor(inDays(0, -1).getTime() / 1000) * 1000);
+      // Report concurrent de la dernière mission, toujours terminée mais plus tard
+      const held = await holdTransaction(prisma, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM event WHERE id = ${id} LOCK IN SHARE MODE`;
+        await tx.task_slot.update({
+          where: { id: slotId },
+          data: { end: moved },
+        });
+      });
+      const syncing = lifecycle.syncTimeBasedStatuses();
+      await waitForBlockedQuery(prisma, 'FROM event WHERE id');
+      await held.commit();
+      await syncing;
+      const e = await prisma.event.findUniqueOrThrow({ where: { id } });
+      expect(e.status).toBe(event_status.end);
+      expect(e.closed_at).toEqual(moved);
     });
   });
 

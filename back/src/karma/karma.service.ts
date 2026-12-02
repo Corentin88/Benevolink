@@ -12,7 +12,7 @@ import {
   AuthUser,
   ResourceAccessService,
 } from 'src/auth/access/resource-access.service';
-import { readCommitted } from 'src/schedule/transaction';
+import { BACKGROUND_TX, readCommitted } from 'src/schedule/transaction';
 import { requestBadgeSync } from 'src/badge/badge-sync';
 import {
   ActiveGrant,
@@ -217,34 +217,38 @@ export class KarmaService {
    */
   async processOrganizationSync(eventId: number, now = new Date()) {
     try {
-      return await readCommitted(this.prisma, async (tx) => {
-        const head = await tx.event.findUnique({
-          where: { id: eventId },
-          select: { organization_id: true },
-        });
-        if (head?.organization_id)
-          await tx.$queryRaw`SELECT id FROM organization WHERE id = ${head.organization_id} FOR UPDATE`;
-        const sync = await tx.karma_sync.findUnique({
-          where: { event_id: eventId },
-          select: { requested_version: true, next_attempt_at: true },
-        });
-        if (!sync?.next_attempt_at) return false;
-        await this.reconcileOrganizationEventTx(tx, eventId, false);
-        await tx.karma_sync.updateMany({
-          where: {
-            event_id: eventId,
-            requested_version: sync.requested_version,
-          },
-          data: {
-            processed_version: sync.requested_version,
-            processed_at: now,
-            next_attempt_at: null,
-            attempts: 0,
-            last_error: null,
-          },
-        });
-        return true;
-      });
+      return await readCommitted(
+        this.prisma,
+        async (tx) => {
+          const head = await tx.event.findUnique({
+            where: { id: eventId },
+            select: { organization_id: true },
+          });
+          if (head?.organization_id)
+            await tx.$queryRaw`SELECT id FROM organization WHERE id = ${head.organization_id} FOR UPDATE`;
+          const sync = await tx.karma_sync.findUnique({
+            where: { event_id: eventId },
+            select: { requested_version: true, next_attempt_at: true },
+          });
+          if (!sync?.next_attempt_at) return false;
+          await this.reconcileOrganizationEventTx(tx, eventId, false);
+          await tx.karma_sync.updateMany({
+            where: {
+              event_id: eventId,
+              requested_version: sync.requested_version,
+            },
+            data: {
+              processed_version: sync.requested_version,
+              processed_at: now,
+              next_attempt_at: null,
+              attempts: 0,
+              last_error: null,
+            },
+          });
+          return true;
+        },
+        BACKGROUND_TX,
+      );
     } catch (error) {
       this.logger.error(
         `Karma associatif non réconcilié (événement ${eventId}), nouvel essai différé`,

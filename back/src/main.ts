@@ -1,7 +1,8 @@
-import { NestFactory } from '@nestjs/core';
+import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { corsOrigins } from './utils/cors-origins';
+import { PrismaTransactionFilter } from './utils/filters/prisma-transaction.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
@@ -29,6 +30,10 @@ async function bootstrap() {
         return new BadRequestException(messages);
       },
     }),
+  );
+  // C2 : conflits transactionnels → 409, délais de transaction → 503 (HTTP seulement)
+  app.useGlobalFilters(
+    new PrismaTransactionFilter(app.get(HttpAdapterHost).httpAdapter),
   );
   // const natsService = app.get(NatsService);
   // const configService = app.get(ConfigService);

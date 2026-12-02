@@ -156,10 +156,15 @@ export class ApplicationService {
         await this.lockUser(tx, user.userId);
         // Lot 7h : exclusion sous verrou de la tâche (sérialisée avec l'exclusion)
         await assertNotExcluded(tx, slot.task.event.id, user.userId);
+        // C2 : créneau RELU sous verrou (annulation, fermeture des inscriptions, capacité ou
+        // horaires modifiés pendant l'attente du verrou) ; la lecture d'avant ne sert qu'au
+        // refus rapide sans transaction
+        const current = await this.loadSlot(slotId, tx);
+        this.assertOpenForApplications(current);
         await this.assertNoDuplicate(tx, slotId, user.userId);
-        await this.assertNoOverlap(tx, user.userId, slot);
+        await this.assertNoOverlap(tx, user.userId, current);
 
-        const seats = await this.seats(tx, slotId, slot.capacity);
+        const seats = await this.seats(tx, slotId, current.capacity);
         const full = seats.free === 0;
         if (full && !dto.waitlist)
           throw conflict(

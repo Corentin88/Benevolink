@@ -14,6 +14,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
+import type { Prisma } from 'prisma/generated/prisma/client';
+import { holdTransaction, pauseAt } from 'src/testing/concurrency';
 import {
   assignment_status,
   reconfirmation_status,
@@ -371,6 +373,83 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       expect(codeOf(await apps.apply(B, {}, users.v1).catch((e) => e))).toBe(
         'SLOT_CLOSED',
       );
+    });
+
+    /**
+     * C2 (P1-B) : le créneau change dans une transaction concurrente qui tient le verrou de la
+     * tâche ; la candidature a déjà lu le créneau (encore ouvert) et attend ce verrou. Elle doit
+     * relire le créneau sous verrou : aucune candidature sur un état périmé.
+     */
+    const racingApply = async (
+      taskId: number,
+      slotId: number,
+      change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      dto: { waitlist?: boolean } = {},
+    ) => {
+      const held = await holdTransaction(prisma, async (tx) => {
+        await tx.$queryRaw`SELECT id FROM task WHERE id = ${taskId} FOR UPDATE`;
+        await change(tx);
+      });
+      // La candidature a fait sa lecture préalable (état validé = ouvert) et arrive au verrou
+      const atLock = pauseAt(apps as never, 'lockSlot');
+      const applying = apps.apply(slotId, dto, users.v1).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await atLock;
+      await held.commit();
+      return applying;
+    };
+
+    it('concurrence : créneau annulé pendant l’attente du verrou → refus, aucune candidature', async () => {
+      const { barId, A } = await setup();
+      const result = await racingApply(barId, A, (tx) =>
+        tx.task_slot.update({
+          where: { id: A },
+          data: { status: 'cancelled', version: { increment: 1 } },
+        }),
+      );
+      expect('error' in result && codeOf(result.error)).toBe('SLOT_CANCELLED');
+      expect(
+        await prisma.user_apply_task.count({ where: { slot_id: A } }),
+      ).toBe(0);
+    });
+
+    it('concurrence : inscriptions fermées pendant l’attente du verrou → refus', async () => {
+      const { barId, A } = await setup();
+      const result = await racingApply(barId, A, (tx) =>
+        tx.task_slot.update({
+          where: { id: A },
+          data: { status: 'closed', version: { increment: 1 } },
+        }),
+      );
+      expect('error' in result && codeOf(result.error)).toBe('SLOT_CLOSED');
+      expect(
+        await prisma.user_apply_task.count({ where: { slot_id: A } }),
+      ).toBe(0);
+    });
+
+    it('concurrence : capacité réduite et dernière place prise pendant l’attente → complet', async () => {
+      const { barId, A } = await setup();
+      const result = await racingApply(barId, A, async (tx) => {
+        await tx.task_slot.update({
+          where: { id: A },
+          data: { capacity: 1, version: { increment: 1 } },
+        });
+        await tx.task_assign.create({
+          data: {
+            task_id: barId,
+            slot_id: A,
+            user_id: users.v2.userId,
+            active_slot_id: A,
+            slot_task: [],
+          },
+        });
+      });
+      expect('error' in result && codeOf(result.error)).toBe('SLOT_FULL');
+      // Avec la liste d'attente demandée : inscrit en attente, jamais « à décider »
+      const waiting = await apps.apply(A, { waitlist: true }, users.v1);
+      expect(waiting.state).toBe(user_apply_task_state.waitlisted);
     });
   });
 

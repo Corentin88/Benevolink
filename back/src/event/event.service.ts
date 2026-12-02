@@ -272,40 +272,77 @@ export class EventService {
         : undefined;
 
     await this.resourceAccess.assertCanManageEvent(id, user);
-    const current = await this.prismaService.event.findUniqueOrThrow({
-      where: { id },
-      select: {
-        status: true,
-        start: true,
-        end: true,
-        timezone: true,
-        organization_id: true,
-        address_id: true,
-        address: {
-          select: { city: true, street: true, num: true, postal_code: true },
-        },
+    const select = {
+      status: true,
+      start: true,
+      end: true,
+      timezone: true,
+      organization_id: true,
+      address_id: true,
+      address: {
+        select: { city: true, street: true, num: true, postal_code: true },
       },
-    });
-    if (!EDITABLE_EVENT_STATUSES.includes(current.status)) {
-      throw conflict(
-        current.status === event_status.cancelled
-          ? 'Un événement annulé ne peut plus être modifié.'
-          : 'Un événement clôturé ne peut plus être modifié.',
-        'EVENT_LOCKED',
-      );
-    }
-    const isDraft = current.status === event_status.draft;
-
-    if (
-      organization_id !== undefined &&
-      organization_id !== null &&
-      organization_id !== current.organization_id
-    ) {
-      if (!isDraft)
+    } satisfies Prisma.eventSelect;
+    type Current = Prisma.eventGetPayload<{ select: typeof select }>;
+    /** Contrôles d'état : avant la transaction (refus rapide), puis REJOUÉS sous verrou. */
+    const inspect = (current: Current) => {
+      if (!EDITABLE_EVENT_STATUSES.includes(current.status)) {
+        throw conflict(
+          current.status === event_status.cancelled
+            ? 'Un événement annulé ne peut plus être modifié.'
+            : 'Un événement clôturé ne peut plus être modifié.',
+          'EVENT_LOCKED',
+        );
+      }
+      const isDraft = current.status === event_status.draft;
+      if (
+        !isDraft &&
+        organization_id !== undefined &&
+        organization_id !== null &&
+        organization_id !== current.organization_id
+      )
         throw conflict(
           "L'association d'un événement publié ne peut pas être changée.",
           'EVENT_ORGANIZATION_LOCKED',
         );
+      const start = StartDate ?? current.start;
+      const end = EndDate ?? current.end;
+      this.assertDateOrder(start, end);
+      const datesChanged =
+        (StartDate !== undefined &&
+          StartDate.getTime() !== current.start?.getTime()) ||
+        (EndDate !== undefined && EndDate.getTime() !== current.end?.getTime());
+      if (!isDraft) {
+        if (timezone !== undefined && timezone !== current.timezone)
+          throw conflict(
+            "Le fuseau horaire d'un événement publié ne peut pas être changé.",
+            'EVENT_TIMEZONE_LOCKED',
+          );
+        if (datesChanged) {
+          if (current.status === event_status.in_progress)
+            throw conflict(
+              "Les dates d'un événement en cours ne peuvent plus être modifiées.",
+              'EVENT_DATES_LOCKED',
+            );
+          if (start && start.getTime() <= Date.now())
+            throw new BadRequestException(
+              "Le début d'un événement publié doit rester dans le futur.",
+            );
+        }
+      }
+      return { isDraft, start, end, datesChanged };
+    };
+    const before = await this.prismaService.event.findUniqueOrThrow({
+      where: { id },
+      select,
+    });
+    inspect(before);
+
+    if (
+      organization_id !== undefined &&
+      organization_id !== null &&
+      organization_id !== before.organization_id
+    ) {
       await this.resourceAccess.assertCanManageOrganization(
         organization_id,
         user,
@@ -313,39 +350,21 @@ export class EventService {
       await this.resourceAccess.assertOrganizationActive(organization_id);
     }
 
-    const start = StartDate ?? current.start;
-    const end = EndDate ?? current.end;
-    this.assertDateOrder(start, end);
-    const datesChanged =
-      (StartDate !== undefined &&
-        StartDate.getTime() !== current.start?.getTime()) ||
-      (EndDate !== undefined && EndDate.getTime() !== current.end?.getTime());
-
-    if (!isDraft) {
-      if (timezone !== undefined && timezone !== current.timezone)
-        throw conflict(
-          "Le fuseau horaire d'un événement publié ne peut pas être changé.",
-          'EVENT_TIMEZONE_LOCKED',
-        );
-      if (datesChanged) {
-        if (current.status === event_status.in_progress)
-          throw conflict(
-            "Les dates d'un événement en cours ne peuvent plus être modifiées.",
-            'EVENT_DATES_LOCKED',
-          );
-        if (start && start.getTime() <= Date.now())
-          throw new BadRequestException(
-            "Le début d'un événement publié doit rester dans le futur.",
-          );
-      }
-    }
-
     const domains =
       Domain !== undefined ? await this.resolveDomains(Domain) : undefined;
 
+    // Géocodage (service externe) HORS transaction : aucun verrou tenu pendant l'appel
     const coords = address ? await this.geocode(address) : null;
 
     await this.prismaService.$transaction(async (tx) => {
+      // C2 : verrou exclusif de l'événement (ordre événement → tâches, comme le report, la
+      // transition et la clôture automatique), état relu et contrôles rejoués
+      await tx.$queryRaw`SELECT id FROM event WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.event.findUniqueOrThrow({
+        where: { id },
+        select,
+      });
+      const { isDraft, start, end, datesChanged } = inspect(current);
       await tx.event.update({
         where: { id },
         data: {
@@ -506,6 +525,10 @@ export class EventService {
         reason,
         conflictMessage: "Le statut de l'événement a changé entre-temps.",
         after: async (tx) => {
+          // C2 : toutes les tâches verrouillées (ordre des id, comme le report et l'exclusion)
+          // AVANT les lectures : candidatures, décisions et pointages en cours (verrou partagé
+          // de la tâche) sont validés d'abord, puis vus et annulés ici avec leurs avis
+          await tx.$queryRaw`SELECT id FROM task WHERE event_id = ${id} ORDER BY id FOR UPDATE`;
           await tx.task.updateMany({
             where: { event_id: id, status: task_status.in_progress },
             data: { status: task_status.canceled },
@@ -633,19 +656,34 @@ export class EventService {
     });
     const now = new Date();
     // Lot 7a : fin effective (dernière mission non annulée comprise)
-    const last = (await lastSlotEnds(this.prismaService, [id])).get(id);
-    const issue = closeIssue(
-      event.status,
-      effectiveEventEnd(event.end, last ?? null),
-      now,
-    );
-    if (issue) throw conflict(issue, 'EVENT_NOT_CLOSABLE');
+    const closable = async (
+      db: Prisma.TransactionClient | PrismaService,
+      status: event_status,
+      end: Date | null,
+    ) => {
+      const last = (await lastSlotEnds(db, [id])).get(id);
+      const issue = closeIssue(
+        status,
+        effectiveEventEnd(end, last ?? null),
+        now,
+      );
+      if (issue) throw conflict(issue, 'EVENT_NOT_CLOSABLE');
+    };
+    await closable(this.prismaService, event.status, event.end);
 
     await this.transition(id, ACTIVE_PUBLISHED_STATUSES, event_status.end, {
       user,
       data: { closed_at: now },
       reason: 'Clôture manuelle',
       conflictMessage: 'Cet événement est déjà clôturé.',
+      // C2 : fin effective relue sous verrou (créneau ajouté ou reporté entre-temps)
+      guard: async (tx) => {
+        const locked = await tx.event.findUniqueOrThrow({
+          where: { id },
+          select: { status: true, end: true },
+        });
+        await closable(tx, locked.status, locked.end);
+      },
     });
     // Lot 6a : récompense associative évaluée après la clôture validée
     await this.karma.processOrganizationSyncSafely(id);
@@ -1163,14 +1201,20 @@ export class EventService {
       data?: Prisma.eventUpdateManyMutationInput;
       reason: string;
       conflictMessage: string;
+      /** Contrôle rejoué SOUS verrou de l'événement, avant la transition (C2). */
+      guard?: (tx: Prisma.TransactionClient) => Promise<void>;
       after?: (tx: Prisma.TransactionClient) => Promise<T>;
     },
   ): Promise<T | undefined> {
     return this.prismaService.$transaction(async (tx) => {
+      // C2 : verrou exclusif de l'événement EN TÊTE (avant tout verrou de tâche), puis statut
+      // relu : la transition et ses effets voient le dernier état validé
+      await tx.$queryRaw`SELECT id FROM event WHERE id = ${id} FOR UPDATE`;
       const current = await tx.event.findUniqueOrThrow({
         where: { id },
         select: { status: true },
       });
+      if (options.guard) await options.guard(tx);
       const { count } = await tx.event.updateMany({
         where: { id, status: { in: from } },
         data: { ...options.data, status: to },

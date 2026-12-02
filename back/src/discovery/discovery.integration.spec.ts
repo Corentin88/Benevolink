@@ -29,6 +29,8 @@ import {
 import { AntivirusService } from 'src/antivirus/antivirus.service';
 import { ImagePipelineService } from 'src/antivirus/image-pipeline.service';
 import { FileStorageService } from 'src/antivirus/file-storage.service';
+import { variantKey } from 'src/antivirus/image-pipeline.service';
+import { blockAt } from 'src/testing/concurrency';
 import { fakeClamd } from 'src/antivirus/testing/fake-clamd';
 import { png } from 'src/antivirus/testing/fixtures';
 import { ReviewService } from 'src/review/review.service';
@@ -82,6 +84,7 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
   let me: MeService;
   let calendar: EngagementCalendarService;
   let media: EventMediaService;
+  let storage: FileStorageService;
   let jobs: DiscoveryJobsService;
   let geo: GeoService;
   let loader: CandidateLoader;
@@ -260,6 +263,7 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
     me = moduleRef.get(MeService);
     calendar = moduleRef.get(EngagementCalendarService);
     media = moduleRef.get(EventMediaService);
+    storage = moduleRef.get(FileStorageService);
     jobs = moduleRef.get(DiscoveryJobsService);
     geo = moduleRef.get(GeoService);
     loader = moduleRef.get(CandidateLoader);
@@ -931,6 +935,38 @@ describe('Lot 8 — découverte, favoris, alertes, galerie (intégration)', () =
     expect(
       (cards.items[0] as { image: { mediaId: number } }).image.mediaId,
     ).toBe(ok.id);
+  });
+
+  it('galerie (C2) : photo retirée pendant son analyse → jamais remise en service, fichiers supprimés', async () => {
+    const paused = blockAt(storage, 'move');
+    const uploading = media
+      .upload(ev.draft, users.owner, {
+        originalname: 'r.png',
+        size: png(60, 40).length,
+        buffer: png(60, 40),
+      })
+      .then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+    await paused.reached;
+    const pending = await prisma.event_media.findFirstOrThrow({
+      where: { event_id: ev.draft, status: 'quarantined' },
+      orderBy: { id: 'desc' },
+    });
+    await media.remove(pending.id, users.owner);
+    paused.release();
+    const result = await uploading;
+    expect('error' in result ? result.error : null).toBeNull();
+    const after = await prisma.event_media.findUniqueOrThrow({
+      where: { id: pending.id },
+    });
+    expect(after.status).toBe('deleted');
+    for (const area of ['media', 'media_quarantine'] as const)
+      for (const w of after.variants as number[])
+        expect(
+          await storage.exists(area, variantKey(after.storage_key, w as 400)),
+        ).toBe(false);
   });
 
   it('accueil (6.2, 6.13) : sections publiques sans données privées, personnalisation désactivable', async () => {

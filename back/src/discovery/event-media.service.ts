@@ -205,23 +205,35 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
     },
     buffers?: Buffer[],
   ) {
-    const update = async (data: ScanUpdate) => {
-      await this.prisma.event_media.update({ where: { id: row.id }, data });
-    };
+    // C2 : la ligne en quarantaine appartient à ce pipeline. Ses écritures ne valent que si
+    // elle y est ENCORE (photo retirée entre-temps : jamais remise en service ni requalifiée)
+    const update = async (data: ScanUpdate) =>
+      (
+        await this.prisma.event_media.updateMany({
+          where: { id: row.id, status: event_media_status.quarantined },
+          data,
+        })
+      ).count > 0;
+    const widths = widthsOf(row.variants);
     await this.images.scan(
       {
         key: row.storage_key,
-        widths: widthsOf(row.variants),
+        widths,
         createdAt: row.created_at,
         attempts: row.scan_attempts,
       },
-      update,
-      () =>
-        update({
+      async (data) => {
+        await update(data);
+      },
+      async () => {
+        const promoted = await update({
           status: event_media_status.available,
           next_scan_at: null,
           scan_claim: null,
-        }),
+        });
+        // Retirée pendant l'analyse : le pipeline supprime lui-même les fichiers qu'il détient
+        if (!promoted) await this.images.removeFiles(row.storage_key, widths);
+      },
       buffers,
     );
   }
@@ -333,14 +345,25 @@ export class EventMediaService implements OnModuleInit, OnModuleDestroy {
     return this.view(updated, true);
   }
 
-  /** Suppression : base puis disque. */
+  /**
+   * Suppression : base puis disque. C2 : statut relu sous verrou de la ligne (sérialisé avec la
+   * mise en service conditionnelle du pipeline). Photo déjà en service : fichiers retirés ici ;
+   * encore en quarantaine : ils appartiennent au pipeline en cours, qui constate le retrait et
+   * les supprime (sinon, balayage des orphelins).
+   */
   async remove(mediaId: number, user: AuthUser) {
     const m = await this.owned(mediaId, user);
-    await this.prisma.event_media.update({
-      where: { id: m.id },
-      data: { status: event_media_status.deleted, next_scan_at: null },
+    const previous = await this.prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<{ status: event_media_status }[]>`
+        SELECT status FROM event_media WHERE id = ${m.id} FOR UPDATE`;
+      await tx.event_media.update({
+        where: { id: m.id },
+        data: { status: event_media_status.deleted, next_scan_at: null },
+      });
+      return locked?.status;
     });
-    await this.images.removeFiles(m.storage_key, widthsOf(m.variants));
+    if (previous === event_media_status.available)
+      await this.images.removeFiles(m.storage_key, widthsOf(m.variants));
     return { deleted: true };
   }
 
