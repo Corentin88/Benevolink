@@ -102,22 +102,37 @@ Cypress.Commands.add("verifyEmailFromMailpit", (mail: string) => {
   );
 });
 
+let loginCount = 0;
+
 Cypress.Commands.add("loginUi", (mail: string, password?: string) => {
-  // L'API limite les connexions (5/min/IP) : sur 429, une seule nouvelle tentative après le délai
-  // indiqué par l'en-tête Retry-After (consigne du serveur, pas une attente arbitraire)
-  cy.intercept("POST", "**/auth/login").as("login");
+  // L'API limite les connexions (5/min/IP) : sur 429, nouvelle tentative après le délai indiqué par
+  // l'en-tête Retry-After (consigne du serveur, pas une attente arbitraire), trois fois au plus
+  // (les specs à plusieurs personnages enchaînent les connexions). Alias propre à chaque appel : avec
+  // un alias commun, plusieurs connexions dans un même test pouvaient relire une réponse antérieure.
+  // Réponse finale exposée sous l'alias `@loginResponse` (jeton d'accès pour les contrôles d'API).
+  const alias = `login${++loginCount}`;
+  let last: { statusCode: number; headers: Record<string, string | string[]>; body: unknown } | undefined;
+  cy.intercept("POST", "**/auth/login").as(alias);
   cy.visit("/login");
   cy.get("#mail").type(mail);
   (password ? cy.wrap(password, { log: false }) : seedPassword()).then((value) => {
     cy.get("#password").type(value, { log: false });
   });
-  cy.get('button[type="submit"]').click();
-  cy.wait("@login").then(({ response }) => {
-    if (response?.statusCode !== 429) return;
-    const seconds = Number(response.headers["retry-after"] ?? 60);
-    cy.wait(Math.min(seconds, 65) * 1000 + 500);
+  const attempt = (left: number) => {
     cy.get('button[type="submit"]').click();
-    cy.wait("@login").its("response.statusCode").should("be.oneOf", [200, 201]);
+    cy.wait(`@${alias}`).then(({ response }) => {
+      last = response;
+      if (response?.statusCode !== 429) return;
+      expect(left, "connexion toujours limitée (429) après plusieurs attentes Retry-After").to.be.greaterThan(1);
+      const seconds = Number(response.headers["retry-after"] ?? 60);
+      cy.wait(Math.min(seconds, 65) * 1000 + 500);
+      attempt(left - 1);
+    });
+  };
+  attempt(3);
+  cy.then(() => {
+    expect(last?.statusCode, "réponse de connexion").to.be.oneOf([200, 201]);
+    cy.wrap(last, { log: false }).as("loginResponse");
   });
   cy.location("pathname").should("not.eq", "/login");
 });
