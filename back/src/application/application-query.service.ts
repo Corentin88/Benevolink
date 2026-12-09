@@ -512,7 +512,13 @@ export class ApplicationQueryService {
               review_note: true,
               withdrawn_at: true,
               attachment: {
-                select: { file_name: true, size: true, purged_at: true },
+                select: {
+                  file_name: true,
+                  size: true,
+                  purged_at: true,
+                  // État d'analyse antivirus affiché au bénévole (jamais le contenu)
+                  scan_status: true,
+                },
               },
             },
           },

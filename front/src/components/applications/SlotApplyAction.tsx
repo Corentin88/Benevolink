@@ -31,15 +31,24 @@ const SlotApplyAction = ({
   timezone: string;
   mine: MyApplications | undefined;
 }) => {
-  const [open, setOpen] = useState(false);
+  // Fenêtre ouverte : son mode (candidature ou liste d'attente) est figé à l'ouverture et elle reste
+  // affichée après l'envoi, même si le créneau montre aussitôt son nouvel état (message de
+  // confirmation et lien « Mes candidatures » toujours lisibles).
+  const [modal, setModal] = useState<{ waitlist: boolean } | null>(null);
+  const dialog = modal && (
+    <ApplyModal slot={slot} taskName={taskName} timezone={timezone} waitlist={modal.waitlist} onClose={() => setModal(null)} />
+  );
 
   const assignment = mine?.assignments.find((a) => a.slot.id === slot.id && a.status !== "cancelled");
   if (assignment) {
     const meta = ASSIGNMENT_STATUS_META[assignment.status];
     return (
-      <Link to="/mes-candidatures" className="inline-flex">
-        <Badge tone={meta.tone}>Mission · {meta.label}</Badge>
-      </Link>
+      <>
+        <Link to="/mes-candidatures" className="inline-flex">
+          <Badge tone={meta.tone}>Mission · {meta.label}</Badge>
+        </Link>
+        {dialog}
+      </>
     );
   }
   const application = mine?.applications.find((a) =>
@@ -48,15 +57,18 @@ const SlotApplyAction = ({
   if (application) {
     const meta = APPLICATION_STATE_META[application.state];
     return (
-      <Link to="/mes-candidatures" className="inline-flex">
-        <Badge tone={meta.tone}>
-          {meta.label}
-          {application.waitlistPosition ? ` · n°${application.waitlistPosition}` : ""}
-        </Badge>
-      </Link>
+      <>
+        <Link to="/mes-candidatures" className="inline-flex">
+          <Badge tone={meta.tone}>
+            {meta.label}
+            {application.waitlistPosition ? ` · n°${application.waitlistPosition}` : ""}
+          </Badge>
+        </Link>
+        {dialog}
+      </>
     );
   }
-  if (slot.availability !== "open" && slot.availability !== "full") return null;
+  if (slot.availability !== "open" && slot.availability !== "full") return <>{null}{dialog}</>;
 
   const waitlist = slot.availability === "full";
   return (
@@ -65,19 +77,11 @@ const SlotApplyAction = ({
         size="sm"
         variant={waitlist ? "secondary" : "primary"}
         icon={waitlist ? <ListPlus className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
-        onClick={() => setOpen(true)}
+        onClick={() => setModal({ waitlist })}
       >
         {waitlist ? "Liste d'attente" : "Candidater"}
       </Button>
-      {open && (
-        <ApplyModal
-          slot={slot}
-          taskName={taskName}
-          timezone={timezone}
-          waitlist={waitlist}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      {dialog}
     </>
   );
 };

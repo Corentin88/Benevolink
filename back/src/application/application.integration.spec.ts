@@ -737,10 +737,16 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       await expect(withdrawals.getAttachment(w.id, users.v2)).rejects.toThrow(
         'Analyse antivirus',
       );
+      // « Mes candidatures » : état d'analyse transmis au bénévole (recette R1)
+      const scanOf = async () =>
+        (await appQueries.mine(users.v2)).assignments.find((x) => x.id === a.id)
+          ?.withdrawal?.attachment?.scan_status;
+      expect(await scanOf()).toBe('pending');
       await prisma.withdrawal_attachment.updateMany({
         where: { withdrawal_id: w.id },
         data: { scan_status: 'clean' },
       });
+      expect(await scanOf()).toBe('clean');
       expect(
         (await withdrawals.getAttachment(w.id, users.v2)).data.equals(PDF),
       ).toBe(true);

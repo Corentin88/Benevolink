@@ -55,3 +55,12 @@ export function classifyMyApplications(applications: MyApplication[], assignment
   ].sort((a, b) => time(b.item.slot.start) - time(a.item.slot.start) || b.item.id - a.item.id);
   return { offers, openApps, missions, history };
 }
+
+/**
+ * Message d'une action sur une proposition de place (`o<id>`), une candidature (`a<id>`) ou une
+ * mission (`m<id>`) dont la carte a quitté la liste « en cours » (place acceptée ou refusée,
+ * candidature retirée, désistement) : à afficher en tête de page, sinon il disparaîtrait avec la carte.
+ */
+export function isDetachedFeedback(key: string, visibleKeys: readonly string[]) {
+  return /^[oam]\d+$/.test(key) && !visibleKeys.includes(key);
+}

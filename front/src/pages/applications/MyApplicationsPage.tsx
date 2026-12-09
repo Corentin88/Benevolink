@@ -29,7 +29,7 @@ import EventConversationLink from "../../components/chat/EventConversationLink";
 import MissionAttendance from "../../components/attendance/MissionAttendance";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
-import { awaitsAttendance, canWithdraw, classifyMyApplications, isOpenApplication } from "../../utils/my-applications";
+import { awaitsAttendance, canWithdraw, classifyMyApplications, isDetachedFeedback, isOpenApplication } from "../../utils/my-applications";
 
 type Tab = "current" | "history";
 type Feedback = { key: string; tone: "success" | "error"; text: string } | null;
@@ -113,10 +113,15 @@ const MyApplicationsPage = () => {
                 onChange={setTab}
               />
 
-              {/* Une proposition traitée quitte la liste : son message s'affiche ici */}
-              {feedback?.key.startsWith("o") && !offers.some((a) => `o${a.id}` === feedback.key) && (
-                <Alert tone={feedback.tone === "success" ? "success" : "error"}>{feedback.text}</Alert>
-              )}
+              {/* Proposition traitée, candidature retirée ou mission quittée : la carte sort de la liste, son message s'affiche ici */}
+              {feedback &&
+                isDetachedFeedback(feedback.key, [
+                  ...offers.map((a) => `o${a.id}`),
+                  ...openApps.map((a) => `a${a.id}`),
+                  ...missions.map((m) => `m${m.id}`),
+                ]) && (
+                  <Alert tone={feedback.tone === "success" ? "success" : "error"}>{feedback.text}</Alert>
+                )}
               {tab === "current" && (
                 <>
                   {currentCount === 0 && (
