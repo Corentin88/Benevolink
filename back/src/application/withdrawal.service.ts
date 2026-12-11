@@ -285,7 +285,9 @@ export class WithdrawalService {
     if (!w.attachment) throw new NotFoundException('Justificatif introuvable');
     if (w.attachment.purged_at || !w.attachment.data)
       throw new GoneException(
-        'Ce justificatif a été supprimé (durée de conservation écoulée).',
+        w.attachment.scan_status === 'infected'
+          ? 'Ce justificatif a été supprimé pour des raisons de sécurité.'
+          : 'Ce justificatif a été supprimé (durée de conservation écoulée).',
       );
     assertScanned(w.attachment.scan_status);
     return {

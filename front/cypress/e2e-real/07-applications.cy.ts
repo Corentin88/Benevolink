@@ -9,8 +9,8 @@
 // numérique codé en dur. Chaque test utilise des personnages qui lui sont propres.
 // Les règles fines (capacité sous verrou, concurrence…) restent couvertes par les tests d'intégration.
 //
-// Limite connue : ClamAV n'est pas joignable depuis l'hôte, le justificatif reste « Analyse en cours »
-// (téléchargement refusé par l'API en 409 ATTACHMENT_SCANNING) : le contenu n'est pas vérifiable ici.
+// Le parcours de désistement vérifie la quarantaine et les verdicts de ClamAV sur deux PDF.
+// La fixture EICAR est un PDF passif dont un flux de données contient le marqueur standard.
 //
 // Non-régression R1 : confirmation de candidature et de liste d'attente lisible malgré la mise à jour
 // du créneau, message de désistement affiché alors que la mission quitte la liste, état d'analyse du
@@ -687,6 +687,34 @@ describe("Refus métier à l'acceptation ou au dépôt", () => {
   });
 });
 
+interface WithdrawalWithAttachment {
+  id: number;
+  reason: string;
+  late: boolean;
+  status: string;
+  attachment: { scan_status: string; purged_at: string | null } | null;
+}
+
+const waitForJustificationScan = (
+  token: string,
+  eventId: number,
+  reason: string,
+  expected: "clean" | "infected",
+  deadline = Date.now() + 60_000,
+): Cypress.Chainable<WithdrawalWithAttachment> =>
+  api(token, "GET", `/event/${eventId}/withdrawals`).then(({ status, body }) => {
+    expect(status).to.eq(200);
+    const withdrawal = (body as WithdrawalWithAttachment[]).find((w) => w.reason === reason);
+    assert.exists(withdrawal?.attachment, "justificatif déposé");
+    const scanStatus = withdrawal!.attachment!.scan_status;
+    if (scanStatus === "pending") {
+      if (Date.now() >= deadline) throw new Error(`Justificatif toujours en quarantaine après 60 s (verdict attendu : ${expected}).`);
+      return cy.wait(1_000, { log: false }).then(() => waitForJustificationScan(token, eventId, reason, expected, deadline));
+    }
+    expect(scanStatus, "verdict antivirus du justificatif").to.eq(expected);
+    return cy.wrap(withdrawal!, { log: false });
+  });
+
 describe("Désistement tardif avec justificatif", () => {
   it("à moins de 48 h : motif + justificatif PDF, examen par l'équipe (motif non retenu), décision visible du bénévole", () => {
     const volunteer = "yasmine.giraud";
@@ -696,14 +724,17 @@ describe("Désistement tardif avec justificatif", () => {
     const note = "Merci de prévenir plus tôt (recette R1)";
     let pick: Pick;
     let teamToken: string;
+    let volunteerToken: string;
     let volunteerName: string;
+    let withdrawalId: number;
 
     // Préalable par l'API réelle : candidature puis acceptation (parcours couverts plus haut)
     signIn(team).then((token) => {
       teamToken = token;
     });
-    signIn(volunteer).then((token) =>
-      eventByName("Maraude de soirée — renfort").then((event) =>
+    signIn(volunteer).then((token) => {
+      volunteerToken = token;
+      return eventByName("Maraude de soirée — renfort").then((event) =>
         mine(token).then((me) => {
           pick = pickSlot(event, me, { availability: "open", minLeadHours: 2 });
           expect(new Date(pick.slot.start).getTime() - Date.now(), "créneau à moins de 48 h").to.be.lessThan(48 * HOUR);
@@ -716,54 +747,90 @@ describe("Désistement tardif avec justificatif", () => {
             });
           });
         }),
-      ),
-    );
+      );
+    });
 
-    // Bénévole : désistement tardif avec motif et justificatif
+    // Bénévole : désistement tardif avec motif et PDF de test EICAR.
     openMyApplications();
     cy.then(() => withTexts('section[aria-labelledby="missions-title"] article', pick.event.name, pick.task.name).contains("button", "Me désister").click());
     dialog().should("contain", "Votre désistement est immédiat et votre place sera libérée.");
     dialog().find("textarea").type(reason);
-    dialog().find('input[type="file"]').selectFile("cypress/fixtures/e2e-justificatif.pdf");
+    dialog().find('input[type="file"]').selectFile("cypress/fixtures/e2e-justificatif-eicar.pdf");
     cy.intercept("POST", "**/assignments/*/withdraw").as("withdraw");
     cy.intercept("POST", "**/withdrawals/*/attachment").as("attachment");
     dialog().contains("button", "Confirmer le désistement").click();
     cy.wait("@withdraw").its("response.statusCode").should("be.oneOf", [200, 201]);
-    cy.wait("@attachment").its("response.statusCode").should("eq", 201);
+    cy.wait("@attachment").then(({ response }) => {
+      expect(response?.statusCode).to.eq(201);
+      expect(response?.body.attachment.scan_status).to.eq("pending");
+      withdrawalId = response!.body.id as number;
+    });
     cy.get("[role=dialog]").should("not.exist");
     cy.contains("Désistement enregistré : votre place est libérée. L'organisateur examinera votre motif.").should("be.visible");
+
+    cy.then(() => waitForJustificationScan(teamToken, pick.event.id, reason, "infected")).then((withdrawal) => {
+      expect(withdrawal.id).to.eq(withdrawalId);
+      assert.exists(withdrawal.attachment?.purged_at, "contenu EICAR supprimé");
+      return api(volunteerToken, "GET", `/withdrawals/${withdrawalId}/attachment`).then(({ status, body }) => {
+        expect(status).to.eq(410);
+        expect(body.message).to.eq("Ce justificatif a été supprimé pour des raisons de sécurité.");
+      });
+    });
+
+    // Le déposant remplace le PDF refusé par un PDF sain pendant que la demande est en cours d'examen.
+    cy.readFile("cypress/fixtures/e2e-justificatif.pdf", null).then((content) =>
+      cy.window({ log: false }).then(async (win) => {
+        const formData = new FormData();
+        formData.append("file", new Blob([Uint8Array.from(content)], { type: "application/pdf" }), "e2e-justificatif.pdf");
+        const response = await win.fetch(`${API}/withdrawals/${withdrawalId}/attachment`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${volunteerToken}` },
+          body: formData,
+        });
+        expect(response.status, "dépôt du justificatif sain").to.eq(201);
+        const body = await response.json() as WithdrawalWithAttachment;
+        expect(body.attachment?.scan_status).to.eq("pending");
+      }),
+    );
+    cy.then(() => waitForJustificationScan(teamToken, pick.event.id, reason, "clean")).then((withdrawal) => {
+      expect(withdrawal.id).to.eq(withdrawalId);
+      expect(withdrawal.attachment?.purged_at).to.eq(null);
+      expect(withdrawal.late).to.eq(true);
+      expect(withdrawal.status).to.eq("pending_review");
+    });
     cy.reload();
     chip(/^Historique/).click();
     cy.then(() =>
       withTexts("li", pick.event.name, pick.task.name, "e2e-justificatif.pdf")
         .should("have.length", 1)
         .and("contain", "Motif en cours d'examen")
-        .and("contain", "Analyse en cours") // ClamAV injoignable depuis l'hôte : analyse en attente
         .invoke("text")
         .should("match", /Désistement à \d+ h du début/),
     );
 
-    // Équipe : désistement tardif à examiner, justificatif en analyse (téléchargement bloqué)
+    // Un bénévole tiers ne peut pas obtenir le PDF sain, même avec son identifiant.
+    signIn("tom.joly").then((token) =>
+      api(token, "GET", `/withdrawals/${withdrawalId}/attachment`).its("status").should("eq", 403),
+    );
+
+    // L'équipe peut télécharger le PDF après verdict sain et examiner le désistement.
     signIn(team);
     cy.then(() => cy.navigateInApp(`/event/${pick.event.id}/candidatures`));
     chip(/^Désistements/).click();
     cy.then(() =>
       withTexts("ul > li", volunteerName, reason).should("have.length", 1).as("withdrawal"),
     );
-    cy.get("@withdrawal").should("contain", "Tardif").and("contain", "Motif en cours d'examen").and("contain", "e2e-justificatif.pdf").and("contain", "Analyse en cours");
-    cy.get("@withdrawal").contains("button", "Télécharger").should("be.disabled");
-    cy.then(() =>
-      api(teamToken, "GET", `/event/${pick.event.id}/withdrawals`).then((res) => {
-        const w = (res.body as { id: number; reason: string; late: boolean; status: string; attachment: { scan_status: string } | null }[]).find(
-          (x) => x.reason === reason,
-        )!;
-        expect(w.late).to.eq(true);
-        expect(w.status).to.eq("pending_review");
-        expect(w.attachment?.scan_status).to.eq("pending");
-        api(teamToken, "GET", `/withdrawals/${w.id}/attachment`).then((r) => {
-          expect(r.status, "justificatif non téléchargeable tant qu'il n'est pas analysé").to.eq(409);
-          expect(r.body.code).to.eq("ATTACHMENT_SCANNING");
-        });
+    cy.get("@withdrawal").should("contain", "Tardif").and("contain", "Motif en cours d'examen").and("contain", "e2e-justificatif.pdf");
+    cy.get("@withdrawal").contains("button", "Télécharger").should("be.enabled");
+    cy.readFile("cypress/fixtures/e2e-justificatif.pdf", "binary").then((expected) =>
+      cy.request<string>({
+        url: `${API}/withdrawals/${withdrawalId}/attachment`,
+        headers: { Authorization: `Bearer ${teamToken}` },
+        encoding: "binary",
+      }).then(({ status, headers, body }) => {
+        expect(status, "téléchargement par l'équipe").to.eq(200);
+        expect(headers["content-type"]).to.contain("application/pdf");
+        expect(body, "octets du justificatif sain téléchargé").to.eq(expected);
       }),
     );
     cy.get("@withdrawal").contains("button", "Examiner").click();
