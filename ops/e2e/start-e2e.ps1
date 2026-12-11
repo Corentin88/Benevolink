@@ -11,7 +11,8 @@
 #  - le backend tourne depuis un dossier sans .env (aucune variable de la base principale chargée) ;
 #  - fichiers dans back/storage/e2e (marqué, ignoré par Git), jamais dans un volume Docker ;
 #  - e-mails vers Mailpit local seul (127.0.0.1, aucun identifiant, aucun relais) ;
-#  - ClamAV n'est pas joignable depuis l'hôte : les images déposées restent « en analyse » (attendu).
+#  - ClamAV existant, accessible sur la boucle locale via la surcharge de recette :
+#    docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-deps --wait clamav
 param(
   [switch]$Stop,
   # Réutilise l'état courant de benevolink_e2e (pas de reset) : campagne NON rejouable
@@ -44,6 +45,24 @@ Assert-E2eStopped
 $envE2e = Read-E2eEnv
 Assert-E2eDatabaseUrl $envE2e['DATABASE_URL']
 
+$clamHost = '127.0.0.1'
+$clamPort = '3399'
+# Vérifier le protocole avant le build et le reset de la base E2E.
+$clamPing = @"
+const socket = require('node:net').createConnection({host: process.argv[1], port: Number(process.argv[2])});
+let response = '';
+socket.setTimeout(3000, () => socket.destroy());
+socket.on('connect', () => socket.write('nPING\n'));
+socket.on('data', chunk => { response += chunk; });
+socket.on('error', () => socket.destroy());
+socket.on('close', () => { process.exitCode = response.trim() === 'PONG' ? 0 : 1; });
+"@
+node -e $clamPing $clamHost $clamPort
+if ($LASTEXITCODE -ne 0) {
+  throw "ClamAV E2E indisponible sur ${clamHost}:${clamPort}. Activer la surcharge : docker compose -f compose.yaml -f compose.e2e.yaml up -d --no-deps --wait clamav"
+}
+Write-Host "OK : ClamAV E2E joignable sur ${clamHost}:${clamPort}"
+
 New-Item -ItemType Directory -Force $E2eRunDir | Out-Null
 Push-Location $back
 try { npm run build | Out-Host; if ($LASTEXITCODE) { throw 'build backend en échec' } } finally { Pop-Location }
@@ -72,8 +91,8 @@ $backendEnv = @{
   SMTP_SECURE = 'false'
   MAIL_FROM = 'Bénévolink E2E <no-reply@e2e.test>'
   FILE_STORAGE_DIR = $E2eStorage
-  CLAMAV_HOST = '127.0.0.1'
-  CLAMAV_PORT = '3399'
+  CLAMAV_HOST = $clamHost
+  CLAMAV_PORT = $clamPort
   NODE_ENV = 'development'
 }
 Assert-LocalMail $backendEnv

@@ -7,11 +7,7 @@ import { KarmaService } from 'src/karma/karma.service';
 import { BadgeService } from 'src/badge/badge.service';
 import { ReviewService } from 'src/review/review.service';
 import { Test } from '@nestjs/testing';
-import {
-  ForbiddenException,
-  GoneException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
 import { holdTransaction, waitForBlockedQuery } from 'src/testing/concurrency';
@@ -742,6 +738,26 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
         (await appQueries.mine(users.v2)).assignments.find((x) => x.id === a.id)
           ?.withdrawal?.attachment?.scan_status;
       expect(await scanOf()).toBe('pending');
+      // L’antivirus conserve le statut infecté après avoir effacé le contenu.
+      await prisma.withdrawal_attachment.updateMany({
+        where: { withdrawal_id: w.id },
+        data: { scan_status: 'infected', data: null, purged_at: new Date() },
+      });
+      await expect(
+        withdrawals.getAttachment(w.id, users.v2),
+      ).rejects.toMatchObject({
+        status: 410,
+        message: 'Ce justificatif a été supprimé pour des raisons de sécurité.',
+      });
+      await expect(
+        withdrawals.getAttachment(w.id, users.outsider),
+      ).rejects.toMatchObject({ status: 403 });
+
+      await withdrawals.addAttachment(
+        w.id,
+        { originalname: 'certificat.pdf', size: PDF.length, buffer: PDF },
+        users.v2,
+      );
       await prisma.withdrawal_attachment.updateMany({
         where: { withdrawal_id: w.id },
         data: { scan_status: 'clean' },
@@ -810,7 +826,11 @@ describe('Candidatures, liste d’attente et désistements (intégration)', () =
       await withdrawals.purgeAttachments(new Date(Date.now() + 31 * DAY));
       await expect(
         withdrawals.getAttachment(w.id, users.owner),
-      ).rejects.toThrow(GoneException);
+      ).rejects.toMatchObject({
+        status: 410,
+        message:
+          'Ce justificatif a été supprimé (durée de conservation écoulée).',
+      });
       const att = await prisma.withdrawal_attachment.findUniqueOrThrow({
         where: { withdrawal_id: w.id },
       });
