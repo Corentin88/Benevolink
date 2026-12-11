@@ -17,6 +17,7 @@ import type { MyReconfirmation } from "../../interfaces/Schedule";
 import { useMyReconfirmations, useReconfirmationAnswers } from "../../services/hooks/use-schedule.service";
 import { getApiErrorMessage } from "../../services/utils/api-error";
 import { formatEventDate, formatEventTime, formatSlot } from "../../utils/event-time";
+import { isDetachedFeedback } from "../../utils/my-applications";
 
 type Filter = "pending" | "history";
 
@@ -77,6 +78,12 @@ const MyReconfirmationsPage = () => {
                 value={filter}
                 onChange={setFilter}
               />
+              {/* Réponse enregistrée : la carte quitte « À traiter », son message s'affiche ici */}
+              {feedback &&
+                isDetachedFeedback(
+                  `r${feedback.id}`,
+                  visible.map((r) => `r${r.id}`),
+                ) && <Alert tone={feedback.tone === "success" ? "success" : "error"}>{feedback.text}</Alert>}
               {visible.length === 0 && (
                 <p className="text-sm text-ink-muted">
                   {filter === "pending" ? "Aucune réponse en attente : tout est à jour." : "Aucune réponse passée."}

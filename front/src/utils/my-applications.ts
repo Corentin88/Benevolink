@@ -59,8 +59,9 @@ export function classifyMyApplications(applications: MyApplication[], assignment
 /**
  * Message d'une action sur une proposition de place (`o<id>`), une candidature (`a<id>`) ou une
  * mission (`m<id>`) dont la carte a quitté la liste « en cours » (place acceptée ou refusée,
- * candidature retirée, désistement) : à afficher en tête de page, sinon il disparaîtrait avec la carte.
+ * candidature retirée, désistement) ou changement d'horaire (`r<id>`) accepté ou refusé, dont la
+ * carte a quitté « À traiter » : à afficher en tête de page, sinon il disparaîtrait avec la carte.
  */
 export function isDetachedFeedback(key: string, visibleKeys: readonly string[]) {
-  return /^[oam]\d+$/.test(key) && !visibleKeys.includes(key);
+  return /^[oamr]\d+$/.test(key) && !visibleKeys.includes(key);
 }

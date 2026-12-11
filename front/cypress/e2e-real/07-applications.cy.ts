@@ -296,19 +296,58 @@ describe("Candidatures : dépôt, décisions de l'équipe et désistements", () 
     const team = "camille.martin";
     const message = unique("Je peux aider à la distribution");
     const note = "Équipe déjà constituée sur ce créneau (recette R1)";
+    const eventName = unique("Concert de soutien — refus motivé");
+    let volunteerToken: string;
+    let eventStart: number;
     let pick: Pick;
 
-    // Candidature déposée par l'API réelle (le dépôt par l'interface est couvert par le test précédent)
-    signIn(volunteer).then((token) =>
-      eventByName("Concert de soutien de l’hiver").then((event) =>
-        mine(token).then((me) => {
-          pick = pickSlot(event, me, { availability: "open", minLeadHours: 72 });
-          api(token, "POST", `/task-slot/${pick.slot.id}/apply`, { message }).its("status").should("eq", 201);
-        }),
-      ),
+    // Préparer un créneau propre au test, après les engagements du bénévole de la seed.
+    signIn(volunteer).then((token) => {
+      volunteerToken = token;
+      return mine(token).then((me) => {
+        const occupiedSlots = [...me.applications, ...me.assignments].map(({ slot }) => slot);
+        const latestEnd = Math.max(Date.now(), ...occupiedSlots.map(({ end }) => Date.parse(end)));
+        const day = new Date(latestEnd + 4 * 24 * HOUR);
+        eventStart = day.setUTCHours(10, 0, 0, 0);
+      });
+    });
+
+    signIn(team).then((token) =>
+      api(token, "GET", "/event/managed").then((res) => {
+        expect(res.status).to.eq(200);
+        const organization = (res.body.organizations as { id: number; name: string }[]).find(
+          ({ name }) => name === "Concerts Solidaires de Grenoble",
+        );
+        expect(organization, "association gérée par Camille").to.be.an("object");
+        return api(token, "POST", "/event", {
+          name: eventName,
+          description: "Événement dédié au refus motivé d'une candidature.",
+          organization_id: organization!.id,
+          address: { num: "10", street: "Rue de la République", city: "Grenoble", postal_code: "38000", country: "France" },
+          StartDate: new Date(eventStart).toISOString(),
+          EndDate: new Date(eventStart + 4 * HOUR).toISOString(),
+          Domain: [],
+        }).then(({ status, body }) => {
+          expect(status, "création du brouillon").to.eq(201);
+          const eventId = body.id as number;
+          api(token, "POST", `/event/${eventId}/tasks`, {
+            name: "Accueil du concert",
+            description: "Accueillir les participants du concert.",
+            type: "during",
+            category: "Logistique",
+            slots: [{ start: new Date(eventStart + HOUR).toISOString(), end: new Date(eventStart + 2 * HOUR).toISOString(), capacity: 2 }],
+          }).its("status").should("eq", 201);
+          api(token, "POST", `/event/${eventId}/publish`).its("status").should("be.oneOf", [200, 201]);
+          return cy.request(`${API}/event/${eventId}`).then(({ body: event }) =>
+            mine(volunteerToken).then((me) => {
+              pick = pickSlot(event as EventDetail, me, { availability: "open", minLeadHours: 72 });
+              return api(volunteerToken, "POST", `/task-slot/${pick.slot.id}/apply`, { message }).its("status").should("eq", 201);
+            }),
+          );
+        });
+      }),
     );
 
-    signIn(team);
     cy.then(() => cy.navigateInApp(`/event/${pick.event.id}/candidatures`));
     withTexts("li", message).should("have.length", 1).contains("button", "Refuser").click();
     dialog().should("contain", "Refuser cette candidature ?").find("textarea").type(note);
