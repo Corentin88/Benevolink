@@ -122,7 +122,7 @@ const reviewItem = (eventId: number) => cy.get(`section[aria-label="Évaluations
 
 const participationLevel = (badges: MyBadges) => {
   const track = badges.progress.find((p) => p.family === "volunteer_general" && p.criterion === "events");
-  expect(track, "progression des badges de participation").to.exist;
+  assert.exists(track, "progression des badges de participation");
   return track!.current;
 };
 
@@ -278,7 +278,7 @@ describe("Présences, évaluations et réputation", () => {
         const item = items.find((i) => i.received?.status === "published" && !i.received.response &&
           !reports.some((r) => r.reviewId === i.received?.id && r.responseId === null && r.status === "open"),
         );
-        expect(item, "avis reçu publié, sans réponse ni contestation ouverte").to.exist;
+        assert.exists(item, "avis reçu publié, sans réponse ni contestation ouverte");
         const id = item!.event.id;
         const reviewId = item!.received!.id;
         get<MyKarma>("/karma/me", token).then(({ balance }) => get<MyBadges>("/badges/me", token).then(({ earned }) => {
@@ -308,14 +308,14 @@ describe("Présences, évaluations et réputation", () => {
   it("la fiche publique de l’association de Lucas présente ses événements réalisés, son karma, ses badges et ses avis", () => {
     signIn(TEAM[NANTES]).then((token) => get<ManagedEvents>("/event/managed?status=end", token)).then(({ organizations }) => {
       const club = organizations.find((org) => org.name === NANTES);
-      expect(club, "association gérée par Lucas").to.exist;
+      assert.exists(club, "association gérée par Lucas");
       cy.clearAllCookies();
       cy.clearAllLocalStorage();
       cy.clearAllSessionStorage();
       get<OrganizationReputation>(`/club/${club!.id}/reputation`).then(({ stats, karma, badges, reviews }) => {
         expect(stats.realizedEvents).to.be.greaterThan(0);
         const firstBadge = badges.find((badge) => badge.criterion === "realized_events" && badge.threshold === 1);
-        expect(firstBadge, "badge du premier événement réalisé").to.exist;
+        assert.exists(firstBadge, "badge du premier événement réalisé");
         expect(reviews.count).to.be.greaterThan(0);
         cy.visit(`/club/${club!.id}`);
         cy.get('section[aria-label="Réputation"]').within(() => {
