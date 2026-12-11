@@ -2,15 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EventApi, type EventPayload } from "../api/Event.api";
 import type { EventStatus, IEvent, ManagedEventsResponse } from "../../interfaces/Event";
 import { useAuthStore } from "../../store/auth.store";
-
-/** Racines des clés de cache événements : toute écriture rafraîchit listes et fiches. */
-const EVENT_KEY_ROOTS = ["event", "events", "homePage", "page"];
+import { refreshedAfterEventWrite } from "../../utils/event-cache";
 
 function useInvalidateEvents() {
   const queryClient = useQueryClient();
   return () =>
     queryClient.invalidateQueries({
-      predicate: (query) => EVENT_KEY_ROOTS.includes(String(query.queryKey[0])),
+      predicate: (query) => refreshedAfterEventWrite(query.queryKey),
     });
 }
 
@@ -56,10 +54,16 @@ export function useCloseEvent() {
 }
 
 export function useDeleteEvent() {
-  const invalidate = useInvalidateEvents();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => EventApi.deleteEvent(id),
-    onSuccess: invalidate,
+    // Listes rafraîchies, fiche supprimée jamais relue tant qu'elle est affichée (cf.
+    // refreshedAfterEventWrite) mais marquée périmée : une visite ultérieure la relit (404).
+    onSuccess: async (_data, id) => {
+      await queryClient.cancelQueries({ queryKey: ["event", id] });
+      await queryClient.invalidateQueries({ queryKey: ["event", id], refetchType: "none" });
+      await queryClient.invalidateQueries({ predicate: (query) => refreshedAfterEventWrite(query.queryKey, id) });
+    },
   });
 }
 

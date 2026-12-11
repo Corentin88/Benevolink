@@ -25,3 +25,14 @@ describe("Mes candidatures : message d'une action dont la carte a quitté la lis
     assert.equal(isDetachedFeedback("x1", []), false);
   });
 });
+
+// Recette R2 : réponse à un changement d'horaire (« Changements d'horaires »)
+describe("Changements d'horaires : message d'une réponse dont la carte a quitté « À traiter »", () => {
+  it("horaire accepté ou refusé : la carte n'est plus dans « À traiter » → message en tête de page", () => {
+    assert.equal(isDetachedFeedback("r4", ["r9"]), true);
+    assert.equal(isDetachedFeedback("r4", []), true);
+  });
+  it("carte affichée (échec de la réponse, ou onglet Historique) : message dans la carte, pas en double", () => {
+    assert.equal(isDetachedFeedback("r4", ["r4", "r9"]), false);
+  });
+});

@@ -1016,7 +1016,20 @@ export class EventService {
             }),
           publishIssues:
             event.status === event_status.draft
-              ? collectPublishIssues(event, new Date())
+              ? // Mêmes règles que POST /event/:id/publish (catégorie de mission comprise)
+                collectPublishIssues(
+                  {
+                    ...event,
+                    task: event.task.map((task) => ({
+                      ...task,
+                      _count: {
+                        task_skill_category: task.task_skill_category.length,
+                      },
+                    })),
+                  },
+                  new Date(),
+                  { requireCategory: true },
+                )
               : [],
           activeParticipants: await this.countActiveParticipants(id),
           pendingReconfirmations:

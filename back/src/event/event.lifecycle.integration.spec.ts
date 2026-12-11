@@ -288,6 +288,37 @@ describe('Événements — cycle de vie et droits (intégration)', () => {
       expect(list.Event.map((e) => e.id)).not.toContain(created.id);
     });
 
+    it('contrôle de publication de la fiche = règles de publication (mission sans catégorie)', async () => {
+      const created = await createDraft({}, users.manager, false);
+      await tasks.createTask(
+        created.id,
+        taskDto({ name: 'Sans catégorie', category: undefined }),
+        users.manager,
+      );
+      const issue =
+        'Tâche « Sans catégorie » : choisissez sa catégorie de mission.';
+      const draft = await events.findOne(created.id, users.manager);
+      expect(draft.publishIssues).toEqual([issue]);
+      await expect(events.publish(created.id, users.manager)).rejects.toThrow(
+        issue,
+      );
+
+      // Catégorie choisie : plus rien à corriger, la publication passe
+      const task = draft.task.find((t) => t.name === 'Sans catégorie')!;
+      await tasks.updateTask(
+        task.id,
+        { category: 'Autre', version: task.version },
+        users.manager,
+      );
+      expect(
+        (await events.findOne(created.id, users.manager)).publishIssues,
+      ).toEqual([]);
+      await events.publish(created.id, users.manager);
+      expect((await events.findOne(created.id, users.manager)).status).toBe(
+        event_status.published,
+      );
+    });
+
     it("refus de créer pour l'association d'un tiers (403) ou suspendue (409)", async () => {
       await expect(
         createDraft({ organization_id: otherOrgId }, users.owner),
