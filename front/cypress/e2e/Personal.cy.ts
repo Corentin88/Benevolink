@@ -171,11 +171,10 @@ describe("Mes recherches (rendu, API simulées)", () => {
 });
 
 describe("Mes engagements (rendu, API simulées)", () => {
-  const at = (hour: number) => {
-    const d = new Date();
-    d.setUTCHours(hour, 0, 0, 0);
-    return d.toISOString();
-  };
+  // À 00 h 29 à Paris, la date UTC est encore celle de la veille.
+  const parisDay = "2026-12-12";
+  const at = (hour: number) =>
+    new Date(`${parisDay}T${String(hour).padStart(2, "0")}:00:00+01:00`).toISOString();
   const entry = (key: string, kind: string, hour: number, name: string) => ({
     key,
     kind,
@@ -191,6 +190,7 @@ describe("Mes engagements (rendu, API simulées)", () => {
   });
 
   beforeEach(() => {
+    cy.clock(Date.parse(`${parisDay}T00:29:00+01:00`), ["Date"]);
     session();
   });
 
