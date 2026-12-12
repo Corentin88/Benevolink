@@ -170,7 +170,10 @@ describe("Recette R5 — Comptes, associations et administration", () => {
 
       cy.navigateInApp("/parametres");
       seedPassword().then((password) => {
-        const newPassword = `Recette-R5!${unique()}`;
+        let newPassword: string;
+        do {
+          newPassword = crypto.randomUUID();
+        } while (newPassword === password);
         cy.get('input[name="newPassword"]').closest("form").within(() => {
           cy.get('input[name="currentPassword"]').type(password, { log: false, parseSpecialCharSequences: false });
           cy.get('input[name="newPassword"]').type(newPassword, { log: false });
