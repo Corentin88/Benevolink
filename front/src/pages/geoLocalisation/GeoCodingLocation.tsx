@@ -18,10 +18,10 @@ export default function GeoCodingLocation() {
   const navigate = useNavigate();
   const mapHome = useMapHome();
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-6 flex flex-col gap-4">
+    <section aria-labelledby="map-page-title" className="mx-auto w-full max-w-6xl px-4 py-6 flex flex-col gap-4">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-ink flex items-center gap-2">
+          <h1 id="map-page-title" className="text-2xl font-bold text-ink flex items-center gap-2">
             <MapIcon className="w-6 h-6 text-brand-700" aria-hidden="true" />
             Carte des événements
           </h1>
@@ -51,6 +51,6 @@ export default function GeoCodingLocation() {
         />
         )}
       </Suspense>
-    </main>
+    </section>
   );
 }

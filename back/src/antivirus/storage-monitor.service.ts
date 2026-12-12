@@ -11,6 +11,22 @@ import { FileStorageService } from './file-storage.service';
 
 const TICK_MS = 15 * 60_000;
 
+function measuredUsage(
+  files: number,
+  bytes: number | null,
+  sizedFiles = files,
+) {
+  if (files === 0) return { files, bytes: 0 };
+  if (
+    bytes === null ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < 0 ||
+    sizedFiles !== files
+  )
+    return null;
+  return { files, bytes };
+}
+
 /** Seuil d'alerte (pourcentage d'occupation du disque du stockage), 80 % par défaut. */
 export function alertThreshold(
   raw = process.env.STORAGE_ALERT_PERCENT,
@@ -68,7 +84,18 @@ export class StorageMonitorService implements OnModuleInit, OnModuleDestroy {
   async disk() {
     await fs.mkdir(this.storage.root, { recursive: true, mode: 0o700 });
     const s = await fs.statfs(this.storage.root);
-    return usage(s.blocks * s.bsize, s.bavail * s.bsize, alertThreshold());
+    const total = s.blocks * s.bsize;
+    const available = s.bavail * s.bsize;
+    if (
+      !Number.isSafeInteger(total) ||
+      total <= 0 ||
+      !Number.isSafeInteger(available) ||
+      available < 0 ||
+      available > total
+    ) {
+      throw new Error('Statistiques du disque indisponibles');
+    }
+    return usage(total, available, alertThreshold());
   }
 
   private async check() {
@@ -93,58 +120,76 @@ export class StorageMonitorService implements OnModuleInit, OnModuleDestroy {
     };
     const [disk, gallery, images, chat, evidence, justifications] =
       await Promise.all([
-        this.disk(),
-        this.prisma.event_media.aggregate({
-          where: { status: live },
-          _sum: { size_bytes: true },
-          _count: true,
-        }),
-        this.prisma.image_asset.aggregate({
-          where: { status: live },
-          _sum: { size_bytes: true },
-          _count: true,
-        }),
-        this.prisma.chat_attachment.aggregate({
-          where: { status: { in: ['reserved', 'quarantined', 'available'] } },
-          _sum: { size_bytes: true },
-          _count: true,
-        }),
-        this.prisma.chat_evidence.aggregate({
-          where: { storage_key: { not: null } },
-          _sum: { size_bytes: true },
-          _count: true,
-        }),
-        this.prisma.withdrawal_attachment.aggregate({
-          where: { purged_at: null },
-          _sum: { size: true },
-          _count: true,
-        }),
+        this.measure('disque', () => this.disk()),
+        this.measure('galeries', () =>
+          this.prisma.event_media.aggregate({
+            where: { status: live },
+            _sum: { size_bytes: true },
+            _count: true,
+          }),
+        ),
+        this.measure('images', () =>
+          this.prisma.image_asset.aggregate({
+            where: { status: live },
+            _sum: { size_bytes: true },
+            _count: true,
+          }),
+        ),
+        this.measure('pièces jointes', () =>
+          this.prisma.chat_attachment.aggregate({
+            where: { status: { in: ['quarantined', 'available'] } },
+            _sum: { size_bytes: true },
+            _count: true,
+          }),
+        ),
+        this.measure('preuves', () =>
+          this.prisma.chat_evidence.aggregate({
+            where: { storage_key: { not: null } },
+            _sum: { size_bytes: true },
+            _count: { _all: true, size_bytes: true },
+          }),
+        ),
+        this.measure('justificatifs', () =>
+          this.prisma.withdrawal_attachment.aggregate({
+            where: { purged_at: null, data: { not: null } },
+            _sum: { size: true },
+            _count: true,
+          }),
+        ),
       ]);
     return {
       disk,
       usage: {
-        eventGallery: {
-          files: gallery._count,
-          bytes: gallery._sum.size_bytes ?? 0,
-        },
-        organizationAndAvatarImages: {
-          files: images._count,
-          bytes: images._sum.size_bytes ?? 0,
-        },
-        chatAttachments: {
-          files: chat._count,
-          bytes: chat._sum.size_bytes ?? 0,
-        },
-        moderationEvidence: {
-          files: evidence._count,
-          bytes: evidence._sum.size_bytes ?? 0,
-        },
+        eventGallery:
+          gallery && measuredUsage(gallery._count, gallery._sum.size_bytes),
+        organizationAndAvatarImages:
+          images && measuredUsage(images._count, images._sum.size_bytes),
+        chatAttachments:
+          chat && measuredUsage(chat._count, chat._sum.size_bytes),
+        moderationEvidence:
+          evidence &&
+          measuredUsage(
+            evidence._count._all,
+            evidence._sum.size_bytes,
+            evidence._count.size_bytes,
+          ),
         // Justificatifs : stockés dans MariaDB, pas sur le disque du stockage
-        justificationsInDatabase: {
-          files: justifications._count,
-          bytes: justifications._sum.size ?? 0,
-        },
+        justificationsInDatabase:
+          justifications &&
+          measuredUsage(justifications._count, justifications._sum.size),
       },
     };
+  }
+
+  private async measure<T>(
+    label: string,
+    read: () => Promise<T>,
+  ): Promise<T | null> {
+    try {
+      return await read();
+    } catch {
+      this.logger.warn(`Mesure du stockage indisponible : ${label}`);
+      return null;
+    }
   }
 }
