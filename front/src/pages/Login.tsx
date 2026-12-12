@@ -63,10 +63,13 @@ const Login = () => {
           >
             Email:
           </label>
-          <div className="mt-2 flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+          <div className="mt-2 flex items-center border border-gray-700 rounded-md bg-white/5 pl-3 focus-within:ring-2 focus-within:ring-brand-500">
             <input
               id="mail"
               type="email"
+              autoComplete="username"
+              aria-invalid={Boolean(errors.mail)}
+              aria-describedby={errors.mail ? "login-mail-error" : undefined}
               placeholder="Exemple@domaine.com"
               className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
               {...register("mail", {
@@ -75,14 +78,9 @@ const Login = () => {
               })}
             />
           </div>
-          {errors.mail?.type === "required" && (
-            <span className="text-red-700 text-xs mt-1 block">
-              Email requis
-            </span>
-          )}
-          {errors.mail?.type === "pattern" && (
-            <span className="text-red-700 text-xs mt-1 block">
-              Email invalide
+          {errors.mail && (
+            <span id="login-mail-error" role="alert" className="text-red-700 text-xs mt-1 block">
+              {errors.mail.type === "required" ? "Email requis" : "Email invalide"}
             </span>
           )}
         </div>
@@ -93,10 +91,13 @@ const Login = () => {
           >
             Mot de passe:
           </label>
-          <div className="mt-2 relative flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+          <div className="mt-2 relative flex items-center border border-gray-700 rounded-md bg-white/5 pl-3 focus-within:ring-2 focus-within:ring-brand-500">
             <input
               id="password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? "login-password-error" : undefined}
               placeholder="********"
               className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
               {...register("password", { required: true, minLength: 8 })}
@@ -112,14 +113,9 @@ const Login = () => {
               {showPassword ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
             </button>
           </div>
-          {errors.password?.type === "required" && (
-            <span className="text-red-700 text-xs mt-1 block">
-              Mot de passe requis
-            </span>
-          )}
-          {errors.password?.type === "minLength" && (
-            <span className="text-red-700 text-xs mt-1 block">
-              Mot de passe trop court (min 8 caractères)
+          {errors.password && (
+            <span id="login-password-error" role="alert" className="text-red-700 text-xs mt-1 block">
+              {errors.password.type === "required" ? "Mot de passe requis" : "Mot de passe trop court (min 8 caractères)"}
             </span>
           )}
           <p className="text-right mt-2">

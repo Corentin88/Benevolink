@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { AtSign, Megaphone, Send, Smile, X } from "lucide-react";
 import { AttachmentButton, AttachmentTray } from "./AttachmentUploader";
 import { useAttachmentUploads } from "../../services/chat/use-attachment-uploads";
@@ -86,6 +86,12 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
   }, [query, participants.data, permissions.mentionGroups, userId]);
 
   const showSuggestions = queryOpen && mentionsWanted;
+  const activeOptionId = showSuggestions && !participants.isLoading && suggestions.length > 0
+    ? `${listId}-${Math.min(activeIndex, suggestions.length - 1)}`
+    : undefined;
+  useEffect(() => {
+    if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" });
+  }, [activeOptionId]);
   const tooLong = text.length > CHAT_BODY_MAX;
   const hasContent = text.trim().length > 0 || uploads.attachmentIds.length > 0;
   const canSend = hasContent && !tooLong && uploads.ready;
@@ -149,7 +155,7 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
     onCancelReply();
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement | HTMLUListElement>) => {
     if (showSuggestions && suggestions.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -166,6 +172,7 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
     if (event.key === "Escape" && showSuggestions && query) {
       event.preventDefault();
       setDismissedAt(query.start);
+      areaRef.current?.focus();
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -207,10 +214,11 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
             ) : suggestions.length === 0 ? (
               <p className="p-3 text-sm text-ink-muted">Aucun participant correspondant.</p>
             ) : (
-              <ul id={listId} role="listbox" aria-label="Mentionner" className="max-h-56 overflow-y-auto p-1">
+              <ul id={listId} role="listbox" tabIndex={0} aria-label="Mentionner" onKeyDown={onKeyDown} className="max-h-56 overflow-y-auto rounded-xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500">
                 {suggestions.map((suggestion, index) => (
                   <li
                     key={suggestion.key}
+                    id={`${listId}-${index}`}
                     role="option"
                     aria-selected={index === activeIndex}
                     onMouseDown={(event) => {
@@ -261,8 +269,8 @@ const Composer = ({ roomId, userId, permissions, replyTo, onCancelReply, onSend,
           rows={2}
           placeholder="Écrire un message… (@ pour mentionner)"
           aria-describedby={counterId}
-          aria-expanded={showSuggestions}
-          aria-controls={showSuggestions ? listId : undefined}
+          aria-controls={activeOptionId ? listId : undefined}
+          aria-activedescendant={activeOptionId}
           onChange={(event) => onChange(event.target.value, event.target.selectionStart)}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
           onKeyDown={onKeyDown}

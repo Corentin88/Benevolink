@@ -40,13 +40,18 @@ export interface PublicImage {
   height: number | null;
 }
 
+export interface StorageUsage {
+  files: number;
+  bytes: number;
+}
+
 export interface StorageReport {
-  disk: { totalBytes: number; freeBytes: number; usedBytes: number; usedPercent: number; threshold: number; alert: boolean };
+  disk: { totalBytes: number; freeBytes: number; usedBytes: number; usedPercent: number; threshold: number; alert: boolean } | null;
   usage: {
-    eventGallery: number;
-    organizationAndAvatarImages: number;
-    chatAttachments: number;
-    moderationEvidence: number;
-    justificationsInDatabase: { files: number; bytes: number };
+    eventGallery: StorageUsage | null;
+    organizationAndAvatarImages: StorageUsage | null;
+    chatAttachments: StorageUsage | null;
+    moderationEvidence: StorageUsage | null;
+    justificationsInDatabase: StorageUsage | null;
   };
 }

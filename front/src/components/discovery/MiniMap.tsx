@@ -9,17 +9,19 @@ const MiniMap = ({ lat, lng, label, className = "" }: { lat: number; lng: number
   const [failed, setFailed] = useState(false);
   if (!supported || failed) return null;
   return (
-    <div className={`relative overflow-hidden rounded-xl border border-line bg-gray-100 ${className}`} role="img" aria-label={`Carte : ${label}`}>
-      <Map
-        initialViewState={{ longitude: lng, latitude: lat, zoom: 14 }}
-        mapStyle={MAP_STYLE_URL}
-        interactive={false}
-        attributionControl={false}
-        style={{ width: "100%", height: "100%" }}
-        onError={() => setFailed(true)}
-      >
-        <Marker longitude={lng} latitude={lat} color={MAP_COLORS.event} />
-      </Map>
+    <div className={`relative overflow-hidden rounded-xl border border-line bg-gray-100 ${className}`}>
+      <div className="absolute inset-0" role="img" aria-label={`Carte : ${label}`}>
+        <Map
+          initialViewState={{ longitude: lng, latitude: lat, zoom: 14 }}
+          mapStyle={MAP_STYLE_URL}
+          interactive={false}
+          attributionControl={false}
+          style={{ width: "100%", height: "100%" }}
+          onError={() => setFailed(true)}
+        >
+          <Marker longitude={lng} latitude={lat} color={MAP_COLORS.event} />
+        </Map>
+      </div>
       <p className="absolute inset-x-0 bottom-0 bg-white/85 px-2 py-0.5 text-[10px] text-ink-muted">
         {MAP_ATTRIBUTIONS.map((a, i) => (
           <span key={a.label}>

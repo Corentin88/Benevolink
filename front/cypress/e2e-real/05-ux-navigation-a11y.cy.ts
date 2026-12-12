@@ -22,6 +22,9 @@ describe("Navigation, défilement et accessibilité (visiteur)", () => {
     cy.get("[data-cy=home-map-link]").should("have.attr", "href", "/geo-localisation");
     cy.visit("/recherche");
     cy.get("main").contains("Carte").should("exist");
+    cy.navigateInApp("/geo-localisation");
+    cy.get("main").should("have.length", 1);
+    cy.contains("h1", "Carte des événements").should("be.visible");
   });
 
   it("barre fixe au défilement et une seule zone de défilement, de 320 px au bureau", () => {
@@ -67,6 +70,13 @@ describe("Navigation, défilement et accessibilité (visiteur)", () => {
       cy.visit(path);
       cy.get("main#contenu h1, main#contenu h2").should("exist");
       cy.checkA11y(path);
+      if (path === "/login") {
+        cy.get("#mail").type("adresse-invalide");
+        cy.get("#mail").should("have.attr", "aria-invalid", "true");
+        cy.get("#mail").should("have.attr", "aria-describedby", "login-mail-error");
+        cy.get("#login-mail-error[role=alert]").should("be.visible").and("contain.text", "Email invalide");
+        cy.checkA11y("connexion avec erreur de saisie");
+      }
     }
   });
 

@@ -94,12 +94,12 @@ const createRoom = (label: string): Cypress.Chainable<Fixture> =>
       const start = new Date(Math.max(Date.now() + 420 * day, ...ends) + day);
       start.setUTCHours(9, 0, 0, 0);
       const time = (hours: number) => new Date(start.getTime() + hours * 3_600_000).toISOString();
-      return api<{ id: number }>(owner, "POST", "/event", {
+      return api<{ id: number; code?: string }>(owner, "POST", "/event", {
         name: title, organization_id: org!.id, description: "Événement dédié à la recette de la messagerie.",
         address: { num: "10", street: "Rue de Paris", city: "Montreuil", postal_code: "93100", country: "France" },
         StartDate: time(0), EndDate: time(4), Domain: [],
       }).then(({ status, body }) => {
-        expect(status, "événement R4 créé").to.eq(201);
+        expect(status, `événement R4 créé (${body.code ?? "sans code d’erreur"})`).to.eq(201);
         const eventId = body.id;
         api(owner, "POST", `/event/${eventId}/tasks`, {
           name: "Accueil", description: "Accueil des participants.", type: "during", category: "Logistique",
@@ -250,6 +250,14 @@ describe("Messagerie et modération d’un événement", () => {
             cy.intercept("POST", `**${messagePath(announcement.id)}/ack`).as("announcementAck");
             messageItem(announcement.id).contains("button", "J'ai lu").click();
             cy.wait("@announcementAck").its("response.body.ackedByMe").should("eq", true);
+            composer().type("@");
+            cy.get('[role="listbox"][aria-label="Mentionner"]').should("be.visible");
+            composer().type("{downarrow}");
+            composer().should("have.attr", "aria-activedescendant").then((id) => {
+              cy.get(`[id="${id}"][role="option"][aria-selected="true"]`).should("be.visible");
+            });
+            composer().type("{esc}").should("have.focus");
+            cy.get('[role="listbox"][aria-label="Mentionner"]').should("not.exist");
             cy.contains("button", /^Épinglés/).click();
             dialog().should("contain", "Merci de confirmer les horaires.");
           });
@@ -285,6 +293,7 @@ describe("Messagerie et modération d’un événement", () => {
       const file = "e2e-justificatif.pdf";
       openChat(principal, f.roomId);
       cy.get('button[aria-label="Joindre des fichiers"]').should("be.enabled");
+      cy.checkA11y("conversation et champ de message");
       cy.intercept("POST", `**${roomPath(f.roomId)}/attachments`).as("upload");
       cy.get('input[type="file"]').selectFile(`cypress/fixtures/${file}`, { force: true });
       cy.wait<unknown, ChatAttachment>("@upload").then(({ response }) => {
@@ -298,6 +307,19 @@ describe("Messagerie et modération d’un événement", () => {
           expect(share?.statusCode).to.eq(201);
           expect(share?.body.attachments?.some((attachment) => attachment.id === id && attachment.status === "available")).to.eq(true);
           messageItem(share!.body.id).contains(file).should("be.visible");
+          messageItem(share!.body.id).find(`button[aria-label="Aperçu de ${file}"]`).click();
+          dialog().should("contain.text", file)
+            .find(`iframe[title="Aperçu du PDF ${file}"]`).should("be.visible")
+            .then(($iframe) => {
+              const url = $iframe.prop("src") as string;
+              cy.request({ url, log: false, failOnStatusCode: false }).then(({ status, headers }) => {
+                expect(status, "aperçu autorisé").to.eq(200);
+                expect(headers["content-type"]).to.contain("application/pdf");
+                expect(headers["content-disposition"]).to.match(/^inline\b/);
+              });
+            });
+          dialog().contains("button", /^Fermer$/).click();
+          cy.get("[role=dialog]").should("not.exist");
         });
         cy.readFile(`cypress/fixtures/${file}`, "binary").then((bytes) =>
           cy.request<string>({
