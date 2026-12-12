@@ -1,6 +1,8 @@
 # compiled output
 /dist
 /node_modules
+# Lot 7g : fichiers privés du chat hors Docker (FILE_STORAGE_DIR par défaut)
+/storage
 /build
 
 # Logs
@@ -40,6 +42,7 @@ lerna-debug.log*
 .env.*
 !.env.example
 !.env.docker.example
+!.env.e2e.example
 
 # temp directory
 .temp

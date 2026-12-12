@@ -15,13 +15,15 @@ model address {
   city         String         @db.VarChar(100)
   postal_code  String         @db.VarChar(20)
   country      String         @db.VarChar(50)
-  latitude     Float?          @db.Float
-  longitude    Float?          @db.Float
+  latitude     Float?         @db.Float
+  longitude    Float?         @db.Float
   created_at   DateTime       @default(now()) @db.DateTime(0)
   updated_at   DateTime       @updatedAt @db.DateTime(0)
   event        event[]
   organization organization[]
   profil       profil[]
+  /// Lot 8 : adresse spécifique facultative d'une mission (sinon celle de l'événement)
+  task         task[]
 
   @@index([latitude, longitude, id], map: "ADDRESS_index_0")
 }
@@ -30,6 +32,7 @@ model domain {
   name                String                @id @unique(map: "name") @db.VarChar(100)
   domain_organization domain_organization[]
   event_domain        event_domain[]
+  user_domain         user_domain[]
 
   @@index([name], map: "DOMAIN_index_0")
 }
@@ -46,26 +49,75 @@ model domain_organization {
 }
 
 model event {
-  id                Int                 @id @default(autoincrement())
-  name              String?              @db.VarChar(100)
-  description       String?              @db.MediumText
-  start             DateTime?            @db.DateTime(0)
-  end               DateTime?            @db.DateTime(0)
-  address_id        Int
-  is_publish        Boolean
-  status            event_status
-  created_at        DateTime            @default(now()) @db.DateTime(0)
-  updated_at        DateTime            @updatedAt @db.DateTime(0)
-  organization_id   Int?
-  organization      organization?        @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
-  address           address             @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
-  event_domain      event_domain[]
-  media_association media_association[]
-  task              task[]
+  id                     Int                        @id @default(autoincrement())
+  name                   String?                    @db.VarChar(100)
+  description            String?                    @db.MediumText
+  /// Instants stockés en UTC ; affichage dans le fuseau IANA `timezone` (BL-EVT-07)
+  start                  DateTime?                  @db.DateTime(0)
+  end                    DateTime?                  @db.DateTime(0)
+  address_id             Int
+  /// Cycle de vie (BL-EVT-06) : draft → published → in_progress → end ; cancelled terminal
+  status                 event_status               @default(draft)
+  timezone               String                     @default("Europe/Paris") @db.VarChar(64)
+  published_at           DateTime?                  @db.DateTime(0)
+  cancelled_at           DateTime?                  @db.DateTime(0)
+  cancellation_reason    String?                    @db.Text
+  closed_at              DateTime?                  @db.DateTime(0)
+  created_at             DateTime                   @default(now()) @db.DateTime(0)
+  updated_at             DateTime                   @updatedAt @db.DateTime(0)
+  organization_id        Int?
+  /// Organisateur principal désigné (lot 7a) : créateur de l'événement. Sans clé étrangère vers
+  /// `user` (aucun verrou parent). Effectif seulement s'il est encore membre de l'association,
+  /// sinon le propriétaire de l'association en tient lieu (`resolveEventRoles`).
+  principal_organizer_id Int?
+  /// Principal devenu tel par transfert sans être membre de l'association (co-organisateur) :
+  /// reste principal sans condition d'appartenance ; sinon repli sur le propriétaire s'il quitte
+  /// l'association.
+  principal_delegated    Boolean                    @default(false)
+  organization           organization?              @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_1")
+  address                address                    @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "event_ibfk_2")
+  event_domain           event_domain[]
+  media_association      media_association[]
+  task                   task[]
+  status_history         event_status_history[]
+  karma_entries          karma_entry[]
+  schedule_changes       schedule_change[]
+  notifications          notification[]
+  review_windows         review_window[]
+  chat_room              chat_room?
+  exclusions             event_exclusion[]
+  chat_reports           chat_report[]
+  co_organizers          event_co_organizer[]
+  principal_transfers    event_principal_transfer[]
+  /// Lot 8 : informations pratiques facultatives (repas, parking, PMR…), voir `practical-info.ts`
+  practical_info         Json?
+  /// Lot 8 : galerie (couverture + 9 photos), favoris
+  media                  event_media[]
+  favorites              favorite_event[]
 
   @@index([status, address_id, organization_id], map: "EVENT_index_0")
+  @@index([status, start])
+  @@index([status, published_at])
+  @@index([principal_organizer_id])
   @@index([address_id], map: "address_id")
   @@index([organization_id], map: "organization_id")
+}
+
+/// Historique des transitions de statut d'un événement (BL-EVT-06, auditabilité).
+/// `user_id` nul : transition automatique (début / fin de l'événement).
+model event_status_history {
+  id          Int           @id @default(autoincrement())
+  event_id    Int
+  from_status event_status?
+  to_status   event_status
+  reason      String?       @db.Text
+  user_id     Int?
+  created_at  DateTime      @default(now()) @db.DateTime(0)
+  event       event         @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user        user?         @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([event_id, created_at])
+  @@index([user_id])
 }
 
 model event_domain {
@@ -110,23 +162,89 @@ model media_association {
 }
 
 model organization {
-  id                  Int                   @id @default(autoincrement())
-  name                String                @db.VarChar(255)
-  address_id          Int
-  description         String                @db.MediumText
-  user_id             Int
-  created_at          DateTime              @default(now()) @db.DateTime(0)
-  updated_at          DateTime              @updatedAt @db.DateTime(0)
-  is_public           Boolean
-  domain_organization domain_organization[]
-  event               event[]
-  media_association   media_association[]
-  user                user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_1")
-  address             address               @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_2")
+  id                              Int                               @id @default(autoincrement())
+  name                            String                            @db.VarChar(255)
+  address_id                      Int
+  description                     String                            @db.MediumText
+  user_id                         Int
+  created_at                      DateTime                          @default(now()) @db.DateTime(0)
+  updated_at                      DateTime                          @updatedAt @db.DateTime(0)
+  /// Cycle de vie : active (visible), archived (masquée par son propriétaire), suspended (bloquée par un admin)
+  status                          organization_status               @default(active)
+  verification                    organization_verification         @default(unverified)
+  verified_at                     DateTime?                         @db.DateTime(0)
+  archived_at                     DateTime?                         @db.DateTime(0)
+  suspended_at                    DateTime?                         @db.DateTime(0)
+  suspension_reason               String?                           @db.Text
+  domain_organization             domain_organization[]
+  event                           event[]
+  media_association               media_association[]
+  /// Propriétaire unique de l'association
+  user                            user                              @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_1")
+  address                         address                           @relation(fields: [address_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "organization_ibfk_2")
+  organization_manager            organization_manager[]
+  organization_invitation         organization_invitation[]
+  organization_ownership_transfer organization_ownership_transfer[]
+  karma_account                   karma_account?
+  karma_entries                   karma_entry[]
+  review_windows                  review_window[]
+  followers                       organization_follow[]
+  images                          image_asset[]
 
   @@index([name, user_id], map: "CLUB_index_0")
   @@index([address_id], map: "address_id")
   @@index([user_id], map: "user_id")
+  @@index([status])
+}
+
+/// Gestionnaires d'une association (le propriétaire est organization.user_id, jamais présent ici)
+model organization_manager {
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  user_id         Int
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([organization_id, user_id])
+  @@index([user_id])
+}
+
+/// Invitation d'un gestionnaire par e-mail (acceptée dans l'application par l'utilisateur connecté de même e-mail)
+model organization_invitation {
+  id              Int          @id @default(autoincrement())
+  organization_id Int
+  mail            String       @db.VarChar(100)
+  invited_by_id   Int
+  expires_at      DateTime     @db.DateTime(0)
+  accepted_at     DateTime?    @db.DateTime(0)
+  declined_at     DateTime?    @db.DateTime(0)
+  revoked_at      DateTime?    @db.DateTime(0)
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  invited_by      user         @relation("organization_invitation_invited_by", fields: [invited_by_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id])
+  @@index([mail])
+  @@index([invited_by_id])
+}
+
+/// Demandes de transfert de propriété (sert aussi de journal)
+model organization_ownership_transfer {
+  id              Int                       @id @default(autoincrement())
+  organization_id Int
+  from_user_id    Int
+  to_user_id      Int
+  status          ownership_transfer_status @default(pending)
+  created_at      DateTime                  @default(now()) @db.DateTime(0)
+  decided_at      DateTime?                 @db.DateTime(0)
+  organization    organization              @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  from_user       user                      @relation("organization_transfer_from", fields: [from_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  to_user         user                      @relation("organization_transfer_to", fields: [to_user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, status])
+  @@index([from_user_id])
+  @@index([to_user_id, status])
 }
 
 model profil {
@@ -145,21 +263,51 @@ model profil {
   @@index([user_id], map: "user_id")
 }
 
+/// Catalogue des compétences. Une compétence saisie par un utilisateur est rattachée à son profil
+/// tout de suite mais reste "pending" (jamais suggérée) jusqu'à validation par un admin.
 model skill {
   name               String               @id @unique(map: "name") @db.VarChar(100)
+  /// Clé anti-doublons : minuscules, sans accents ni ponctuation ("Premiers-secours" = "premiers secours")
+  normalized_name    String?              @unique @db.VarChar(100)
+  status             skill_status         @default(approved)
+  created_at         DateTime             @default(now()) @db.DateTime(0)
   skill_has_category skill_has_category[]
   user_skill         user_skill[]
+  task_skill         task_skill[]
+  taskpreset_skill   taskpreset_skill[]
 
   @@index([name], map: "SKILL_index_0")
 }
 
+/// Catégorie de mission (lot 6b) : `name` = identifiant stable. Archivée (`archived_at`) : plus
+/// sélectionnable pour une nouvelle mission, conservée pour l'historique et les badges.
 model skill_category {
   name                      String                      @id @unique(map: "name") @db.VarChar(100)
+  /// Libellé d'affichage (6d.4) : corrige un intitulé sans toucher l'identifiant `name` ; null = `name`
+  label                     String?                     @db.VarChar(100)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version                   Int                         @default(1)
+  archived_at               DateTime?                   @db.DateTime(0)
+  keys                      skill_category_key[]
   skill_has_category        skill_has_category[]
   task_skill_category       task_skill_category[]
   taskpreset_skill_category taskpreset_skill_category[]
 
   @@index([name], map: "SKILL_CATEGORY_index_0")
+}
+
+/// Intitulés réservés des catégories (6d.4) : `key` = intitulé normalisé (accents, casse,
+/// ponctuation ignorés, `normalizeCategory`), clé primaire = unicité garantie par MariaDB entre
+/// TOUS les identifiants et libellés, y compris en cas de créations concurrentes. Une ligne
+/// `name` par catégorie, une ligne `label` si le libellé normalisé diffère de l'identifiant.
+model skill_category_key {
+  key           String         @id @db.VarChar(100)
+  category_name String         @db.VarChar(100)
+  /// name | label
+  kind          String         @db.VarChar(10)
+  category      skill_category @relation(fields: [category_name], references: [name], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([category_name, kind])
 }
 
 model skill_has_category {
@@ -173,6 +321,10 @@ model skill_has_category {
   @@index([skill_Category_name], map: "skill_Category_name")
 }
 
+/// Besoin de bénévolat d'un événement (phase avant / pendant / après).
+/// `start`, `end` et `number_of_volunteer` sont dérivés des créneaux non annulés (période couverte,
+/// somme des capacités) et maintenus par TaskService. `slot_task` : ancien format JSON
+/// (matin / après-midi / soir), conservé en lecture seule depuis le jalon 3b.
 model task {
   id                    Int                     @id @default(autoincrement())
   name                  String                  @db.VarChar(75)
@@ -182,6 +334,8 @@ model task {
   number_of_volunteer   Int
   start                 DateTime                @db.DateTime(0)
   end                   DateTime                @db.DateTime(0)
+  /// Verrou optimiste : incrémenté à chaque modification de la tâche ou de ses créneaux
+  version               Int                     @default(0)
   created_at            DateTime                @default(now()) @db.DateTime(0)
   updated_at            DateTime                @updatedAt @db.DateTime(0)
   event_id              Int
@@ -189,34 +343,464 @@ model task {
   feedback_organization feedback_organization[]
   event                 event                   @relation(fields: [event_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_ibfk_1")
   task_assign           task_assign[]
+  /// Catégorie de mission (6b) : une catégorie principale par nouvelle mission, choisie par
+  /// l'organisateur ; plusieurs possibles sur d'anciennes tâches (historique conservé)
   task_skill_category   task_skill_category[]
+  /// Compétences recherchées : compétences publiées du catalogue (indicatives, BL-CAND-01)
+  task_skill            task_skill[]
   task_tracking         task_tracking[]
   user_apply_task       user_apply_task[]
+  slots                 task_slot[]
+  /// Lot 8 : adresse spécifique facultative (null = adresse de l'événement)
+  address_id            Int?
+  address               address?                @relation(fields: [address_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Lot 8 : informations pratiques propres à la mission (priment sur celles de l'événement)
+  practical_info        Json?
 
   @@index([event_id, type], map: "TASK_index_0")
+  @@index([address_id])
 }
 
-model task_assign {
-  task_id    Int
-  user_id    Int
-  created_at DateTime @default(now()) @db.DateTime(0)
-  updated_at DateTime @updatedAt @db.DateTime(0)
-  slot_task  Json
-  task       task     @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
-  user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+/// Créneau de participation d'une tâche (BL-TASK-01..03) : horaires libres (UTC), capacité positive.
+/// Places restantes = capacité − affectations du créneau (calculées, jamais stockées).
+model task_slot {
+  id               Int                         @id @default(autoincrement())
+  task_id          Int
+  start            DateTime                    @db.DateTime(0)
+  end              DateTime                    @db.DateTime(0)
+  capacity         Int
+  status           task_slot_status            @default(open)
+  /// Verrou optimiste du créneau (modification concurrente → 409)
+  version          Int                         @default(0)
+  created_at       DateTime                    @default(now()) @db.DateTime(0)
+  updated_at       DateTime                    @updatedAt @db.DateTime(0)
+  task             task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task_assign      task_assign[]
+  user_apply_task  user_apply_task[]
+  schedule_changes schedule_change[]
+  reconfirmations  assignment_reconfirmation[]
+  waitlist_offers  waitlist_offer[]
+  withdrawals      assignment_withdrawal[]
+  karma_events     karma_event[]
+  favorites        favorite_slot[]
 
-  @@id([task_id, user_id])
-  @@unique([task_id, user_id], map: "TASK_ASSIGN_index_0")
+  @@index([task_id, start])
+  @@index([status, start])
+}
+
+/// Affectation d'un bénévole à un créneau (BL-TASK-03, BL-CAND-05). Depuis 3c : clé technique `id`,
+/// plusieurs créneaux d'une même tâche possibles ; une seule affectation non annulée par
+/// (créneau, bénévole), garantie par le service sous verrou. Jamais supprimée : annulée.
+model task_assign {
+  id              Int                         @id @default(autoincrement())
+  task_id         Int
+  user_id         Int
+  status          assignment_status           @default(active)
+  cancelled_at    DateTime?                   @db.DateTime(0)
+  cancel_reason   String?                     @db.VarChar(255)
+  created_at      DateTime                    @default(now()) @db.DateTime(0)
+  updated_at      DateTime                    @updatedAt @db.DateTime(0)
+  slot_task       Json
+  /// Créneau affecté (BL-TASK-03) ; suppression du créneau impossible tant qu'il est référencé
+  slot_id         Int?
+  slot            task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_1")
+  user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "task_assign_ibfk_2")
+  reconfirmations assignment_reconfirmation[]
+  /// = slot_id tant que l'affectation n'est pas annulée, sinon NULL : unicité en base d'un
+  /// engagement non annulé par (bénévole, créneau) ; maintenu par les services (lot 4a)
+  active_slot_id  Int?
+  withdrawal      assignment_withdrawal?
+  karma_events    karma_event[]
+  karma_entries   karma_entry[]
+  attendance      attendance_record[]
+
+  @@unique([user_id, active_slot_id])
+  @@index([task_id, user_id])
+  @@index([user_id, status])
   @@index([user_id], map: "user_id")
+  @@index([slot_id, user_id])
+  @@index([slot_id])
+}
+
+/// Historique des changements de dates d'événement et d'horaires de créneau (BL-EVT-03).
+/// `requires_reconfirmation` : modification importante (engagements concernés).
+model schedule_change {
+  id                      Int                         @id @default(autoincrement())
+  event_id                Int
+  /// null : changement des dates de l'événement lui-même
+  slot_id                 Int?
+  scope                   schedule_change_scope
+  kind                    schedule_change_kind        @default(dates)
+  old_start               DateTime?                   @db.DateTime(0)
+  old_end                 DateTime?                   @db.DateTime(0)
+  new_start               DateTime?                   @db.DateTime(0)
+  new_end                 DateTime?                   @db.DateTime(0)
+  reason                  String?                     @db.Text
+  requires_reconfirmation Boolean                     @default(false)
+  user_id                 Int?
+  created_at              DateTime                    @default(now()) @db.DateTime(0)
+  event                   event                       @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  slot                    task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  user                    user?                       @relation(fields: [user_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reconfirmations         assignment_reconfirmation[]
+
+  @@index([event_id, created_at])
+  @@index([slot_id])
+  @@index([user_id])
+}
+
+/// Demande individuelle de reconfirmation après un changement d'horaire (BL-EVT-03, REC-08).
+/// Vise une affectation (place conservée, statut `change_pending`) ou une candidature en attente.
+/// `previous_*` : dernier horaire accepté par le bénévole ; le silence ne vaut jamais accord :
+/// à `respond_before` (début du créneau) une demande en attente expire et l'engagement est annulé.
+model assignment_reconfirmation {
+  id             Int                   @id @default(autoincrement())
+  change_id      Int
+  assignment_id  Int?
+  application_id Int?
+  user_id        Int
+  slot_id        Int
+  previous_start DateTime              @db.DateTime(0)
+  previous_end   DateTime              @db.DateTime(0)
+  proposed_start DateTime              @db.DateTime(0)
+  proposed_end   DateTime              @db.DateTime(0)
+  status         reconfirmation_status @default(pending)
+  respond_before DateTime              @db.DateTime(0)
+  responded_at   DateTime?             @db.DateTime(0)
+  response_note  String?               @db.VarChar(255)
+  created_at     DateTime              @default(now()) @db.DateTime(0)
+  updated_at     DateTime              @updatedAt @db.DateTime(0)
+  change         schedule_change       @relation(fields: [change_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignment     task_assign?          @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  application    user_apply_task?      @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user           user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot           task_slot             @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id, status])
+  @@index([slot_id, status])
+  @@index([status, respond_before])
+  @@index([assignment_id])
+  @@index([application_id])
+  @@index([change_id])
+}
+
+/// Proposition d'une place libérée à un bénévole en liste d'attente (lot 4a). La place est
+/// réservée (comptée dans la capacité) tant que la proposition est `pending` ; seule
+/// l'acceptation explicite du bénévole crée l'affectation. Proposée par l'équipe de
+/// l'association (validation organisateur), expiration au plus tard au début du créneau.
+model waitlist_offer {
+  id             Int                   @id @default(autoincrement())
+  application_id Int
+  slot_id        Int
+  status         waitlist_offer_status @default(pending)
+  offered_by_id  Int?
+  offered_at     DateTime              @default(now()) @db.DateTime(0)
+  expires_at     DateTime              @db.DateTime(0)
+  responded_at   DateTime?             @db.DateTime(0)
+  application    user_apply_task       @relation(fields: [application_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  slot           task_slot             @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  offered_by     user?                 @relation(fields: [offered_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  karma_events   karma_event[]
+
+  @@index([slot_id, status])
+  @@index([application_id, status])
+  @@index([status, expires_at])
+}
+
+/// Désistement d'une affectation par le bénévole (lot 4a). Effet immédiat : l'affectation est
+/// annulée, la place libérée. À 48 h ou moins du début : examen par l'organisateur (motif,
+/// justificatif facultatif) qui décide si une pénalité est applicable ; aucune note modifiée
+/// automatiquement.
+model assignment_withdrawal {
+  id                 Int                    @id @default(autoincrement())
+  assignment_id      Int                    @unique
+  user_id            Int
+  slot_id            Int
+  withdrawn_at       DateTime               @default(now()) @db.DateTime(0)
+  /// Heures restantes avant le début du créneau au moment du désistement
+  hours_before       Int
+  late               Boolean
+  reason             String?                @db.VarChar(1000)
+  status             withdrawal_status
+  reviewed_by_id     Int?
+  reviewed_at        DateTime?              @db.DateTime(0)
+  review_note        String?                @db.VarChar(1000)
+  /// Décision de l'organisateur : une pénalité de karma pourra s'appliquer (règles futures)
+  penalty_applicable Boolean?
+  assignment         task_assign            @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user               user                   @relation("withdrawal_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot               task_slot              @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviewed_by        user?                  @relation("withdrawal_reviewer", fields: [reviewed_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attachment         withdrawal_attachment?
+  karma_events       karma_event[]
+
+  @@index([user_id, withdrawn_at])
+  @@index([slot_id])
+  @@index([status])
+}
+
+/// Justificatif d'un désistement tardif : stocké en base (jamais servi publiquement), lisible
+/// par le bénévole et l'équipe de l'événement uniquement ; contenu effacé (`data` NULL) après
+/// `purge_after`, métadonnées conservées pour l'historique.
+/// Lot 7g : état antivirus d'un justificatif. legacy = déposé avant le 7g (jamais analysé
+/// rétroactivement, règles d'accès antérieures) ; pending = en quarantaine, inaccessible.
+enum attachment_scan_status {
+  legacy
+  pending
+  clean
+  infected
+  failed
+}
+
+model withdrawal_attachment {
+  id            Int                    @id @default(autoincrement())
+  scan_status   attachment_scan_status @default(pending)
+  scan_attempts Int                    @default(0) @db.TinyInt
+  next_scan_at  DateTime?              @db.DateTime(0)
+  scanned_at    DateTime?              @db.DateTime(0)
+  /// Rattachement : un désistement (4a) OU une demande sur un pointage (4c), jamais les deux
+  withdrawal_id Int?                   @unique
+  claim_id      Int?                   @unique
+  claim         attendance_claim?      @relation(fields: [claim_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  file_name     String                 @db.VarChar(150)
+  mime_type     String                 @db.VarChar(100)
+  size          Int
+  sha256        String                 @db.Char(64)
+  data          Bytes?                 @db.MediumBlob
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  purge_after   DateTime               @db.DateTime(0)
+  purged_at     DateTime?              @db.DateTime(0)
+  withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([purge_after, purged_at])
+  @@index([scan_status, next_scan_at])
+}
+
+/// Faits métier du karma (lot 4a) : traçables, sans points. Le moteur (lot 6a, `src/karma/`)
+/// en déduit les mouvements du registre `karma_entry` ; seuls les faits `confirmed` comptent.
+model karma_event {
+  id            Int                    @id @default(autoincrement())
+  user_id       Int
+  kind          karma_event_kind
+  status        karma_event_status     @default(pending)
+  slot_id       Int
+  assignment_id Int?
+  withdrawal_id Int?
+  offer_id      Int?
+  /// Pointage à l'origine de l'événement (participation, absence) — 4c
+  attendance_id Int?
+  note          String?                @db.VarChar(500)
+  created_at    DateTime               @default(now()) @db.DateTime(0)
+  decided_by_id Int?
+  decided_at    DateTime?              @db.DateTime(0)
+  user          user                   @relation("karma_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  slot          task_slot              @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignment    task_assign?           @relation(fields: [assignment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  withdrawal    assignment_withdrawal? @relation(fields: [withdrawal_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  offer         waitlist_offer?        @relation(fields: [offer_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  decided_by    user?                  @relation("karma_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attendance    attendance_record?     @relation(fields: [attendance_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  karma_entries karma_entry[]
+
+  /// Au plus un événement de chaque nature par affectation : une correction met à jour, ne duplique pas
+  @@unique([assignment_id, kind])
+  @@index([user_id, created_at])
+  @@index([kind, status])
+  @@index([attendance_id])
+}
+
+/// Compte de karma (lot 6a) : un par bénévole (`user_id`) ou par association (`organization_id`),
+/// jamais les deux. Créé au premier mouvement (sans compte : capital initial). `balance` est le
+/// cache du repli déterministe du registre (borné, cf. `karma-rules.ts`), mis à jour sous verrou.
+model karma_account {
+  id              Int           @id @default(autoincrement())
+  user_id         Int?          @unique
+  organization_id Int?          @unique
+  balance         Int
+  created_at      DateTime      @default(now()) @db.DateTime(0)
+  updated_at      DateTime      @default(now()) @updatedAt @db.DateTime(0)
+  user            user?         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization    organization? @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  entries         karma_entry[]
+}
+
+/// Registre du karma (lot 6a), en ajout seul. Un mouvement attribue (`grant`) ou compense
+/// (`revoke`, relié par `reverses_id`) la valeur d'une origine métier (`origin`, `subject_id` :
+/// événement ou affectation). `amount` : valeur nominale du barème `scale_version` ; `applied` :
+/// effet réel après bornes ; une compensation annule exactement l'effet réel du mouvement visé.
+model karma_entry {
+  id              Int               @id @default(autoincrement())
+  account_id      Int
+  origin          karma_origin
+  /// participation, late_replacement, event_completed : id d'événement ; missed_commitment : id d'affectation
+  subject_id      Int
+  /// Rang du mouvement pour (compte, origine, sujet) : unicité et idempotence en base
+  seq             Int
+  operation       karma_operation
+  amount          Int
+  applied         Int
+  balance_after   Int
+  scale_version   Int
+  reverses_id     Int?              @unique
+  /// Contexte (badges futurs) : événement, association organisatrice, affectation, fait source
+  event_id        Int?
+  organization_id Int?
+  assignment_id   Int?
+  source_id       Int?
+  source_kind     karma_event_kind?
+  created_at      DateTime          @default(now()) @db.DateTime(0)
+  account         karma_account     @relation(fields: [account_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reverses        karma_entry?      @relation("karma_reversal", fields: [reverses_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  reversed_by     karma_entry?      @relation("karma_reversal")
+  event           event?            @relation(fields: [event_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization    organization?     @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  assignment      task_assign?      @relation(fields: [assignment_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  source          karma_event?      @relation(fields: [source_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@unique([account_id, origin, subject_id, seq])
+  @@index([account_id, id])
+  @@index([account_id, event_id])
+  @@index([event_id, origin])
+  @@index([organization_id])
+  @@index([assignment_id])
+  @@index([source_id])
+}
+
+/// File persistante de réévaluation du karma associatif (lot 6a) : une ligne par événement,
+/// jamais supprimée. Demande écrite dans la transaction métier (pointage, correction,
+/// transition de statut) ; traitée après validation puis par le passage périodique tant que
+/// `next_attempt_at` est renseigné. Soldée seulement si `requested_version` n'a pas changé
+/// pendant le traitement. Sans clé étrangère : aucun verrou posé sur `event` à l'écriture.
+model karma_sync {
+  event_id          Int       @id
+  requested_version Int
+  processed_version Int       @default(0)
+  requested_at      DateTime  @db.DateTime(0)
+  processed_at      DateTime? @db.DateTime(0)
+  /// Non nul : demande due à partir de cette date (nouvel essai différé après un échec)
+  next_attempt_at   DateTime? @db.DateTime(0)
+  attempts          Int       @default(0)
+  last_error        String?   @db.VarChar(100)
+
+  @@index([next_attempt_at])
+}
+
+/// Pointage d'une affectation par l'équipe (lot 4c) : présence, départ anticipé ou absence.
+/// Registre en ajout seul : une correction crée un nouveau pointage qui remplace le précédent
+/// (`correction_of_id`, `superseded_at`), auteur et motifs conservés. Le pointage en vigueur est
+/// unique par affectation (`active_assignment_id` = assignment_id tant qu'il n'est pas remplacé).
+model attendance_record {
+  id                   Int                @id @default(autoincrement())
+  assignment_id        Int
+  outcome              attendance_outcome
+  /// Absence uniquement : à examiner, justifiée ou non
+  absence_status       absence_status?
+  /// Départ anticipé : durée réellement effectuée (minutes)
+  minutes_worked       Int?
+  /// Motif / observation de l'équipe (visible par le bénévole)
+  note                 String?            @db.VarChar(1000)
+  recorded_by_id       Int?
+  recorded_at          DateTime           @default(now()) @db.DateTime(0)
+  correction_of_id     Int?               @unique
+  correction_reason    String?            @db.VarChar(500)
+  superseded_at        DateTime?          @db.DateTime(0)
+  active_assignment_id Int?               @unique
+  assignment           task_assign        @relation(fields: [assignment_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recorded_by          user?              @relation("attendance_recorder", fields: [recorded_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  correction_of        attendance_record? @relation("attendance_correction", fields: [correction_of_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  corrected_by         attendance_record? @relation("attendance_correction")
+  claims               attendance_claim[]
+  karma_events         karma_event[]
+
+  @@index([assignment_id, recorded_at])
+}
+
+/// Demande du bénévole sur un pointage (lot 4c) : justification d'absence ou demande de
+/// correction. Traitée par l'équipe (acceptée / rejetée, motif) ; justificatif privé facultatif.
+model attendance_claim {
+  id              Int                     @id @default(autoincrement())
+  record_id       Int
+  user_id         Int
+  kind            attendance_claim_kind
+  message         String?                 @db.VarChar(1000)
+  status          attendance_claim_status @default(open)
+  created_at      DateTime                @default(now()) @db.DateTime(0)
+  resolved_by_id  Int?
+  resolved_at     DateTime?               @db.DateTime(0)
+  resolution_note String?                 @db.VarChar(1000)
+  record          attendance_record       @relation(fields: [record_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user                    @relation("attendance_claim_user", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  resolved_by     user?                   @relation("attendance_claim_resolver", fields: [resolved_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  attachment      withdrawal_attachment?
+
+  @@index([record_id, status])
+  @@index([user_id, created_at])
+}
+
+enum attendance_outcome {
+  present
+  partial
+  absent
+}
+
+enum absence_status {
+  pending
+  justified
+  unjustified
+}
+
+enum attendance_claim_kind {
+  justification
+  correction
+}
+
+enum attendance_claim_status {
+  open
+  accepted
+  rejected
+}
+
+/// Compétence suggérée par un modèle de tâche (3d) : compétences `approved` du catalogue.
+model taskpreset_skill {
+  taskpreset_id Int
+  skill_name    String      @db.VarChar(100)
+  created_at    DateTime    @default(now()) @db.DateTime(0)
+  task_preset   task_preset @relation(fields: [taskpreset_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  skill         skill       @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: Cascade)
+
+  @@id([taskpreset_id, skill_name])
+  @@index([skill_name])
+}
+
+/// Compétence recherchée pour une tâche (décision 3c) : uniquement des compétences `approved`.
+model task_skill {
+  task_id    Int
+  skill_name String   @db.VarChar(100)
+  created_at DateTime @default(now()) @db.DateTime(0)
+  task       task     @relation(fields: [task_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  skill      skill    @relation(fields: [skill_name], references: [name], onDelete: NoAction, onUpdate: Cascade)
+
+  @@id([task_id, skill_name])
+  @@index([skill_name])
 }
 
 model task_preset {
-  id                        Int                        @id @default(autoincrement())
-  name                      String                     @db.VarChar(75)
+  id                        Int                         @id @default(autoincrement())
+  name                      String                      @db.VarChar(75)
   status                    task_preset_status
   type                      task_preset_type
   number_of_volunteer       Int
+  /// Description proposée à la mission créée depuis le modèle (6d.4, copiée : jamais rétroactive)
+  description               String?                     @db.Text
+  /// Archivé (6d.4) : plus proposé aux organisateurs, conservé
+  archived_at               DateTime?                   @db.DateTime(0)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version                   Int                         @default(1)
+  /// Catégorie de mission suggérée par le modèle (6b)
   taskpreset_skill_category taskpreset_skill_category[]
+  /// Compétences suggérées : compétences publiées du catalogue (comme task_skill)
+  taskpreset_skill          taskpreset_skill[]
 
   @@index([name, type], map: "TASK_PRESET_index_0")
 }
@@ -259,44 +843,128 @@ model taskpreset_skill_category {
 }
 
 model user {
-  id                    Int                     @id @default(autoincrement())
-  mail                  String                  @unique(map: "mail") @db.VarChar(100)
-  password              String                  @db.VarChar(255)
-  role                  user_role
-  refreshToken          String?                 @db.VarChar(255)
-  created_at            DateTime                @default(now()) @db.DateTime(0)
-  updated_at            DateTime                @updatedAt @db.DateTime(0)
-  feedback_organization feedback_organization[]
-  organization          organization[]
-  profil                profil[]
-  task_assign           task_assign[]
-  task_tracking         task_tracking[]
-  user_apply_task       user_apply_task[]
-  user_skill            user_skill[]
+  id                              Int                               @id @default(autoincrement())
+  mail                            String                            @unique(map: "mail") @db.VarChar(100)
+  password                        String                            @db.VarChar(255)
+  role                            user_role                         @default(volunteer)
+  refreshToken                    String?                           @db.VarChar(255)
+  /// Adresse e-mail confirmée (null : non vérifiée ; remis à null quand l'e-mail change)
+  email_verified_at               DateTime?                         @db.DateTime(0)
+  /// Compte supprimé à la demande (BL-IDENT-04) : données personnelles anonymisées, ligne conservée
+  /// pour l'historique (missions, évaluations) et comme preuve de traitement.
+  deleted_at                      DateTime?                         @db.DateTime(0)
+  /// Lot 7i : suspension individuelle prononcée par l'administration (connexion, sessions, API et
+  /// sockets refusés tant qu'elle est en vigueur ; historique dans `account_suspension`)
+  suspended_at                    DateTime?                         @db.DateTime(0)
+  created_at                      DateTime                          @default(now()) @db.DateTime(0)
+  updated_at                      DateTime                          @updatedAt @db.DateTime(0)
+  feedback_organization           feedback_organization[]
+  organization                    organization[]
+  profil                          profil[]
+  task_assign                     task_assign[]
+  task_tracking                   task_tracking[]
+  user_apply_task                 user_apply_task[]
+  user_skill                      user_skill[]
+  organization_manager            organization_manager[]
+  organization_invitations_sent   organization_invitation[]         @relation("organization_invitation_invited_by")
+  organization_transfers_sent     organization_ownership_transfer[] @relation("organization_transfer_from")
+  organization_transfers_received organization_ownership_transfer[] @relation("organization_transfer_to")
+  user_token                      user_token[]
+  event_status_history            event_status_history[]
+  user_domain                     user_domain[]
+  schedule_changes                schedule_change[]
+  reconfirmations                 assignment_reconfirmation[]
+  withdrawals                     assignment_withdrawal[]           @relation("withdrawal_user")
+  withdrawal_reviews              assignment_withdrawal[]           @relation("withdrawal_reviewer")
+  karma_events                    karma_event[]                     @relation("karma_user")
+  karma_decisions                 karma_event[]                     @relation("karma_decider")
+  karma_account                   karma_account?
+  notifications                   notification[]
+  waitlist_offers_made            waitlist_offer[]
+  application_decisions           user_apply_task[]                 @relation("application_decider")
+  attendance_records              attendance_record[]               @relation("attendance_recorder")
+  attendance_claims               attendance_claim[]                @relation("attendance_claim_user")
+  attendance_claim_decisions      attendance_claim[]                @relation("attendance_claim_resolver")
+  notification_preference         notification_preference?
+  images                          image_asset[]
 
   @@index([mail], map: "USER_index_0")
 }
 
-model user_apply_task {
-  id         Int                   @id @default(autoincrement())
-  task_id    Int
+/// Jetons à usage unique envoyés par e-mail (vérification d'adresse, réinitialisation du mot de passe).
+/// Seule l'empreinte SHA-256 (hex) du jeton est stockée.
+model user_token {
+  id         Int             @id @default(autoincrement())
   user_id    Int
-  state      user_apply_task_state
-  slot_task  Json
-  created_at DateTime              @default(now()) @db.DateTime(0)
-  updated_at DateTime              @updatedAt @db.DateTime(0)
-  task       task                  @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
-  user       user                  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
+  type       user_token_type
+  token_hash String          @unique @db.Char(64)
+  /// email_change uniquement : adresse à appliquer après confirmation
+  new_mail   String?         @db.VarChar(100)
+  expires_at DateTime        @db.DateTime(0)
+  used_at    DateTime?       @db.DateTime(0)
+  created_at DateTime        @default(now()) @db.DateTime(0)
+  user       user            @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@index([user_id, type])
+}
+
+model user_apply_task {
+  id              Int                         @id @default(autoincrement())
+  task_id         Int
+  user_id         Int
+  state           user_apply_task_state
+  slot_task       Json
+  /// Créneau visé par la candidature (BL-TASK-03)
+  slot_id         Int?
+  slot            task_slot?                  @relation(fields: [slot_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  created_at      DateTime                    @default(now()) @db.DateTime(0)
+  updated_at      DateTime                    @updatedAt @db.DateTime(0)
+  task            task                        @relation(fields: [task_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_1")
+  user            user                        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_apply_task_ibfk_2")
+  reconfirmations assignment_reconfirmation[]
+  /// Message facultatif du bénévole à l'organisateur
+  message         String?                     @db.VarChar(500)
+  /// Entrée en liste d'attente : ordre explicite (waitlisted_at, id)
+  waitlisted_at   DateTime?                   @db.DateTime(0)
+  /// Décision de l'organisateur (accept / denied) ou retrait par le bénévole
+  decided_at      DateTime?                   @db.DateTime(0)
+  withdrawn_at    DateTime?                   @db.DateTime(0)
+  /// = slot_id tant que la candidature est active (in_progress, waitlisted, accept), sinon NULL :
+  /// unicité en base d'une candidature active par (bénévole, créneau)
+  active_slot_id  Int?
+  offers          waitlist_offer[]
+  /// Auteur de la décision (accept / denied) : équipe de l'association (lot 4b)
+  decided_by_id   Int?
+  decided_by      user?                       @relation("application_decider", fields: [decided_by_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  /// Motif communiqué au bénévole en cas de refus (facultatif)
+  decision_note   String?                     @db.VarChar(500)
+
+  @@unique([user_id, active_slot_id])
+  @@index([decided_by_id])
   @@index([user_id, task_id], map: "USER_APPLY_TASK_index_0")
   @@index([task_id], map: "task_id")
+  @@index([slot_id])
+}
+
+/// Domaines d'intérêt déclarés par un utilisateur (profil bénévole, facultatif)
+model user_domain {
+  user_id     Int
+  domain_name String   @db.VarChar(100)
+  created_at  DateTime @default(now()) @db.DateTime(0)
+  user        user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  domain      domain   @relation(fields: [domain_name], references: [name], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([user_id, domain_name])
+  @@index([domain_name])
 }
 
 model user_skill {
   id         Int      @id @unique(map: "id") @default(autoincrement())
   user_id    Int
   skill_name String   @db.VarChar(100)
-  level      Int
+  /// Lot 8 : niveau déclaratif facultatif 1 débutant, 2 intermédiaire, 3 confirmé (null = non
+  /// précisé ; anciennes valeurs 4-5 lues comme « confirmé »). Aucune certification.
+  level      Int?
   created_at DateTime @default(now()) @db.DateTime(0)
   updated_at DateTime @updatedAt @db.DateTime(0)
   user       user     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "user_skill_ibfk_1")
@@ -323,16 +991,124 @@ enum task_status {
   canceled
 }
 
+/// Rôle global. Les droits d'organisateur ne dépendent pas du rôle mais de l'appartenance
+/// à une association (organization.user_id ou organization_manager), cf. BL-IDENT-01.
+enum skill_status {
+  pending
+  approved
+  rejected
+}
+
 enum user_role {
-  organisator
   volunteer
   admin
 }
 
+/// in_progress : en attente de décision ; waitlisted : liste d'attente d'un créneau complet ;
+/// accept : acceptée (affectation créée) ; denied : refusée ; withdrawn : retirée par le bénévole
 enum user_apply_task_state {
   accept
   in_progress
   denied
+  /// Candidature close par l'annulation de l'événement (BL-EVT-04), conservée pour l'historique
+  cancelled
+  waitlisted
+  withdrawn
+}
+
+/// Affectation (BL-CAND-05) : active ; change_pending (nouvel horaire à reconfirmer, place
+/// conservée) ; cancellation_requested (lot 4) ; cancelled ; completed / no_show (présence, lot 6)
+enum assignment_status {
+  active
+  change_pending
+  cancellation_requested
+  cancelled
+  completed
+  no_show
+}
+
+/// dates : nouvelles dates / nouveaux horaires ; cancellation : créneau annulé ;
+/// closure / reopening : inscriptions fermées / rouvertes sur le créneau
+enum schedule_change_kind {
+  dates
+  cancellation
+  closure
+  reopening
+}
+
+enum schedule_change_scope {
+  event
+  slot
+}
+
+/// pending : en attente ; accepted / refused : réponse du bénévole ; expired : sans réponse au
+/// début du créneau ; superseded : remplacée par un nouveau changement ; cancelled : créneau ou
+/// événement annulé
+enum reconfirmation_status {
+  pending
+  accepted
+  refused
+  expired
+  superseded
+  cancelled
+}
+
+enum waitlist_offer_status {
+  pending
+  accepted
+  declined
+  expired
+  cancelled
+}
+
+/// not_required : désistement anticipé (> 48 h) ; pending_review : tardif, examen organisateur ;
+/// justified / unjustified : décision de l'organisateur
+enum withdrawal_status {
+  not_required
+  pending_review
+  justified
+  unjustified
+}
+
+/// late_withdrawal : désistement à 48 h ou moins ; no_show : absence (lot présence) ;
+/// late_replacement : place acceptée au dernier moment (bonus après participation confirmée)
+enum karma_event_kind {
+  late_withdrawal
+  no_show
+  late_replacement
+  participation
+}
+
+/// pending : en attente de décision / de confirmation ; confirmed : retenu (pénalité applicable
+/// ou participation confirmée) ; dismissed : écarté (motif justifié, remplacement non effectué)
+enum karma_event_status {
+  pending
+  confirmed
+  dismissed
+}
+
+/// Origine métier d'un mouvement de karma (lot 6a) : participation (une par bénévole et
+/// événement), late_replacement (bonus, une fois par bénévole et événement), missed_commitment
+/// (engagement non honoré : absence injustifiée ou désistement tardif retenu, une seule sanction
+/// par affectation), event_completed (association : événement réalisé et clôturé)
+enum karma_origin {
+  participation
+  late_replacement
+  missed_commitment
+  event_completed
+}
+
+enum karma_operation {
+  grant
+  revoke
+}
+
+/// open : ouvert ; closed : fermé par l'organisateur (affectations conservées) ;
+/// cancelled : annulé avec l'événement
+enum task_slot_status {
+  open
+  closed
+  cancelled
 }
 
 enum task_type {
@@ -348,7 +1124,1282 @@ enum task_preset_type {
 }
 
 enum event_status {
-  end
-  pending
+  draft
+  published
   in_progress
+  end
+  cancelled
+}
+
+enum organization_status {
+  active
+  archived
+  suspended
+}
+
+enum organization_verification {
+  unverified
+  verified
+}
+
+enum ownership_transfer_status {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+enum user_token_type {
+  email_verification
+  password_reset
+  /// Changement d'adresse : la nouvelle adresse (new_mail) n'est appliquée qu'après confirmation
+  email_change
+}
+
+/// Notification interne (lot 5a, BL-NOTIF-01) : un destinataire, un texte court sans donnée
+/// personnelle d'un tiers, un lien interne (les droits sont revérifiés à l'ouverture de la page).
+/// Idempotence : une seule notification par (destinataire, dedupe_key) — une action rejouée ou
+/// concurrente ne crée pas de doublon.
+model notification {
+  id            Int               @id @default(autoincrement())
+  user_id       Int
+  kind          notification_kind
+  title         String            @db.VarChar(160)
+  body          String            @db.VarChar(500)
+  /// Chemin interne de l'application (jamais une URL externe)
+  link          String            @db.VarChar(255)
+  /// Ressource concernée (ex. application, assignment, reconfirmation, claim, event)
+  resource_type String            @db.VarChar(40)
+  resource_id   Int
+  event_id      Int?
+  dedupe_key    String            @db.VarChar(120)
+  created_at    DateTime          @default(now()) @db.DateTime(0)
+  read_at       DateTime?         @db.DateTime(0)
+  user          user              @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  event         event?            @relation(fields: [event_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  email         email_outbox?
+
+  @@unique([user_id, dedupe_key])
+  @@index([created_at])
+  @@index([user_id, read_at])
+  @@index([user_id, id])
+  @@index([event_id])
+}
+
+/// Lot 5b — e-mail transactionnel à envoyer pour une notification (outbox). Écrit dans la
+/// transaction métier ; adresse lue au moment de l'envoi (jamais stockée ici) ; supprimé avec la
+/// notification (anonymisation du compte).
+model email_outbox {
+  id              Int                 @id @default(autoincrement())
+  notification_id Int                 @unique
+  status          email_outbox_status @default(pending)
+  attempts        Int                 @default(0) @db.TinyInt
+  next_attempt_at DateTime            @default(now()) @db.DateTime(0)
+  /// Réservation par un traitement (expirée = reprise possible après un arrêt brutal)
+  locked_until    DateTime?           @db.DateTime(0)
+  claim_token     String?             @db.VarChar(36)
+  /// Code d'erreur technique uniquement (jamais de message, d'adresse ou de contenu)
+  last_error      String?             @db.VarChar(60)
+  /// Lignes complémentaires destinées au seul destinataire (horaire précédent, motif)
+  details         Json?
+  created_at      DateTime            @default(now()) @db.DateTime(0)
+  sent_at         DateTime?           @db.DateTime(0)
+  notification    notification        @relation(fields: [notification_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([status, next_attempt_at])
+  @@index([claim_token])
+}
+
+enum email_outbox_status {
+  pending
+  sending
+  sent
+  failed
+  skipped
+  expired
+}
+
+enum notification_kind {
+  application_received
+  late_withdrawal_review
+  attendance_claim_received
+  reconfirmation_answered
+  application_accepted
+  application_denied
+  waitlist_offer
+  reconfirmation_requested
+  engagement_cancelled
+  event_cancelled
+  attendance_claim_resolved
+  mission_reminder
+  waitlist_offer_reminder
+  organization_invitation
+  organization_invitation_answered
+  organization_transfer_requested
+  organization_transfer_answered
+  organization_status_changed
+  organization_verification_changed
+  /// Lot 6b : nouveau badge ou palier obtenu (information interne, jamais d'e-mail)
+  badge_awarded
+  /// Lot 6c : évaluations réciproques (internes, jamais d'e-mail)
+  review_available
+  review_published
+  review_response_received
+  review_moderation
+  /// Lot 7f : chat (messages regroupés par salon, mentions, réponses, annonces, épinglage,
+  /// récapitulatif e-mail, avertissement de suppression)
+  chat_messages
+  chat_mention
+  chat_reply
+  chat_announcement
+  chat_pinned
+  chat_digest
+  chat_expiry_warning
+  /// Lot 7f : responsabilités événementielles
+  event_co_organizer_designated
+  event_co_organizer_removed
+  principal_transfer_requested
+  principal_transfer_answered
+  /// Réservés aux lots 7h-7i (modération du chat) : aucune émission avant
+  chat_content_removed
+  chat_warning
+  chat_exclusion
+  chat_report_decision
+  /// Lot 7g : fichier refusé par l'antivirus ou non analysable (information du déposant)
+  attachment_rejected
+  /// Lot 7i : nouveau signalement à traiter par l'équipe ; suspension de compte
+  chat_report_received
+  account_suspension
+  /// Lot 8 : favoris, associations suivies, recherches enregistrées
+  followed_organization_event
+  favorite_seat_available
+  favorite_event_changed
+  favorite_event_cancelled
+  favorite_reminder
+  saved_search_alert
+}
+
+/// Lot 5c — préférences de notification d'un compte. Ligne absente = valeurs par défaut (tout
+/// activé). Ne concerne que les envois facultatifs : alertes de sécurité et de compte, et
+/// changements touchant directement un engagement, ne sont jamais désactivables. Réévaluées au
+/// moment de l'envoi de l'e-mail. Supprimée à l'anonymisation du compte.
+model notification_preference {
+  user_id                Int      @id
+  /// Rappel par e-mail ~24 h avant une mission
+  mission_reminder_email Boolean  @default(true)
+  /// Rappel par e-mail avant l'expiration d'une proposition de place
+  offer_reminder_email   Boolean  @default(true)
+  /// E-mails d'information non indispensables (candidature reçue, réponse à un report…)
+  info_email             Boolean  @default(true)
+  /// Notifications internes d'information (désactivées : ni notification ni e-mail)
+  info_in_app            Boolean  @default(true)
+  /// Lot 8 (6.8) : notifications internes facultatives des favoris et suivis (activées par défaut)
+  followed_publication   Boolean  @default(true)
+  favorite_seat          Boolean  @default(true)
+  favorite_change        Boolean  @default(true)
+  /// Lot 8 : rappel avant un événement favori, désactivé par défaut
+  favorite_reminder      Boolean  @default(false)
+  /// Lot 8 : e-mails des favoris et suivis, désactivés par défaut
+  discovery_email        Boolean  @default(false)
+  updated_at             DateTime @updatedAt @db.DateTime(0)
+  user                   user     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 6b — badges
+// -------------------------------------------------------------------------------------------------
+
+/// Bénéficiaire d'un badge ou d'un fait de progression (sans clé étrangère : aucun verrou posé
+/// sur la ligne `user` / `organization` à l'écriture ; nettoyage explicite à l'anonymisation).
+enum badge_beneficiary {
+  volunteer
+  organization
+}
+
+enum badge_family {
+  volunteer_general
+  volunteer_category
+  volunteer_domain
+  organization_general
+  organization_domain
+  organization_mobilization
+}
+
+/// Ensemble FERMÉ des critères interprétés par le backend (`badge-rules.ts`) : aucune expression
+/// configurable. Chaque critère compte des faits `achievement_fact` actifs.
+enum badge_criterion {
+  /// Bénévole : événements avec participation validée
+  events
+  /// Bénévole : remplacements tardifs effectués (un par événement)
+  late_replacements
+  /// Bénévole : catégories de mission distinctes
+  distinct_categories
+  /// Bénévole : domaines distincts
+  distinct_domains
+  /// Bénévole : associations distinctes
+  distinct_organizations
+  /// Bénévole : événements avec participation dans la catégorie `ref_key`
+  category_events
+  /// Bénévole : événements du domaine `ref_key`
+  domain_events
+  /// Association : événements réalisés
+  realized_events
+  /// Association : événements réalisés du domaine `ref_key`
+  domain_realized_events
+  /// Association : bénévoles distincts ayant participé à un événement réalisé
+  distinct_volunteers
+}
+
+enum badge_tier {
+  bronze
+  silver
+  gold
+}
+
+enum badge_definition_status {
+  active
+  archived
+}
+
+/// Catalogue des badges (lot 6b). `code` : identifiant stable, jamais réutilisé. Un badge archivé
+/// n'est plus attribué ni retiré : les attributions existantes restent acquises. Nom et
+/// description figés à la création (un renommage du référentiel ne les modifie pas).
+model badge_definition {
+  id            Int                     @id @default(autoincrement())
+  code          String                  @unique @db.VarChar(160)
+  beneficiary   badge_beneficiary
+  family        badge_family
+  criterion     badge_criterion
+  /// Catégorie (`skill_category.name`) ou domaine (`domain.name`) ; '' pour un badge général
+  ref_key       String                  @default("") @db.VarChar(100)
+  threshold     Int
+  tier          badge_tier?
+  name          String                  @db.VarChar(120)
+  description   String                  @db.VarChar(255)
+  icon          String                  @db.VarChar(40)
+  status        badge_definition_status @default(active)
+  created_at    DateTime                @default(now()) @db.DateTime(0)
+  updated_at    DateTime                @updatedAt @db.DateTime(0)
+  archived_at   DateTime?               @db.DateTime(0)
+  /// Verrou optimiste des modifications d'administration (6d.4)
+  version       Int                     @default(1)
+  /// Rattrapage silencieux effectué (6d.4) : null = définition nouvelle ou réactivée, à
+  /// réconcilier par le cycle de vie (file persistante, reprise après interruption)
+  reconciled_at DateTime?               @db.DateTime(0)
+  awards        badge_award[]
+
+  @@unique([family, criterion, ref_key, threshold])
+  @@index([beneficiary, status])
+}
+
+/// Badge obtenu (une ligne par badge et bénéficiaire, jamais dupliquée). Retiré (`revoked`)
+/// seulement quand une correction de présence fait repasser le compteur sous le seuil ; une
+/// nouvelle obtention réactive la même ligne. Historique dans `badge_award_log`.
+model badge_award {
+  id               Int               @id @default(autoincrement())
+  definition_id    Int
+  owner_type       badge_beneficiary
+  owner_id         Int
+  active           Boolean           @default(true)
+  first_awarded_at DateTime          @db.DateTime(0)
+  awarded_at       DateTime          @db.DateTime(0)
+  revoked_at       DateTime?         @db.DateTime(0)
+  definition       badge_definition  @relation(fields: [definition_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  log              badge_award_log[]
+
+  @@unique([definition_id, owner_type, owner_id])
+  @@index([owner_type, owner_id, active])
+}
+
+enum badge_award_action {
+  grant
+  revoke
+}
+
+/// Journal en ajout seul des attributions et retraits (`initial` : initialisation silencieuse).
+model badge_award_log {
+  id         Int                @id @default(autoincrement())
+  award_id   Int
+  action     badge_award_action
+  count      Int
+  initial    Boolean            @default(false)
+  created_at DateTime           @default(now()) @db.DateTime(0)
+  award      badge_award        @relation(fields: [award_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([award_id, id])
+}
+
+/// Nature d'un fait de progression (une ligne par bénéficiaire, nature, événement, référence).
+enum achievement_kind {
+  /// Bénévole : participation validée à l'événement
+  participation
+  /// Bénévole : remplacement tardif effectué
+  late_replacement
+  /// Bénévole : catégorie `ref` d'une tâche réellement effectuée
+  category
+  /// Bénévole : domaine `ref` de l'événement
+  domain
+  /// Bénévole : association organisatrice (`ref` = id)
+  organization
+  /// Association : événement réalisé
+  realized_event
+  /// Association : domaine `ref` d'un événement réalisé
+  realized_domain
+  /// Association : bénévole (`ref` = id) ayant participé à un événement réalisé
+  volunteer
+}
+
+/// Faits de progression des badges (lot 6b), déduits côté serveur des faits validés du lot 4
+/// (`karma_event`) et de l'état des événements ; jamais envoyés par le client. Désactivés
+/// (`active` = false), jamais supprimés, quand la réalisation n'est plus établie (correction de
+/// présence, événement non réalisé) ; une catégorie / un domaine retenu reste acquis même si le
+/// référentiel change ensuite (classification figée, cf. `badge_event_snapshot`).
+model achievement_fact {
+  id         Int               @id @default(autoincrement())
+  owner_type badge_beneficiary
+  owner_id   Int
+  kind       achievement_kind
+  event_id   Int
+  ref        String            @default("") @db.VarChar(100)
+  active     Boolean           @default(true)
+  created_at DateTime          @default(now()) @db.DateTime(0)
+  updated_at DateTime          @updatedAt @db.DateTime(0)
+
+  @@unique([owner_type, owner_id, kind, event_id, ref])
+  @@index([owner_type, owner_id, kind, active])
+  @@index([event_id])
+}
+
+/// Classification figée d'un événement terminé ou annulé (lot 6b) : domaines et catégories de
+/// chaque tâche au moment de la clôture. Écrite une seule fois ; la progression des badges
+/// l'utilise ensuite à la place du référentiel vivant (aucun gain par reclassement rétroactif).
+model badge_event_snapshot {
+  event_id        Int      @id
+  domains         Json
+  /// { "<task_id>": ["<catégorie>", ...] }
+  task_categories Json
+  frozen_at       DateTime @db.DateTime(0)
+}
+
+/// File persistante de réévaluation des badges d'un événement (lot 6b, même principe que
+/// `karma_sync`) : association organisatrice puis bénévoles ayant participé.
+model badge_sync {
+  event_id          Int       @id
+  requested_version Int
+  processed_version Int       @default(0)
+  requested_at      DateTime  @db.DateTime(0)
+  processed_at      DateTime? @db.DateTime(0)
+  next_attempt_at   DateTime? @db.DateTime(0)
+  attempts          Int       @default(0)
+  last_error        String?   @db.VarChar(100)
+
+  @@index([next_attempt_at])
+}
+
+// ─── Lot 6c : évaluations réciproques ────────────────────────────────────────────────────────
+// Indépendantes du karma et des badges. Aucune clé étrangère vers `user` (auteurs, bénévole,
+// signalants, modérateurs) : une insertion n'y pose aucun verrou partagé, ce qui évite tout
+// interblocage avec le verrou « compte » du karma (`lockVolunteer`) ; nettoyage explicite à
+// l'anonymisation. L'ancienne table `feedback_organization` reste une archive en lecture seule.
+
+/// Fenêtre d'évaluation d'un bénévole sur un événement `end` : ouverte à la première
+/// participation validée par un autre (règle karma), échéance fixe (ouverture + 30 j) jamais
+/// prolongée. `eligible` suit les corrections de présence. `revealed_at` : révélation faite
+/// (les deux avis déposés, ou échéance atteinte).
+model review_window {
+  id              Int          @id @default(autoincrement())
+  event_id        Int
+  organization_id Int
+  /// NULL après anonymisation du bénévole
+  volunteer_id    Int?
+  opened_at       DateTime     @db.DateTime(0)
+  deadline_at     DateTime     @db.DateTime(0)
+  eligible        Boolean      @default(true)
+  revealed_at     DateTime?    @db.DateTime(0)
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  updated_at      DateTime     @updatedAt @db.DateTime(0)
+  event           event        @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reviews         review[]
+
+  @@unique([event_id, volunteer_id])
+  @@index([revealed_at, deadline_at])
+  @@index([organization_id])
+  @@index([volunteer_id])
+}
+
+/// volunteer_review : l'association évalue le bénévole (ponctualité, communication,
+/// engagement) ; organization_review : le bénévole évalue l'association (organisation, accueil,
+/// communication).
+enum review_direction {
+  volunteer_review
+  organization_review
+}
+
+/// État dérivé, maintenu avec la fenêtre : invalidated (participation plus éligible) prime sur
+/// hidden (modération), puis published, sinon pending (en attente de révélation).
+enum review_status {
+  pending
+  published
+  hidden
+  invalidated
+}
+
+/// Une évaluation par fenêtre et sens. Notes 1..5 (CHECK) : criterion_1..3 dans l'ordre des
+/// critères du sens. Jamais modifiée après révélation ; aucune réécriture par un admin.
+model review {
+  id              Int                 @id @default(autoincrement())
+  window_id       Int
+  direction       review_direction
+  /// Copies de la fenêtre (agrégats sans jointure)
+  organization_id Int
+  volunteer_id    Int?
+  /// Auteur : organisateur (au nom de l'association) ou bénévole ; NULL après anonymisation
+  author_id       Int?
+  criterion_1     Int                 @db.TinyInt
+  criterion_2     Int                 @db.TinyInt
+  criterion_3     Int                 @db.TinyInt
+  comment         String?             @db.Text
+  status          review_status       @default(pending)
+  version         Int                 @default(1)
+  submitted_at    DateTime            @db.DateTime(0)
+  updated_at      DateTime            @db.DateTime(0)
+  published_at    DateTime?           @db.DateTime(0)
+  hidden_at       DateTime?           @db.DateTime(0)
+  window          review_window       @relation(fields: [window_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  revisions       review_revision[]
+  response        review_response?
+  reports         review_report[]
+  moderation      review_moderation[]
+
+  @@unique([window_id, direction])
+  @@index([direction, organization_id, status])
+  @@index([direction, volunteer_id, status])
+}
+
+/// Journal en ajout seul des versions déposées avant révélation (dépôt puis modifications).
+model review_revision {
+  id          Int      @id @default(autoincrement())
+  review_id   Int
+  author_id   Int?
+  criterion_1 Int      @db.TinyInt
+  criterion_2 Int      @db.TinyInt
+  criterion_3 Int      @db.TinyInt
+  comment     String?  @db.Text
+  created_at  DateTime @db.DateTime(0)
+  review      review   @relation(fields: [review_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([review_id])
+}
+
+/// Droit de réponse du destinataire, une par évaluation publiée ; modifiable (journal).
+model review_response {
+  id         Int                        @id @default(autoincrement())
+  review_id  Int                        @unique
+  author_id  Int?
+  body       String                     @db.Text
+  version    Int                        @default(1)
+  hidden_at  DateTime?                  @db.DateTime(0)
+  created_at DateTime                   @db.DateTime(0)
+  updated_at DateTime                   @db.DateTime(0)
+  review     review                     @relation(fields: [review_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  revisions  review_response_revision[]
+  reports    review_report[]
+  moderation review_moderation[]
+}
+
+model review_response_revision {
+  id          Int             @id @default(autoincrement())
+  response_id Int
+  author_id   Int?
+  body        String          @db.Text
+  created_at  DateTime        @db.DateTime(0)
+  response    review_response @relation(fields: [response_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([response_id])
+}
+
+enum review_report_reason {
+  inaccurate
+  abusive
+  personal_data
+  discriminatory
+  other
+}
+
+enum review_report_status {
+  open
+  rejected
+  upheld
+}
+
+/// Signalement / contestation d'une évaluation (response_id nul) ou d'une réponse. Ne masque
+/// rien par lui-même. `open_key` (unique, NULL une fois traité) : un seul signalement ouvert par
+/// signalant et contenu.
+model review_report {
+  id            Int                  @id @default(autoincrement())
+  review_id     Int
+  response_id   Int?
+  reporter_id   Int?
+  reason        review_report_reason
+  explanation   String?              @db.Text
+  status        review_report_status @default(open)
+  open_key      String?              @unique @db.VarChar(64)
+  decided_by_id Int?
+  decision_note String?              @db.VarChar(1000)
+  decided_at    DateTime?            @db.DateTime(0)
+  created_at    DateTime             @db.DateTime(0)
+  review        review               @relation(fields: [review_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  response      review_response?     @relation(fields: [response_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  moderation    review_moderation[]
+
+  @@index([status, created_at])
+  @@index([review_id])
+  @@index([response_id])
+}
+
+enum review_moderation_action {
+  hide
+  restore
+  report_rejected
+  report_upheld
+}
+
+/// Journal en ajout seul des décisions de modération (motif et auteur).
+model review_moderation {
+  id          Int                      @id @default(autoincrement())
+  review_id   Int
+  response_id Int?
+  report_id   Int?
+  action      review_moderation_action
+  reason      String                   @db.VarChar(1000)
+  actor_id    Int?
+  created_at  DateTime                 @db.DateTime(0)
+  review      review                   @relation(fields: [review_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  response    review_response?         @relation(fields: [response_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  report      review_report?           @relation(fields: [report_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([review_id])
+  @@index([response_id])
+  @@index([report_id])
+}
+
+/// Journal en ajout seul des actions d'administration du catalogue (6d.4) : badges, catégories,
+/// modèles de tâches. `actor_id` sans clé étrangère (compte admin protégé de la suppression).
+model admin_action_log {
+  id         Int      @id @default(autoincrement())
+  actor_id   Int?
+  /// badge_definition | skill_category | task_preset
+  entity     String   @db.VarChar(40)
+  entity_key String   @db.VarChar(160)
+  action     String   @db.VarChar(40)
+  details    Json?
+  created_at DateTime @db.DateTime(0)
+
+  @@index([entity, entity_key])
+  @@index([created_at])
+}
+
+/// Salon de discussion unique d'un événement (lot 7a). État, échéances de lecture seule et
+/// d'expiration CALCULÉS à partir de l'événement et de ses créneaux (`chat-rules.ts`) : aucune
+/// date stockée à désynchroniser lors d'un report, d'une clôture ou d'une réouverture.
+model chat_room {
+  id                Int               @id @default(autoincrement())
+  event_id          Int               @unique
+  created_at        DateTime          @default(now()) @db.DateTime(0)
+  /// Lot 7b : dernière activité (tri de « Mes conversations »), mise à jour sous verrou du salon
+  last_message_id   Int?
+  last_message_at   DateTime?         @db.DateTime(3)
+  /// Lot 7f : échéance d'expiration pour laquelle l'avertissement a été envoyé (recalcul si report)
+  expiry_notice_for DateTime?         @db.DateTime(0)
+  /// Lot 7i : dernière purge complète (J+7) ; contenu postérieur (réouverture) purgé à l'échéance suivante
+  purged_at         DateTime?         @db.DateTime(0)
+  event             event             @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  messages          chat_message[]
+  pins              chat_pin[]
+  attachments       chat_attachment[]
+
+  @@index([last_message_at])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7b-7f — messages, réactions, mentions, annonces, épinglage, lecture, préférences.
+// Comptes sans clé étrangère (aucun verrou sur `user`, nettoyage explicite à l'anonymisation).
+// -------------------------------------------------------------------------------------------------
+
+/// Rôle événementiel figé à l'envoi d'un message (règle 4 : ancien rôle conservé sur le message)
+enum chat_role {
+  principal
+  co_organizer
+  manager
+  volunteer
+}
+
+enum chat_message_kind {
+  message
+  announcement
+}
+
+/// Origine d'un destinataire résolu (identifiants structurés, jamais le texte)
+enum chat_mention_source {
+  user
+  task
+  all
+  reply
+}
+
+enum chat_digest_frequency {
+  never
+  hourly
+  daily
+  weekly
+}
+
+/// Message ou annonce. `body` NULL = supprimé par l'auteur (`deleted_at`) ou retiré par la
+/// modération (`removed_at`, lot 7h) : emplacement conservé, contenu inaccessible.
+/// `client_id` : identifiant d'envoi fourni par le client (déduplication d'un renvoi).
+/// `attachment_count` : réservé aux pièces jointes du lot 7g (aucun stockage avant).
+model chat_message {
+  id               Int                     @id @default(autoincrement())
+  room_id          Int
+  author_id        Int?
+  author_role      chat_role
+  kind             chat_message_kind       @default(message)
+  title            String?                 @db.VarChar(160)
+  body             String?                 @db.Text
+  client_id        String?                 @db.VarChar(36)
+  reply_to_id      Int?
+  /// Cibles structurées : { users: number[], tasks: number[], all: boolean }
+  mentions         Json?
+  requires_ack     Boolean                 @default(false)
+  attachment_count Int                     @default(0) @db.SmallInt
+  version          Int                     @default(0)
+  created_at       DateTime                @default(now()) @db.DateTime(3)
+  edited_at        DateTime?               @db.DateTime(3)
+  deleted_at       DateTime?               @db.DateTime(3)
+  removed_at       DateTime?               @db.DateTime(3)
+  removed_by_id    Int?
+  removal_reason   String?                 @db.VarChar(255)
+  /// Premier épinglage : notification unique (aucun renvoi au réépinglage)
+  first_pinned_at  DateTime?               @db.DateTime(3)
+  room             chat_room               @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reply_to         chat_message?           @relation("chat_reply", fields: [reply_to_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  replies          chat_message[]          @relation("chat_reply")
+  revisions        chat_message_revision[]
+  reactions        chat_reaction[]
+  mention_rows     chat_mention[]
+  pin              chat_pin?
+  acks             chat_announcement_ack[]
+  attachments      chat_attachment[]
+
+  @@unique([room_id, author_id, client_id])
+  @@index([room_id, id])
+  @@index([room_id, kind, id])
+  @@index([author_id])
+}
+
+/// Versions antérieures d'un message modifié (accès limité, purgées avec le salon)
+model chat_message_revision {
+  id          Int          @id @default(autoincrement())
+  message_id  Int
+  title       String?      @db.VarChar(160)
+  body        String       @db.Text
+  replaced_at DateTime     @default(now()) @db.DateTime(3)
+  message     chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([message_id])
+}
+
+model chat_reaction {
+  message_id Int
+  user_id    Int
+  emoji      String       @db.VarChar(16)
+  created_at DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id, emoji])
+  @@index([user_id])
+}
+
+/// Destinataire résolu d'une mention ou d'une réponse : une ligne par message et destinataire
+/// (déduplication ; une mention ajoutée à l'édition n'est notifiée qu'une fois)
+model chat_mention {
+  message_id Int
+  user_id    Int
+  source     chat_mention_source
+  created_at DateTime            @default(now()) @db.DateTime(3)
+  message    chat_message        @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// Épinglage en vigueur (10 par salon au plus, contrôlé sous verrou du salon)
+model chat_pin {
+  message_id   Int          @id
+  room_id      Int
+  pinned_by_id Int?
+  pinned_at    DateTime     @default(now()) @db.DateTime(3)
+  message      chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  room         chat_room    @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([room_id, pinned_at])
+}
+
+/// Confirmation explicite de lecture d'une annonce (aucun effet sur le karma)
+model chat_announcement_ack {
+  message_id Int
+  user_id    Int
+  acked_at   DateTime     @default(now()) @db.DateTime(3)
+  message    chat_message @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([message_id, user_id])
+  @@index([user_id])
+}
+
+/// État d'un compte dans un salon : lecture (monotone), silencieux, récapitulatif. Ligne absente =
+/// rien lu, non silencieux.
+model chat_member_state {
+  room_id              Int
+  user_id              Int
+  last_read_message_id Int      @default(0)
+  muted                Boolean  @default(false)
+  /// Dernier message couvert par un récapitulatif e-mail (aucun renvoi sans nouveauté)
+  digest_message_id    Int      @default(0)
+  updated_at           DateTime @updatedAt @db.DateTime(3)
+
+  @@id([room_id, user_id])
+  @@index([user_id])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 7g — pièces jointes et antivirus. Octets sur un volume privé (jamais en base) ; MariaDB ne
+// contient que les métadonnées et les états. Comptes sans clé étrangère.
+// -------------------------------------------------------------------------------------------------
+
+/// Cycle d'un fichier : reserved (quota réservé, octets en cours d'écriture) → quarantined (sur
+/// disque, en attente d'analyse) → available (analysé sain) ; ou rejected (analyse impossible
+/// 24 h, contenu refusé, erreur de stockage), infected (détecté et supprimé), deleted (auteur,
+/// message supprimé, purge), expired (téléversement abandonné).
+enum chat_attachment_status {
+  reserved
+  quarantined
+  available
+  rejected
+  infected
+  deleted
+  expired
+}
+
+enum chat_attachment_kind {
+  image
+  pdf
+  document
+  spreadsheet
+  presentation
+  text
+}
+
+model chat_attachment {
+  id                Int                    @id @default(autoincrement())
+  room_id           Int
+  /// Message porteur ; NULL tant que le fichier n'est pas joint (abandon après 24 h)
+  message_id        Int?
+  uploader_id       Int?
+  /// Quota de l'équipe organisatrice (rôle au téléversement)
+  uploader_team     Boolean
+  /// Identifiant de stockage généré par le serveur (32 hex), seul lien avec le disque
+  storage_key       String                 @unique @db.Char(32)
+  original_name     String                 @db.VarChar(180)
+  extension         String                 @db.VarChar(8)
+  mime              String                 @db.VarChar(100)
+  kind              chat_attachment_kind
+  size_bytes        Int
+  sha256            String?                @db.Char(64)
+  width             Int?                   @db.SmallInt
+  height            Int?                   @db.SmallInt
+  status            chat_attachment_status @default(reserved)
+  /// Code technique du refus (jamais de détail du moteur ni de chemin)
+  reject_reason     String?                @db.VarChar(40)
+  scan_attempts     Int                    @default(0) @db.TinyInt
+  next_scan_at      DateTime?              @db.DateTime(0)
+  scan_claim        String?                @db.VarChar(36)
+  scan_locked_until DateTime?              @db.DateTime(0)
+  scanned_at        DateTime?              @db.DateTime(0)
+  created_at        DateTime               @default(now()) @db.DateTime(3)
+  available_at      DateTime?              @db.DateTime(0)
+  deleted_at        DateTime?              @db.DateTime(0)
+  /// Fichier conservé comme preuve d'un signalement (lot 7h) : exclu de la purge du salon
+  evidence_hold     Boolean                @default(false)
+  room              chat_room              @relation(fields: [room_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  message           chat_message?          @relation(fields: [message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([room_id, status, id])
+  @@index([message_id])
+  @@index([uploader_id, created_at])
+  @@index([status, next_scan_at])
+}
+
+/// Copie isolée d'un contenu conservé comme preuve (lot 7h-7i) : hors salon, hors purge J+7,
+/// conservée jusqu'à `release_after`. Préparée au 7g, aucune écriture avant le lot 7h.
+model chat_evidence {
+  id                 Int        @id @default(autoincrement())
+  event_id           Int?
+  message_id         Int?
+  attachment_id      Int?
+  storage_key        String?    @unique @db.Char(32)
+  sha256             String?    @db.Char(64)
+  mime               String?    @db.VarChar(100)
+  size_bytes         Int?
+  /// Texte du message au moment de la conservation
+  body               String?    @db.Text
+  reason             String     @db.VarChar(60)
+  created_at         DateTime   @default(now()) @db.DateTime(0)
+  /// NULL = conservée tant qu'un dossier lié est ouvert (sinon purge avec le salon)
+  release_after      DateTime?  @db.DateTime(0)
+  released_at        DateTime?  @db.DateTime(0)
+  /// Lot 7h-7i : dossier ou action de modération justifiant la conservation
+  report_id          Int?
+  moderation_id      Int?
+  /// Auteur et rôle figés du contenu conservé, titre d'annonce, nom affiché du fichier
+  author_id          Int?
+  author_role        chat_role?
+  title              String?    @db.VarChar(160)
+  original_name      String?    @db.VarChar(180)
+  message_created_at DateTime?  @db.DateTime(3)
+  /// Messages précédents figés au signalement : [{ id, authorId, authorRole, body, createdAt }]
+  context            Json?
+
+  @@index([release_after, released_at])
+  @@index([report_id])
+  @@index([moderation_id])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lots 7h-7i — modération événementielle, exclusions, signalements, suspension de compte.
+// Comptes sans clé étrangère (aucun verrou parent, nettoyage explicite à l'anonymisation).
+// -------------------------------------------------------------------------------------------------
+
+enum chat_moderation_kind {
+  message_removed
+  attachment_removed
+  warning
+  exclusion
+  message_restored
+  attachment_restored
+  exclusion_lifted
+}
+
+/// Journal de modération (ajout seul) : auteur, rôle, date, motif, cible. Retraits et
+/// avertissements purgés avec le salon sauf dossier lié ; exclusions conservées (fait métier).
+model chat_moderation {
+  id             Int                  @id @default(autoincrement())
+  event_id       Int
+  room_id        Int?
+  kind           chat_moderation_kind
+  actor_id       Int?
+  /// principal | co_organizer | manager | admin
+  actor_role     String               @db.VarChar(20)
+  target_user_id Int?
+  message_id     Int?
+  attachment_id  Int?
+  exclusion_id   Int?
+  report_id      Int?
+  reason         String               @db.VarChar(1000)
+  created_at     DateTime             @default(now()) @db.DateTime(3)
+
+  @@index([event_id, id])
+  @@index([target_user_id, id])
+  @@index([report_id])
+  @@index([message_id])
+}
+
+/// Exclusion événementielle d'un bénévole par le principal. `active_user_id` = user_id tant
+/// qu'elle est en vigueur (unicité SQL d'une exclusion active par événement et compte).
+model event_exclusion {
+  id                    Int       @id @default(autoincrement())
+  event_id              Int
+  user_id               Int
+  active_user_id        Int?
+  excluded_by_id        Int?
+  reason                String    @db.VarChar(500)
+  cancelled_assignments Int       @default(0) @db.SmallInt
+  created_at            DateTime  @default(now()) @db.DateTime(3)
+  lifted_at             DateTime? @db.DateTime(3)
+  lifted_by_id          Int?
+  lift_reason           String?   @db.VarChar(1000)
+  lift_report_id        Int?
+  event                 event     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, active_user_id])
+  @@index([user_id])
+}
+
+enum chat_report_target {
+  message
+  attachment
+  announcement
+  behavior
+  moderation
+}
+
+enum chat_report_reason {
+  harassment
+  discrimination
+  threat
+  spam
+  personal_data
+  inappropriate
+  abuse_of_power
+  other
+}
+
+enum chat_report_route {
+  team
+  admin
+}
+
+enum chat_report_status {
+  open
+  upheld
+  rejected
+}
+
+/// Signalement ou contestation. Déclarant jamais communiqué à la personne visée ni à l'équipe.
+/// `open_key` = déclarant × cible tant que le dossier est ouvert (un seul dossier ouvert).
+/// Résolu : preuves et décision conservées jusqu'à `purge_after` (résolution + 3 mois).
+model chat_report {
+  id             Int                @id @default(autoincrement())
+  event_id       Int
+  room_id        Int?
+  reporter_id    Int?
+  target_type    chat_report_target
+  message_id     Int?
+  attachment_id  Int?
+  target_user_id Int?
+  target_role    chat_role?
+  moderation_id  Int?
+  reason         chat_report_reason
+  details        String?            @db.VarChar(1000)
+  route          chat_report_route
+  /// direct | grave | team_member | contest | team_escalated | unresolved
+  route_reason   String?            @db.VarChar(20)
+  escalated_at   DateTime?          @db.DateTime(3)
+  status         chat_report_status @default(open)
+  decided_by_id  Int?
+  /// principal | co_organizer | manager | admin
+  decided_role   String?            @db.VarChar(20)
+  decision_note  String?            @db.VarChar(1000)
+  decided_at     DateTime?          @db.DateTime(3)
+  purge_after    DateTime?          @db.DateTime(0)
+  open_key       String?            @unique @db.VarChar(80)
+  version        Int                @default(0)
+  created_at     DateTime           @default(now()) @db.DateTime(3)
+  event          event              @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, route, status, id])
+  @@index([route, status, id])
+  @@index([reporter_id, id])
+  @@index([moderation_id])
+  @@index([purge_after])
+}
+
+/// Suspension individuelle de compte (administration, lot 7i) : historique, une seule active.
+model account_suspension {
+  id             Int       @id @default(autoincrement())
+  user_id        Int
+  active_user_id Int?      @unique
+  reason         String    @db.VarChar(1000)
+  report_id      Int?
+  suspended_by   Int?
+  created_at     DateTime  @default(now()) @db.DateTime(0)
+  lifted_at      DateTime? @db.DateTime(0)
+  lifted_by      Int?
+  lift_reason    String?   @db.VarChar(500)
+
+  @@index([user_id])
+}
+
+/// Préférences de chat d'un compte. Ligne absente = valeurs par défaut.
+model chat_preference {
+  user_id         Int                   @id
+  hide_presence   Boolean               @default(false)
+  /// E-mail pour une mention par un bénévole (mentions par l'équipe : systématiques)
+  mention_email   Boolean               @default(true)
+  reply_email     Boolean               @default(false)
+  digest          chat_digest_frequency @default(daily)
+  digest_sent_at  DateTime?             @db.DateTime(0)
+  /// Jusqu'à trois `badge_definition.id` choisis dans Mon engagement ; NULL = sélection automatique
+  featured_badges Json?
+  updated_at      DateTime              @updatedAt @db.DateTime(0)
+}
+
+/// Co-organisateur désigné d'un événement (lot 7a). Une ligne par désignation, jamais supprimée :
+/// le retrait renseigne `removed_*` (historique des actions). `active_user_id` = user_id tant que
+/// la désignation est en vigueur, sinon NULL : unicité SQL d'une désignation active par compte.
+/// Comptes sans clé étrangère (aucun verrou parent, nettoyage explicite à l'anonymisation).
+model event_co_organizer {
+  id               Int       @id @default(autoincrement())
+  event_id         Int
+  user_id          Int
+  active_user_id   Int?
+  designated_by_id Int?
+  created_at       DateTime  @default(now()) @db.DateTime(0)
+  removed_at       DateTime? @db.DateTime(0)
+  /// NULL avec removed_at : retrait automatique (compte supprimé)
+  removed_by_id    Int?
+  removal_reason   String?   @db.VarChar(255)
+  event            event     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([event_id, active_user_id])
+  @@index([user_id, removed_at])
+  @@index([event_id, created_at])
+}
+
+enum principal_transfer_status {
+  pending
+  accepted
+  declined
+  cancelled
+  /// Devenu sans objet : l'expéditeur n'est plus principal ou le destinataire plus éligible
+  superseded
+}
+
+/// Transfert de la responsabilité d'organisateur principal (lot 7a) : proposé par le principal,
+/// accepté explicitement par le destinataire. Ligne jamais supprimée (historique) ;
+/// `open_event_id` = event_id tant que la demande est en attente : une seule par événement.
+/// Comptes sans clé étrangère (NULL après anonymisation).
+model event_principal_transfer {
+  id            Int                       @id @default(autoincrement())
+  event_id      Int
+  from_user_id  Int?
+  to_user_id    Int?
+  status        principal_transfer_status @default(pending)
+  open_event_id Int?                      @unique
+  created_at    DateTime                  @default(now()) @db.DateTime(0)
+  responded_at  DateTime?                 @db.DateTime(0)
+  event         event                     @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, created_at])
+  @@index([to_user_id, status])
+}
+
+// -------------------------------------------------------------------------------------------------
+// Lot 8 — découverte, favoris, suivis, lieux, recherches, galerie (CDC §6)
+// Comptes sans clé étrangère vers `user` (aucun verrou parent pendant les transactions métier qui
+// verrouillent `user` FOR UPDATE) : nettoyage explicite à l'anonymisation (`discovery-anonymize.ts`).
+// Aucun résultat de recherche, recommandation, carrousel, urgence ni calendrier n'est persisté.
+// -------------------------------------------------------------------------------------------------
+
+/// Événement favori (6.8) : privé, sans limite fonctionnelle, jamais ajouté automatiquement.
+model favorite_event {
+  user_id    Int
+  event_id   Int
+  created_at DateTime @default(now()) @db.DateTime(0)
+  event      event    @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, event_id])
+  @@index([event_id])
+  @@index([user_id, created_at])
+}
+
+/// Mission favorite au niveau du créneau (6.8). `was_full` : état observé au dernier passage du
+/// traitement des favoris (détection idempotente d'une place libérée, sans toucher aux transactions
+/// de candidature).
+model favorite_slot {
+  user_id    Int
+  slot_id    Int
+  was_full   Boolean   @default(false)
+  checked_at DateTime? @db.DateTime(0)
+  created_at DateTime  @default(now()) @db.DateTime(0)
+  slot       task_slot @relation(fields: [slot_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, slot_id])
+  @@index([slot_id])
+  @@index([user_id, created_at])
+}
+
+/// Association suivie (6.8) : suivre n'est pas adhérer ; compteur public calculé (COUNT),
+/// identité des abonnés jamais exposée à l'association.
+model organization_follow {
+  user_id         Int
+  organization_id Int
+  created_at      DateTime     @default(now()) @db.DateTime(0)
+  organization    organization @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([user_id, organization_id])
+  @@index([organization_id])
+}
+
+/// Lieu préféré privé (6.5) : 5 maximum, position APPROXIMATIVE (arrondie ~1 km), jamais de GPS
+/// exact ni d'adresse personnelle obligatoire.
+model user_place {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  name       String   @db.VarChar(60)
+  /// Commune / code postal affichés
+  label      String   @db.VarChar(120)
+  latitude   Float    @db.Float
+  longitude  Float    @db.Float
+  radius_km  Int      @default(20) @db.SmallInt
+  is_primary Boolean  @default(false)
+  created_at DateTime @default(now()) @db.DateTime(0)
+  updated_at DateTime @updatedAt @db.DateTime(0)
+
+  @@index([user_id])
+}
+
+enum saved_search_alert {
+  off
+  immediate
+  daily
+  weekly
+}
+
+/// Recherche enregistrée (6.9) : 20 maximum, critères complets (JSON validé, sans GPS exact),
+/// périodes relatives réévaluées à chaque exécution.
+model saved_search {
+  id            Int                @id @default(autoincrement())
+  user_id       Int
+  name          String             @db.VarChar(80)
+  criteria      Json
+  alert         saved_search_alert @default(daily)
+  alert_email   Boolean            @default(false)
+  /// Dernière consultation des résultats (compteur « nouveaux »)
+  seen_at       DateTime           @default(now()) @db.DateTime(0)
+  /// Prochaine évaluation des alertes ; dernier envoi
+  next_check_at DateTime           @default(now()) @db.DateTime(0)
+  last_alert_at DateTime?          @db.DateTime(0)
+  version       Int                @default(0)
+  created_at    DateTime           @default(now()) @db.DateTime(0)
+  updated_at    DateTime           @updatedAt @db.DateTime(0)
+  hits          saved_search_hit[]
+
+  @@index([user_id])
+  @@index([alert, next_check_at])
+}
+
+/// État de déduplication des alertes (6.9) : un résultat (événement `e:<id>` ou créneau `s:<id>`)
+/// par recherche. `active` = compatible au dernier passage ; un retour à la compatibilité
+/// (place libérée) rouvre `matched_at`. `notified_at` nul = nouveau résultat à signaler. Ce n'est
+/// pas un cache de résultats : uniquement l'état nécessaire à l'idempotence des alertes.
+model saved_search_hit {
+  search_id   Int
+  result_key  String       @db.VarChar(24)
+  active      Boolean      @default(true)
+  matched_at  DateTime     @default(now()) @db.DateTime(0)
+  notified_at DateTime?    @db.DateTime(0)
+  search      saved_search @relation(fields: [search_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([search_id, result_key])
+  @@index([search_id, active, notified_at])
+}
+
+/// Historique des 10 dernières recherches textuelles d'un compte connecté (6.3), 90 jours au plus,
+/// désactivable. Texte et libellé de lieu seulement : jamais de coordonnées.
+model search_history {
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  query      String   @db.VarChar(120)
+  /// Clé normalisée (casse/accents) : une ligne par recherche distincte
+  query_key  String   @db.VarChar(120)
+  created_at DateTime @default(now()) @db.DateTime(0)
+
+  @@unique([user_id, query_key])
+  @@index([user_id, created_at])
+  @@index([created_at])
+}
+
+/// Préférences de découverte (6.11, 6.13, 6.14) : ligne absente = valeurs par défaut.
+model discovery_preference {
+  user_id              Int      @id
+  /// Personnalisation automatique (recommandations) ; désactivée = sections publiques seules
+  personalization      Boolean  @default(true)
+  search_history       Boolean  @default(true)
+  remember_filters     Boolean  @default(true)
+  /// Sections de l'accueil choisies (ordre) ; null = automatique
+  home_sections        Json?
+  /// Catégories de mission que le bénévole souhaite faire / découvrir (≠ compétences)
+  preferred_categories Json?
+  updated_at           DateTime @updatedAt @db.DateTime(0)
+}
+
+enum event_media_status {
+  quarantined
+  available
+  rejected
+  infected
+  deleted
+}
+
+/// Galerie d'un événement (6.7) : couverture (position 0) + 9 photos. Variantes WebP 400/800/1600/
+/// 2560 px produites par Sharp (sans agrandissement), analysées par ClamAV, stockées dans la zone
+/// `media` (distincte du chat). Servies seulement `available` et selon la visibilité de l'événement.
+model event_media {
+  id              Int                @id @default(autoincrement())
+  event_id        Int
+  uploader_id     Int?
+  storage_key     String             @unique @db.Char(32)
+  status          event_media_status @default(quarantined)
+  position        Int                @default(0) @db.SmallInt
+  alt             String?            @db.VarChar(150)
+  width           Int
+  height          Int
+  /// Largeurs produites (ex. [400, 800, 1600])
+  variants        Json
+  size_bytes      Int
+  sha256          String             @db.Char(64)
+  scan_attempts   Int                @default(0) @db.TinyInt
+  next_scan_at    DateTime?          @db.DateTime(0)
+  scan_claim      String?            @db.VarChar(36)
+  rejected_reason String?            @db.VarChar(40)
+  created_at      DateTime           @default(now()) @db.DateTime(0)
+  updated_at      DateTime           @updatedAt @db.DateTime(0)
+  event           event              @relation(fields: [event_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([event_id, status, position])
+  @@index([status, next_scan_at])
+}
+
+/// Recette UX (2026-11-25) : usage d'une image téléversée hors galerie d'événement.
+enum image_asset_purpose {
+  organization_logo
+  organization_cover
+  avatar
+}
+
+/// Logo / couverture d'association et avatar : même pipeline que la galerie (inspection du contenu,
+/// Sharp → variantes WebP sans métadonnées, quarantaine `media_quarantine`, ClamAV, zone `media`).
+/// Propriétaire explicite : `organization_id` (logo, couverture) OU `user_id` (avatar), imposé par
+/// CHECK. `active_slot` = « <usage>:<propriétaire> » sur l'image en service seulement (unique) :
+/// une image active par usage, remplacement atomique. Servie par jeton (clé de stockage) : l'URL
+/// n'est transmise que par les routes qui appliquent déjà la visibilité de la fiche ou du profil.
+model image_asset {
+  id              Int                 @id @default(autoincrement())
+  purpose         image_asset_purpose
+  organization_id Int?
+  user_id         Int?
+  uploader_id     Int?
+  storage_key     String              @unique @db.Char(32)
+  status          event_media_status  @default(quarantined)
+  active_slot     String?             @unique @db.VarChar(48)
+  width           Int
+  height          Int
+  /// Largeurs produites (ex. [400, 800])
+  variants        Json
+  /// Octets réellement stockés (toutes variantes)
+  size_bytes      Int
+  sha256          String              @db.Char(64)
+  scan_attempts   Int                 @default(0) @db.TinyInt
+  next_scan_at    DateTime?           @db.DateTime(0)
+  scan_claim      String?             @db.VarChar(36)
+  rejected_reason String?             @db.VarChar(40)
+  created_at      DateTime            @default(now()) @db.DateTime(0)
+  updated_at      DateTime            @updatedAt @db.DateTime(0)
+  organization    organization?       @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user            user?               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, purpose, status])
+  @@index([user_id, purpose, status])
+  @@index([status, next_scan_at])
 }

@@ -1,8 +1,9 @@
-# Intégration continue Bénévolink (monorepo : back, ms-logs, front).
+# Intégration continue Bénévolink (monorepo : back, front).
 #
-# - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`, NATS, MongoDB).
+# - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`).
 # - La seule base utilisée est une MariaDB éphémère, conteneur de service propre au job
-#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job.
+#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job ; idem pour
+#   le serveur SMTP de test Mailpit (aucun e-mail ne quitte le runner).
 # - Tous les secrets ci-dessous sont fictifs et réservés à la CI.
 # - Actions officielles épinglées par SHA de commit (tag indiqué en commentaire).
 
@@ -85,13 +86,27 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
+      # SMTP de test éphémère (lot 5b/5c) : e-mails réellement envoyés puis lus par l'API HTTP.
+      # Même version que le service `mailpit` de compose.yaml ; aucun e-mail ne sort du runner.
+      mailpit:
+        image: axllent/mailpit:v1.33.0
+        ports:
+          - 1026:1025   # SMTP (ports identiques au Mailpit local)
+          - 8026:8025   # API HTTP / interface
+        options: >-
+          --health-cmd="/mailpit readyz"
+          --health-interval=2s
+          --health-timeout=3s
+          --health-retries=30
     env:
       DATABASE_URL: mysql://benevolink_ci:ci-password-not-secret@127.0.0.1:3306/benevolink_test
       SECRET_KEY: ci-access-secret-not-a-real-secret
       REFRESH_SECRET_KEY: ci-refresh-secret-not-a-real-secret
       TIME_ACCESS_TOKEN: 30m
       TIME_REFRESH_TOKEN: 1w
-      NATS_LOGS_ENABLED: 'false'
+      # Mailpit de test (aucun identifiant SMTP : serveur local sans authentification)
+      MAILPIT_API: http://127.0.0.1:8026
+      MAILPIT_SMTP_PORT: '1026'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -109,44 +124,26 @@ jobs:
       - name: Cohérence migrations / schema.prisma
         # Échoue (code 2) si schema.prisma diverge du schéma produit par les migrations
         run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Disponibilité de Mailpit (60 s max)
+        timeout-minutes: 2
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$MAILPIT_API/api/v1/info" > /dev/null               && (exec 3<>/dev/tcp/127.0.0.1/$MAILPIT_SMTP_PORT) 2> /dev/null; then
+              echo "Mailpit prêt (HTTP et SMTP)"; exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Mailpit indisponible après 60 s ($MAILPIT_API, SMTP $MAILPIT_SMTP_PORT)"
+          exit 1
       - name: Tests d'intégration
         # Appel direct de Jest : le script npm charge back/.env.test, absent du dépôt
         run: npx jest --ci --config jest.integration.json --runInBand
 
   # ---------------------------------------------------------------------------
-  # Microservice de logs (aucun test unitaire à ce jour)
-  # ---------------------------------------------------------------------------
-  ms-logs:
-    name: ms-logs — qualité, build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: ms-logs
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: ms-logs/package-lock.json
-
-      - run: npm ci
-      - name: TypeScript
-        run: npm run typecheck
-      - name: ESLint
-        run: npm run lint
-      - name: Prettier
-        run: npm run format:check
-      - name: Build
-        run: npm run build
-
-  # ---------------------------------------------------------------------------
   # Frontend React : qualité, build, Cypress sur API simulées (sans backend)
   # ---------------------------------------------------------------------------
   front:
-    name: Front — qualité, build, Cypress
+    name: Front — qualité, tests unitaires, build, Cypress
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -172,6 +169,8 @@ jobs:
         run: npm run typecheck
       - name: ESLint
         run: npm run lint
+      - name: Tests unitaires (règles d'affichage, node:test)
+        run: npm run test:unit
       - name: Build
         # API à la même origine que l'application : les appels sont tous simulés
         # par cy.intercept, ce qui évite toute requête CORS vers un backend absent.
@@ -181,11 +180,13 @@ jobs:
 
       - name: Cypress (scénarios à API simulées)
         # Seuls les specs entièrement simulés tournent ici ; Logout.cy.ts et req.cy.ts
-        # exigent un backend réel et un compte existant.
+        # exigent un backend réel et un compte existant. Reputation.cy.ts (lot 6) : tests de
+        # rendu à API simulées, pas de bout en bout (règles et droits : intégration du back).
+        # Lot 8 : Discovery.cy.ts et Personal.cy.ts (découverte, carte, espace personnel), simulés.
         run: |
           npx vite preview --port 5173 --strictPort > "$RUNNER_TEMP/vite-preview.log" 2>&1 &
           curl --silent --fail --retry 30 --retry-connrefused --retry-delay 1 http://localhost:5173/ > /dev/null
-          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts
+          npx cypress run --browser electron --spec cypress/e2e/RefreshToken.cy.ts,cypress/e2e/Reputation.cy.ts,cypress/e2e/ChatModeration.cy.ts,cypress/e2e/Discovery.cy.ts,cypress/e2e/Personal.cy.ts
 
       - name: Captures Cypress en cas d'échec
         if: failure()

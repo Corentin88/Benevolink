@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { X, Mail, Phone, MapPin, Building2, CalendarDays, Pencil, Trash2, UserRound } from "lucide-react";
+import { X, Mail, Phone, MapPin, Building2, CalendarDays, Pencil, Trash2 } from "lucide-react";
 import {
   useGetUserDetails,
   useUpdateUserRole,
@@ -9,18 +9,24 @@ import EditUserModal from "./Editusermodal";
 import DeleteModal from "../../../../components/DeleteModal";
 import { usePagination } from "../../../../services/hooks/use-pagination";
 import PaginationButtons from "../shared/Paginationbuttons";
+import Alert from "../../../../components/ui/Alert";
 import Badge from "../../../../components/ui/Badge";
+import Avatar from "../../../../components/ui/Avatar";
+import { getApiErrorMessage } from "../../../../services/utils/api-error";
 import Button from "../../../../components/ui/Button";
 import LoadingState from "../../../../components/ui/LoadingState";
 import FilterChips from "../../../../components/ui/FilterChips";
 import { ROLE_LABELS, ROLE_TONES, ROLES } from "../../../../config/roles";
+import ReasonDialog from "../../../../components/admin/ReasonDialog";
+import { useAccountSuspension, useLiftSuspension } from "../../../../services/hooks/use-chat-admin.service";
+import { REASON_MAX, REASON_MIN } from "../../../../utils/chat-moderation";
 
 type ItemFilter = "events" | "feedbacks" | "organisations";
 
 // Onglets disponibles selon le rôle de l'utilisateur
+// Compte unique : missions, évaluations et associations possédées pour tout compte non admin
 const ROLE_FILTERS: Record<string, ItemFilter[]> = {
-  volunteer: ["events", "feedbacks"],
-  organisator: ["events", "organisations"],
+  volunteer: ["events", "feedbacks", "organisations"],
 };
 
 const ITEM_LABELS: Record<ItemFilter, string> = {
@@ -44,8 +50,12 @@ interface UserPanelProps {
 const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
   const { data: user, isLoading, refetch } = useGetUserDetails(userId);
   const { mutate: updateRole, isPending: isUpdatingRole } = useUpdateUserRole();
-  const { mutate: deleteUser, isPending: isDeleting } = useDeleteUser();
+  const { mutate: deleteUser, isPending: isDeleting, error: deleteError, reset: resetDelete } = useDeleteUser();
   const titleId = useId();
+  // Suspension de compte (7i) : état et levée motivée
+  const suspension = useAccountSuspension(userId);
+  const lift = useLiftSuspension();
+  const [liftOpen, setLiftOpen] = useState(false);
 
   const [itemFilter, setItemFilter] = useState<ItemFilter>("events");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -61,13 +71,13 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
 
   // Échap ferme le panneau (sauf si une modale est ouverte par-dessus)
   useEffect(() => {
-    if (!isOpen || isEditModalOpen || isDeleteModalOpen) return;
+    if (!isOpen || isEditModalOpen || isDeleteModalOpen || liftOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, isEditModalOpen, isDeleteModalOpen, onClose]);
+  }, [isOpen, isEditModalOpen, isDeleteModalOpen, liftOpen, onClose]);
 
   // Événements créés par un organisateur : à plat, toutes associations confondues
   const createdEvents = (user?.organization ?? []).flatMap((org) =>
@@ -86,6 +96,8 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
         setIsDeleteModalOpen(false);
         onDelete(); // remonte l'événement pour que UsersPage rafraîchisse la liste
       },
+      // Erreur (ex. événements publiés à venir) affichée dans le panneau
+      onError: () => setIsDeleteModalOpen(false),
     });
   };
 
@@ -128,13 +140,7 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
               {/* ── Identité ── */}
               <section>
                 <div className="flex items-center gap-4 mb-4">
-                  {profil?.profil_picture ? (
-                    <img src={profil.profil_picture} className="w-14 h-14 rounded-full object-cover" alt="" />
-                  ) : (
-                    <span className="w-14 h-14 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
-                      <UserRound className="w-7 h-7" />
-                    </span>
-                  )}
+                  <Avatar src={profil?.profil_picture} first={profil?.first_name} last={profil?.last_name} size="lg" />
                   <div className="min-w-0">
                     <p className="font-semibold text-ink truncate">
                       {profil ? `${profil.first_name} ${profil.last_name}` : "Sans profil"}
@@ -178,15 +184,29 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                   >
                     Modifier
                   </Button>
-                  <Button
-                    variant="danger-soft"
-                    size="sm"
-                    icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                    onClick={() => setIsDeleteModalOpen(true)}
-                  >
-                    Supprimer
-                  </Button>
+                  {/* Compte administrateur protégé (BL-IDENT-04) : retirer d'abord le rôle */}
+                  {user.role !== "admin" && (
+                    <Button
+                      variant="danger-soft"
+                      size="sm"
+                      icon={<Trash2 className="w-3.5 h-3.5" aria-hidden="true" />}
+                      onClick={() => {
+                        resetDelete();
+                        setIsDeleteModalOpen(true);
+                      }}
+                    >
+                      Supprimer
+                    </Button>
+                  )}
                 </div>
+                {user.role === "admin" && (
+                  <p className="text-xs text-ink-subtle mt-2">
+                    Compte administrateur protégé : retirez le rôle administrateur avant toute suppression.
+                  </p>
+                )}
+                {deleteError && !isDeleteModalOpen && (
+                  <Alert className="mt-3">{getApiErrorMessage(deleteError, "La suppression du compte a échoué.")}</Alert>
+                )}
               </section>
 
               <hr className="border-line" />
@@ -203,6 +223,23 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
                   options={ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
                 />
               </section>
+
+              {suspension.data?.suspended && (
+                <>
+                  <hr className="border-line" />
+                  <section aria-label="Suspension du compte" className="space-y-2">
+                    <SubTitle>Suspension</SubTitle>
+                    <Badge tone="danger">Suspendu</Badge>
+                    <p className="text-xs text-ink-subtle">
+                      {suspension.data.since ? `Depuis le ${formatDate(suspension.data.since)}` : "Suspension en cours"}
+                      {suspension.data.reason ? ` · ${suspension.data.reason}` : ""}
+                    </p>
+                    <Button variant="secondary" size="sm" onClick={() => { lift.reset(); setLiftOpen(true); }}>
+                      Lever la suspension
+                    </Button>
+                  </section>
+                </>
+              )}
 
               <hr className="border-line" />
 
@@ -344,10 +381,25 @@ const UserPanel = ({ userId, onClose, onDelete }: UserPanelProps) => {
         />
       )}
 
+      {liftOpen && user && (
+        <ReasonDialog
+          title="Lever la suspension du compte"
+          message="Le compte pourra de nouveau se connecter. Le motif est conservé au journal d'administration."
+          confirmLabel="Lever la suspension"
+          reasonLabel={`Motif (obligatoire, ${REASON_MIN} à ${REASON_MAX} caractères)`}
+          minLength={REASON_MIN}
+          maxLength={REASON_MAX}
+          loading={lift.isPending}
+          error={lift.error ? getApiErrorMessage(lift.error, "La levée a échoué.") : null}
+          onConfirm={(reason) => lift.mutate({ userId: user.id, reason }, { onSuccess: () => setLiftOpen(false) })}
+          onClose={() => setLiftOpen(false)}
+        />
+      )}
+
       <DeleteModal
         isOpen={isDeleteModalOpen}
         title="Supprimer le compte"
-        message="Êtes-vous sûr ? Cette action est irréversible et supprimera toutes ses données."
+        message="Le compte sera anonymisé : données personnelles effacées, connexion impossible, missions et candidatures à venir annulées, associations actives dont il est propriétaire archivées. L'historique passé est conservé sans donnée personnelle. Action irréversible."
         loading={isDeleting}
         onConfirm={handleDelete}
         onCancel={() => setIsDeleteModalOpen(false)}

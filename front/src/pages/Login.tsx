@@ -2,15 +2,20 @@ import { Link } from "react-router";
 import { useForm } from "react-hook-form";
 import { useState } from "react";
 import { FaEye, FaEyeSlash } from "react-icons/fa";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { LoginFormData } from "../interfaces/User";
 import { useSignin } from "../services/hooks/use-auth.service";
-import { ClubApi } from "../services/api/Club.api";
+import { getApiErrorCode, getApiErrorMessage, getApiErrorStatus } from "../services/utils/api-error";
 
 const Login = () => {
 
   const navigate = useNavigate();
+  const location = useLocation();
   const signin = useSignin();
+  // Page protégée demandée avant la connexion (chemin interne uniquement, jamais une URL externe)
+  const requested = (location.state as { from?: unknown } | null)?.from;
+  const redirectTo =
+    typeof requested === "string" && requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
   //Icone pour afficher/cacher le mot de passe
   const [showPassword, setShowPassword] = useState(false);
 
@@ -24,18 +29,20 @@ const Login = () => {
   const onSubmit = async (data: LoginFormData) => {
    try {
       setFormError("");
-      const response = await signin.mutateAsync(data);
-      const user = response.user;
-      if (user.role === "organisator" && user.id) {
-        const clubs = await ClubApi.getClubByOrganisator(user.id);
-        if (clubs.length === 0){
-         return navigate(`/club/list/${user.id}`);
-        }
-      }
-      navigate("/");
+      await signin.mutateAsync(data);
+      // Retour à la page demandée, sinon à l'accueil (compte unique, toutes activités)
+      navigate(redirectTo, { replace: true });
     }
-    catch {
-      setFormError("Email ou mot de passe incorrect");
+    catch (error) {
+      // Compte suspendu (403) : le message de l'API est affiché tel quel
+      // 429 : trop de tentatives (limite de l'API), à ne pas confondre avec un mot de passe faux
+      setFormError(
+        getApiErrorCode(error) === "ACCOUNT_SUSPENDED"
+          ? getApiErrorMessage(error, "Ce compte est suspendu.")
+          : getApiErrorStatus(error) === 429
+            ? "Trop de tentatives de connexion. Patientez une minute avant de réessayer."
+            : "Email ou mot de passe incorrect",
+      );
       return;
     }
 };
@@ -56,10 +63,13 @@ const Login = () => {
           >
             Email:
           </label>
-          <div className="mt-2 flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+          <div className="mt-2 flex items-center border border-gray-700 rounded-md bg-white/5 pl-3 focus-within:ring-2 focus-within:ring-brand-500">
             <input
               id="mail"
               type="email"
+              autoComplete="username"
+              aria-invalid={Boolean(errors.mail)}
+              aria-describedby={errors.mail ? "login-mail-error" : undefined}
               placeholder="Exemple@domaine.com"
               className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
               {...register("mail", {
@@ -68,14 +78,9 @@ const Login = () => {
               })}
             />
           </div>
-          {errors.mail?.type === "required" && (
-            <span className="text-red-500 text-xs mt-1 block">
-              Email requis
-            </span>
-          )}
-          {errors.mail?.type === "pattern" && (
-            <span className="text-red-500 text-xs mt-1 block">
-              Email invalide
+          {errors.mail && (
+            <span id="login-mail-error" role="alert" className="text-red-700 text-xs mt-1 block">
+              {errors.mail.type === "required" ? "Email requis" : "Email invalide"}
             </span>
           )}
         </div>
@@ -86,10 +91,13 @@ const Login = () => {
           >
             Mot de passe:
           </label>
-          <div className="mt-2 relative flex items-center border border-gray-700 rounded-md bg-white/5 pl-3">
+          <div className="mt-2 relative flex items-center border border-gray-700 rounded-md bg-white/5 pl-3 focus-within:ring-2 focus-within:ring-brand-500">
             <input
               id="password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              aria-invalid={Boolean(errors.password)}
+              aria-describedby={errors.password ? "login-password-error" : undefined}
               placeholder="********"
               className="block w-full md:w-80 bg-transparent py-2 pr-3 pl-1 text-sm text-black placeholder-gray-500 focus:outline-none"
               {...register("password", { required: true, minLength: 8 })}
@@ -97,21 +105,27 @@ const Login = () => {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 text-gray-500 hover:text-gray-700"
+              aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"}
+              aria-pressed={showPassword}
+              aria-controls="password"
+              className="absolute right-2 rounded text-gray-600 hover:text-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700"
             >
-              {showPassword ? <FaEyeSlash /> : <FaEye />}
+              {showPassword ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}
             </button>
           </div>
-          {errors.password?.type === "required" && (
-            <span className="text-red-500 text-xs mt-1 block">
-              Mot de passe requis
+          {errors.password && (
+            <span id="login-password-error" role="alert" className="text-red-700 text-xs mt-1 block">
+              {errors.password.type === "required" ? "Mot de passe requis" : "Mot de passe trop court (min 8 caractères)"}
             </span>
           )}
-          {errors.password?.type === "minLength" && (
-            <span className="text-red-500 text-xs mt-1 block">
-              Mot de passe trop court (min 8 caractères)
-            </span>
-          )}
+          <p className="text-right mt-2">
+            <Link
+              to="/mot-de-passe-oublie"
+              className="text-sm text-green-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-600 rounded"
+            >
+              Mot de passe oublié ?
+            </Link>
+          </p>
         </div>
         <div className="flex flex-col items-center ">
           <button
@@ -122,11 +136,11 @@ const Login = () => {
           </button>
           <p className="text-sm text-black mt-2">
             Pas encore de compte ?{" "}
-            <Link to="/Choose-signup" className="text-green-600 hover:underline">
+            <Link to="/Choose-signup" className="text-green-700 underline-offset-2 hover:underline">
               S'inscrire
             </Link>
           </p>
-          {formError && <span className="text-red-500 text-xs mt-1 block">{formError}</span>}
+          {formError && <span role="alert" data-cy="login-error" className="text-red-700 text-xs mt-1 block">{formError}</span>}
         </div>
       </form>
     </div>

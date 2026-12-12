@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import { Link, Navigate, NavLink, Outlet } from "react-router";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import NavigationBar from "../components/navigation/NavigationBar";
@@ -7,7 +6,8 @@ import LogoutButton from "../components/navigation/LogoutButton";
 import { navPillClasses, navRowClasses } from "../components/navigation/navLinkClasses";
 import { ADMIN_NAV } from "../config/navigation";
 import { useAuthStore } from "../store/auth.store";
-import { useScrollStore } from "../store/scroll.store";
+import useScrollReset from "./useScrollReset";
+import useDocumentTitle from "./useDocumentTitle";
 
 /**
  * Layout de l'administration : barre du site + menu latéral (desktop)
@@ -16,25 +16,22 @@ import { useScrollStore } from "../store/scroll.store";
  */
 const AdminLayout = () => {
   const user = useAuthStore((state) => state.user);
-  const mainRef = useRef<HTMLElement>(null);
-  const setMainRef = useScrollStore((state) => state.setMainRef);
-
-  useEffect(() => {
-    setMainRef(mainRef);
-  }, [setMainRef]);
+  useScrollReset();
+  useDocumentTitle();
 
   if (user && user.role !== "admin") {
     return <Navigate to="/" replace />;
   }
 
   return (
-    <div className="h-screen flex flex-col bg-canvas text-ink">
+    <div className="min-h-dvh flex flex-col bg-canvas text-ink">
       <SkipLink />
       <NavigationBar />
 
-      <div className="flex-1 flex min-h-0 pt-16">
+      <div className="flex-1 flex pt-16">
         {/* Menu latéral — desktop */}
-        <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-surface border-r border-line">
+        {/* Menu collé sous la barre : le document défile, le menu reste visible */}
+        <aside className="hidden lg:flex sticky top-16 h-[calc(100dvh-4rem)] w-64 shrink-0 flex-col overflow-y-auto bg-surface border-r border-line">
           <div className="flex items-center gap-2 px-5 py-5">
             <span className="w-8 h-8 rounded-lg bg-brand-100 text-brand-700 flex items-center justify-center" aria-hidden="true">
               <ShieldCheck className="w-4 h-4" />
@@ -66,14 +63,13 @@ const AdminLayout = () => {
 
         <main
           id="contenu"
-          ref={mainRef}
           tabIndex={-1}
-          className="flex-1 overflow-y-auto focus:outline-none"
+          className="flex-1 min-w-0 focus:outline-none"
         >
           {/* Onglets — mobile et tablette */}
           <nav
             aria-label="Administration"
-            className="lg:hidden sticky top-0 z-20 bg-surface/95 backdrop-blur border-b border-line"
+            className="lg:hidden sticky top-16 z-20 bg-surface/95 backdrop-blur border-b border-line"
           >
             <ul className="flex gap-1 overflow-x-auto px-4 py-2">
               {ADMIN_NAV.map((item) => (

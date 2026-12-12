@@ -28,6 +28,8 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/prisma.config.ts ./
+# Lot 7g : point de montage du volume privé des fichiers, propriété de l'utilisateur d'exécution
+RUN mkdir -p /data/files && chown node:node /data/files
 
 USER node
 EXPOSE 3000

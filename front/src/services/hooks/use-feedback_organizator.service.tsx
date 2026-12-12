@@ -1,14 +1,8 @@
-import {
-  useQuery,
-  useMutation,
-  useQueryClient,
-  type UseMutationResult,
-} from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { FeedbackOrganizatorApi } from "../api/Feedback_organizator.api";
 import type {
-  Feedback,
   FeedbackNotification,
-  FeedbackOrganization,
+  VolunteerReviewPayload,
 } from "../../interfaces/Feedback";
 
 export function useFeedbackOrganizator(eventId: number) {
@@ -17,30 +11,27 @@ export function useFeedbackOrganizator(eventId: number) {
     queryFn: () => FeedbackOrganizatorApi.getFeedbacks(eventId),
     enabled: !!eventId,
     retry: false,
-    staleTime: 5 * 60 * 1000,
   });
 }
 
-export function useCreateFeedbacks(): UseMutationResult<
-  FeedbackOrganization[],
-  Error,
-  { eventId: number; payload: Feedback[] }
-> {
+/** Dépôt (POST) ou modification avant révélation (PATCH, version attendue). */
+export function useSaveVolunteerReview(eventId: number) {
   const queryClient = useQueryClient();
-
   return useMutation({
-    mutationFn: ({ eventId, payload }) =>
-      FeedbackOrganizatorApi.createFeedback(eventId, payload),
-
-    // on suucces invalide les queries concernées, _ est le résultat de la mutation, variables contient l'eventId et le payload
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["feedback", variables.eventId],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["feedback", "notifications"],
-      });
+    mutationFn: (input: {
+      userId: number;
+      payload: VolunteerReviewPayload;
+      existing?: { id: number; version: number };
+    }) =>
+      input.existing
+        ? FeedbackOrganizatorApi.updateReview(input.existing.id, {
+            ...input.payload,
+            version: input.existing.version,
+          })
+        : FeedbackOrganizatorApi.createReview(eventId, input.userId, input.payload),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["feedback", eventId] });
+      queryClient.invalidateQueries({ queryKey: ["feedback", "notifications"] });
     },
   });
 }
@@ -50,6 +41,6 @@ export function useNotifications() {
     queryKey: ["feedback", "notifications"],
     queryFn: () => FeedbackOrganizatorApi.getNotifications(),
     retry: false,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60 * 1000,
   });
 }

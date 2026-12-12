@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { AuthApi } from "../api/auth.api";
 import type {
@@ -6,23 +6,29 @@ import type {
   MeResponse,
   LoginFormData,
   SignupData,
+  VerificationSentResponse,
+  VerifyEmailResponse,
+  ForgotPasswordResponse,
+  ResetPasswordPayload,
+  ResetPasswordResponse,
 } from "../../interfaces/User";
+import { getApiErrorCode } from "../utils/api-error";
 import { useAuthStore } from "../../store/auth.store";
 import { useNavigate } from "react-router";
-import { useState } from "react";
+import { useEffect } from "react";
+import { restoreSession } from "../utils/session";
 
 
 export function useSignin() {
-  const { setUser, setAccessToken } = useAuthStore();
+  const setSession = useAuthStore((state) => state.setSession);
   const queryClient = useQueryClient();
 
   return useMutation<AuthResponse, Error, LoginFormData>({
     mutationFn: (payload) => AuthApi.signin(payload),
     onSuccess: (res) => {
-      setUser(res.user);
-      setAccessToken(res.accessToken);
-
-      queryClient.invalidateQueries({ queryKey: ["session"] });
+      setSession(res.user, res.accessToken);
+      // Données mises en cache en tant que visiteur (compte, droits…) : relues avec la session
+      queryClient.invalidateQueries();
     },
   });
 }
@@ -33,33 +39,24 @@ export function useSignup() {
   });
 }
 
+/**
+ * Restauration de la session au chargement d'une page (rechargement, lien direct) via le cookie
+ * httpOnly. Partagée : un seul refresh, quel que soit le nombre de composants qui l'utilisent.
+ * `isLoading` : vérification en cours (aucun jeton en mémoire, restauration pas encore aboutie).
+ */
 export function useRefreshToken() {
-  const { setUser, setAccessToken, accessToken } = useAuthStore();
-  const [hasTriedRefresh, setHasTriedRefresh] = useState(false);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const sessionChecked = useAuthStore((state) => state.sessionChecked);
 
-return useQuery({
-  queryKey: ["refresh"],
-  queryFn: async () => {
-    const res = await AuthApi.refresh();
-    setUser(res.user);
-    setAccessToken(res.accessToken);
-    setHasTriedRefresh(true);
+  useEffect(() => {
+    void restoreSession();
+  }, []);
 
-    return res;
-  },
-
-  enabled: !accessToken && !hasTriedRefresh,
-  retry: false,
-  refetchOnWindowFocus: false,
-  refetchOnMount:false,
-});
-
+  return { isLoading: !accessToken && !sessionChecked };
 }
 
-
-
 export function useLogout() {
-  const { clearAuth } = useAuthStore();
+  const signOut = useAuthStore((state) => state.signOut);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -67,10 +64,62 @@ export function useLogout() {
     mutationFn: () => AuthApi.logout(),
     // onSettled : la session locale est vidée même si l'API échoue (jeton expiré,
     // réseau coupé) — sinon l'utilisateur resterait « connecté » côté interface.
+    // `signOut` (et non clearAuth) : la page privée quittée renvoie vers l'accueil, pas vers
+    // /login (<PrivateRoute> lit `signedOut`).
     onSettled: () => {
-      clearAuth();
+      signOut();
       queryClient.clear();
       navigate("/", { replace: true });
+    },
+  });
+}
+
+/**
+ * Renvoi de l'e-mail de vérification (utilisateur connecté).
+ * 409 EMAIL_ALREADY_VERIFIED : l'adresse est déjà confirmée → le store est mis à jour.
+ */
+export function useSendVerificationEmail() {
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
+
+  return useMutation<VerificationSentResponse, Error, void>({
+    mutationFn: () => AuthApi.sendVerification(),
+    onError: (error) => {
+      if (getApiErrorCode(error) === "EMAIL_ALREADY_VERIFIED") setEmailVerified(true);
+    },
+  });
+}
+
+/** Confirmation de l'adresse via le lien reçu par e-mail (route publique). */
+export function useVerifyEmail() {
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
+
+  return useMutation<VerifyEmailResponse, Error, string>({
+    mutationFn: (token) => AuthApi.verifyEmail(token),
+    // Sans effet si personne n'est connecté (setEmailVerified ignore l'absence d'utilisateur)
+    onSuccess: () => setEmailVerified(true),
+  });
+}
+
+/** Demande de réinitialisation : la réponse est toujours un message générique. */
+export function useForgotPassword() {
+  return useMutation<ForgotPasswordResponse, Error, string>({
+    mutationFn: (mail) => AuthApi.forgotPassword(mail),
+  });
+}
+
+/**
+ * Réinitialisation du mot de passe. L'API révoque toutes les sessions :
+ * la session locale est vidée comme lors d'une déconnexion.
+ */
+export function useResetPassword() {
+  const clearAuth = useAuthStore((state) => state.clearAuth);
+  const queryClient = useQueryClient();
+
+  return useMutation<ResetPasswordResponse, Error, ResetPasswordPayload>({
+    mutationFn: (payload) => AuthApi.resetPassword(payload),
+    onSuccess: () => {
+      clearAuth();
+      queryClient.clear();
     },
   });
 }

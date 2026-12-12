@@ -14,10 +14,16 @@ import { PrismaService } from 'prisma/prisma.service';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
 import { RolesGuard } from 'src/auth/guards/roles.guard';
 import { SessionService } from 'src/auth/session.service';
-import { AuthService } from 'src/auth/auth.service';
 import { AddressService } from 'src/address/address.service';
 import { UserController } from './user.controller';
 import { SAFE_USER_OMIT, UserService } from './user.service';
+import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
+import { AccountDeletionService } from 'src/account/account-deletion.service';
+
+// Hachage simulé (UserService utilise directement `hashSecret`, sans AuthService)
+jest.mock('src/auth/password', () => ({
+  hashSecret: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
+}));
 
 const SECRET = 'test-secret-user-admin';
 const ADMIN_ID = 1;
@@ -44,11 +50,17 @@ describe('Administration des utilisateurs (HTTP)', () => {
       delete: jest.fn(),
     },
     profil: { create: jest.fn(), deleteMany: jest.fn() },
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  const authService = {
-    hash: jest.fn((v: string) => Promise.resolve(`hashed(${v})`)),
+  const accountSecurity = {
+    issueEmailVerification: jest.fn().mockResolvedValue(undefined),
+    invalidateMailTokens: jest.fn().mockResolvedValue({ count: 0 }),
   };
-
+  const accountDeletion = {
+    deleteAccount: jest
+      .fn()
+      .mockResolvedValue({ deleted: true, archivedOrganizations: [] }),
+  };
   const as = (userId: number, role: user_role) => ({
     Authorization: `Bearer ${jwt.sign({ userId, role })}`,
   });
@@ -64,12 +76,15 @@ describe('Administration des utilisateurs (HTTP)', () => {
         { provide: APP_GUARD, useClass: RolesGuard },
         {
           provide: SessionService,
-          useValue: { isActive: jest.fn().mockResolvedValue(true) },
+          useValue: {
+            isActive: jest.fn().mockResolvedValue({ emailVerified: true }),
+          },
         },
         UserService,
         { provide: PrismaService, useValue: prisma },
-        { provide: AuthService, useValue: authService },
         { provide: AddressService, useValue: {} },
+        { provide: AccountSecurityService, useValue: accountSecurity },
+        { provide: AccountDeletionService, useValue: accountDeletion },
       ],
     }).compile();
 
@@ -128,9 +143,9 @@ describe('Administration des utilisateurs (HTTP)', () => {
     });
 
     it.each(ROUTES)(
-      '%s %s : 403 pour un bénévole ou un organisateur',
+      '%s %s : 403 pour un compte non admin',
       async (method, url, body) => {
-        for (const role of [user_role.volunteer, user_role.organisator]) {
+        for (const role of [user_role.volunteer]) {
           const req = request(app.getHttpServer())
             [method](url)
             .set(as(TARGET_ID, role));
@@ -148,13 +163,22 @@ describe('Administration des utilisateurs (HTTP)', () => {
       await request(app.getHttpServer())
         .patch(`/user/${TARGET_ID}/role`)
         .set(admin())
-        .send({ role: 'organisator' })
+        .send({ role: 'admin' })
         .expect(200);
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: TARGET_ID },
-        data: { role: 'organisator' },
+        data: { role: 'admin' },
         omit: SAFE_USER_OMIT,
       });
+    });
+
+    it('PATCH /user/:id/role : ancien rôle organisateur → 400 (droits par appartenance)', async () => {
+      await request(app.getHttpServer())
+        .patch(`/user/${TARGET_ID}/role`)
+        .set(admin())
+        .send({ role: 'organisator' })
+        .expect(400);
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it('PATCH /user/:id/role : rôle inconnu → 400', async () => {
@@ -226,17 +250,37 @@ describe('Administration des utilisateurs (HTTP)', () => {
       });
     });
 
-    it('changement de mail seul : sessions conservées', async () => {
+    it.each([`/user/${TARGET_ID}`, `/user/admin/${TARGET_ID}/credentials`])(
+      'changement de mail (%s) : sessions conservées, adresse à revérifier',
+      async (route) => {
+        await request(app.getHttpServer())
+          .patch(route)
+          .set(admin())
+          .send({ mail: 'nouveau@example.org' })
+          .expect(200);
+        expect(prisma.user.update).toHaveBeenCalledWith({
+          where: { id: TARGET_ID },
+          data: { mail: 'nouveau@example.org', email_verified_at: null },
+          omit: SAFE_USER_OMIT,
+        });
+        // Liens envoyés à l'ancienne adresse caducs, puis vérification de la nouvelle
+        expect(accountSecurity.invalidateMailTokens).toHaveBeenCalledWith(
+          prisma,
+          TARGET_ID,
+        );
+        expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(
+          TARGET_ID,
+        );
+      },
+    );
+
+    it('mot de passe seul : aucune revérification de l’adresse', async () => {
       await request(app.getHttpServer())
         .patch(`/user/${TARGET_ID}`)
         .set(admin())
-        .send({ mail: 'nouveau@example.org' })
+        .send({ password: 'nouveau-mdp' })
         .expect(200);
-      expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: TARGET_ID },
-        data: { mail: 'nouveau@example.org' },
-        omit: SAFE_USER_OMIT,
-      });
+      expect(accountSecurity.issueEmailVerification).not.toHaveBeenCalled();
     });
 
     it('mail déjà utilisé par un autre compte → 409', async () => {
@@ -271,6 +315,48 @@ describe('Administration des utilisateurs (HTTP)', () => {
     });
   });
 
+  describe('suppression de compte (BL-IDENT-04)', () => {
+    it('DELETE /user/:id anonymise via le service dédié, jamais de suppression physique', async () => {
+      await request(app.getHttpServer())
+        .delete(`/user/${TARGET_ID}`)
+        .set(admin())
+        .send({ archiveOwnedOrganizations: true })
+        .expect(200);
+      expect(accountDeletion.deleteAccount).toHaveBeenCalledWith(TARGET_ID, {
+        archiveOwnedOrganizations: true,
+      });
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('un admin ne peut pas supprimer son propre compte (403)', async () => {
+      await request(app.getHttpServer())
+        .delete(`/user/${ADMIN_ID}`)
+        .set(admin())
+        .expect(403);
+      expect(accountDeletion.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('compte inexistant → 404 ; option invalide → 400', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      await request(app.getHttpServer())
+        .delete('/user/999')
+        .set(admin())
+        .expect(404);
+      await request(app.getHttpServer())
+        .delete(`/user/${TARGET_ID}`)
+        .set(admin())
+        .send({ archiveOwnedOrganizations: 'oui' })
+        .expect(400);
+      expect(accountDeletion.deleteAccount).not.toHaveBeenCalled();
+    });
+
+    it('GET /user ne liste pas les comptes supprimés', async () => {
+      await request(app.getHttpServer()).get('/user').set(admin()).expect(200);
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { deleted_at: null } }),
+      );
+    });
+  });
   describe('confidentialité des réponses', () => {
     it('GET /user/:id exclut le hash du mot de passe et le refresh token', async () => {
       await request(app.getHttpServer())
@@ -300,7 +386,34 @@ describe('Administration des utilisateurs (HTTP)', () => {
       expect(prisma.user.create.mock.calls[0][0].data.password).toBe(
         'hashed(motdepasse)',
       );
+      // Compte créé non vérifié : e-mail de vérification envoyé
+      expect(prisma.user.create.mock.calls[0][0].data).not.toHaveProperty(
+        'email_verified_at',
+      );
+      expect(accountSecurity.issueEmailVerification).toHaveBeenCalledWith(50);
     });
+
+    it.each([
+      ['email_verified_at', new Date().toISOString()],
+      ['emailVerified', true],
+    ])(
+      'POST /user : un admin ne peut pas créer un compte déjà vérifié (%s → 400)',
+      async (field, value) => {
+        await request(app.getHttpServer())
+          .post('/user')
+          .set(admin())
+          .send({
+            mail: 'nouveau@example.org',
+            password: 'motdepasse',
+            role: 'volunteer',
+            profil: { first_name: 'A', last_name: 'B' },
+            [field]: value,
+          })
+          .expect(400);
+        expect(prisma.user.create).not.toHaveBeenCalled();
+        expect(accountSecurity.issueEmailVerification).not.toHaveBeenCalled();
+      },
+    );
 
     it('GET /user ne sélectionne ni mot de passe ni refresh token', async () => {
       await request(app.getHttpServer()).get('/user').set(admin()).expect(200);

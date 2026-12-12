@@ -3,7 +3,6 @@ import {
   IsBoolean,
   IsNotEmpty,
   IsArray,
-  IsUrl,
   IsOptional,
   ValidateNested,
 } from 'class-validator';
@@ -21,15 +20,16 @@ export class CreateClubDto {
   @IsString()
   @IsNotEmpty()
   description: string;
+  /**
+   * @deprecated Remplacé par `organization.status` (jalon 2a). Encore accepté pour
+   * compatibilité avec le front actuel, mais ignoré par le service.
+   */
   @IsBoolean()
-  @IsNotEmpty()
-  is_public: boolean;
+  @IsOptional()
+  is_public?: boolean;
   @IsArray()
   @IsOptional()
   @IsString({ each: true })
   domains?: string[];
-  @IsArray()
-  @IsOptional()
-  @IsUrl({}, { each: true })
-  media: string[];
+  // Images : téléversement (POST /club/:id/images/:kind), plus aucune URL externe acceptée
 }

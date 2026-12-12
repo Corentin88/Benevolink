@@ -6,14 +6,21 @@ import ProfilForm from "../components/Profilform";
 import type { SignupData } from "../interfaces/User";
 import { useSignup } from "../services/hooks/use-auth.service";
 
+// Délai avant la redirection vers /login : laisse le temps de lire la confirmation
+const REDIRECT_DELAY_MS = 6000;
+
 const SignUp = () => {
   const navigate = useNavigate();
   const signup = useSignup();
   const location = useLocation();
-  const role = (location.state as { role: "volunteer" | "organisator" })?.role; //récupère le rôle depuis l'état de la navigation, par défaut "volunteer"
+  // Intention choisie sur /choose-signup : adapte les textes uniquement. Le compte est unique et
+  // toujours créé bénévole ; l'activité d'organisateur s'ouvre en créant une association.
+  const wantsToOrganize = (location.state as { intent?: "organizer" | "volunteer" } | null)?.intent === "organizer";
 
   const [step, setStep] = useState<1 | 2>(1); //on commence à l'étape 1 et on ne peut avoir que 2 étapes
   const [isModalOpen, setIsModalOpen] = useState(false);
+  // Adresse saisie, rappelée dans la confirmation (e-mail de vérification envoyé par l'API)
+  const [signedUpMail, setSignedUpMail] = useState("");
 
   const {
     register, //fonction pour enregistrer les champs du formulaire
@@ -38,39 +45,29 @@ const SignUp = () => {
   //fonction pour gérer la soumission du formulaire
   const onSubmit = async (data: SignupData) => {
     const { confirmPassword, acceptTerms, ...userData } = data;
-    const user = {
-      ...userData,
-      role
-    };
+    const user = { ...userData };
 
     try {
 
       await signup.mutateAsync(user);
+      setSignedUpMail(user.mail);
 
-      if (role === "organisator") {
-        setIsModalOpen(true);
-        setTimeout(() => {
-          navigate(`/login`);
-        }, 3000);
-      }
-      else {
-        setIsModalOpen(true);
-        setTimeout(() => {
-          navigate("/login");
-        }, 3000);
-      }
+      setIsModalOpen(true);
+      setTimeout(() => {
+        navigate("/login");
+      }, REDIRECT_DELAY_MS);
 
     } catch {
       // Échec ignoré : aucun message n'est affiché à l'utilisateur (comportement existant)
     }
   };
 
-  const modalText = role === "organisator"
-    ? "Compte créé avec succès. Vous allez devoir créer votre première association."
-    : "Bienvenue parmi les bénévoles. Ce n’est que le début d’une grande aventure.";
+  const modalText = wantsToOrganize
+    ? "Compte créé avec succès. Confirmez votre adresse e-mail, puis créez votre première association depuis « Mon compte ». Le même compte vous permet aussi d’être bénévole."
+    : "Bienvenue parmi les bénévoles. Le même compte vous permettra aussi d’organiser des événements en créant ou en rejoignant une association.";
 
-  const titleText = role === "organisator"
-    ? "Inscription organisateur"
+  const titleText = wantsToOrganize
+    ? "Créer un compte pour organiser"
     : "Inscription bénévole";
 
   return (
@@ -123,7 +120,7 @@ const SignUp = () => {
                 errors={errors}
                 requireIdentity={true}
                 setValue={setValue}
-                showAddress={role === "volunteer"}
+                showAddress={!wantsToOrganize}
               />
 
               <div className="flex gap-2 mt-4">
@@ -154,8 +151,13 @@ const SignUp = () => {
             <h3 className="font-bold text-lg text-white text-center">
               Inscription réussie
             </h3>
-            <p className="py-4 text-white text-center">
+            <p className="pt-4 text-white text-center">
               {modalText}
+            </p>
+            <p role="status" className="py-4 text-white text-center text-sm">
+              Un e-mail de vérification a été envoyé à{" "}
+              <span className="font-semibold break-all">{signedUpMail}</span>. Cliquez sur le lien qu'il contient
+              pour confirmer votre adresse : c'est nécessaire pour créer une association ou accepter une invitation.
             </p>
           </div>
         </dialog>

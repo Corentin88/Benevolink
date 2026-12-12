@@ -1,45 +1,73 @@
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Building2, Check, Save } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { CreateClubForm } from "../interfaces/CreateClubForm";
-import { useEffect } from "react";
-import { useParams, useNavigate } from "react-router";
 import DomainSelector from "../components/DomainSelector";
-import ImageUpload from "../components/ImageUpload";
-import AddressForm, { Address_Rules } from "../components/AddressForm";
-import { useState } from "react";
+import ClubImagesSection from "../components/images/ClubImagesSection";
+import PendingImageField from "../components/images/PendingImageField";
+import { useLeaveWarning } from "../components/images/useLeaveWarning";
+import { ImagesApi } from "../services/api/Images.api";
 import {
-  useCreateClub,
-  useUpdateClub,
-  useClubId,
-} from "../services/hooks/use-club.service";
-import { useAuthStore } from "../store/auth.store";
+  COVER_MAX_BYTES,
+  failureSummary,
+  LOGO_MAX_BYTES,
+  type FinalizeFailure,
+  type PendingImage,
+} from "../utils/pending-images";
+import AddressForm, { Address_Rules } from "../components/AddressForm";
 import PageHeader from "../components/Header";
+import Button from "../components/ui/Button";
+import Alert from "../components/ui/Alert";
+import LoadingState from "../components/ui/LoadingState";
+import EmailNotVerifiedAlert from "../components/EmailNotVerifiedAlert";
+import { useCreateClub, useUpdateClub, useClubId } from "../services/hooks/use-club.service";
+import { getApiErrorCode, getApiErrorMessage, isEmailNotVerifiedError } from "../services/utils/api-error";
+import { uploadErrorMessage } from "../utils/image-src";
+import { useAuthStore } from "../store/auth.store";
 
+const LIST_PATH = "/mes-associations";
+
+const fieldClasses =
+  "w-full bg-surface border border-line-strong rounded-xl p-2.5 text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/30 transition";
+
+/**
+ * Création (/club/create) et modification (/club/:id/edit) d'une association.
+ * La visibilité n'est plus un champ du formulaire : elle découle du statut
+ * de l'association (active / archivée / suspendue), géré côté API.
+ */
 const CreateClubPage = () => {
   const params = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navState = location.state as { created?: boolean; imageError?: string } | null;
+  const justCreated = navState?.created === true;
+  const imageError = navState?.imageError ?? "";
+  const queryClient = useQueryClient();
+  // Création : logo et couverture choisis localement, envoyés juste après la création
+  const [logo, setLogo] = useState<PendingImage | null>(null);
+  const [cover, setCover] = useState<PendingImage | null>(null);
+  const [finalizing, setFinalizing] = useState("");
+  useLeaveWarning(Boolean(logo || cover) && !finalizing);
 
-  // Déterminer si on est en mode édition
   const clubId = params.id ? Number(params.id) : null;
-  // gère l'ouverture de la modale d'ajout d'image
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  // gère le nom du club créé
-  const [createdNameClub, setCreatedNameClub] = useState<string>("");
-  // Récupère les données du club en mode édition
-  const { data: club } = useClubId(clubId!);
-  // Créer ou mettre à jour un club
+  const isEdit = clubId !== null;
+  const { data: club, isLoading: isLoadingClub, isError: isClubError } = useClubId(clubId ?? 0);
   const createClub = useCreateClub();
   const updateClub = useUpdateClub();
-  // Récupère l'utilisateur connecté
-  const user = useAuthStore((state) => state.user);
-  // Récupère l'ID de l'organisateur
-  const organisatorId = user?.id;
+  const [submitError, setSubmitError] = useState("");
+  // 403 EMAIL_NOT_VERIFIED reçu à la création : explication + renvoi de l'e-mail au lieu d'une erreur générique
+  const [verificationRequired, setVerificationRequired] = useState(false);
+  const emailNotVerified = useAuthStore((state) => state.user?.emailVerified === false);
+  const setEmailVerified = useAuthStore((state) => state.setEmailVerified);
 
   const {
     register,
     handleSubmit,
     watch,
     setValue,
-    formState: { errors },
+    formState: { errors, isSubmitting },
     reset,
   } = useForm<CreateClubForm>({
     mode: "onChange",
@@ -48,8 +76,16 @@ const CreateClubPage = () => {
     },
   });
 
+  // Arrivée après création (#images) : la section des images est mise en vue
   useEffect(() => {
-  }, [errors]);
+    if (!isEdit || location.hash !== "#images" || !club) return;
+    const section = document.getElementById("images");
+    if (!section) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    section.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    section.focus({ preventScroll: true });
+  }, [isEdit, location.hash, club]);
+
   // Remplir le formulaire en mode édition
   useEffect(() => {
     if (club) {
@@ -61,156 +97,227 @@ const CreateClubPage = () => {
       });
     }
   }, [club, reset]);
+
   const onSubmit = async (data: CreateClubForm) => {
-    // Préparer les données pour l'API
-    // destructuration pour enlever mediaUrl
-    const { mediaUrl, ...rest } = data;
-    // Créer l'objet payload
-    const payload = {
-      ...rest,
-      is_public: true, // Par défaut, le club est public
-      media: mediaUrl ? [mediaUrl] : undefined, // Ajouter les médias si présents
-    };
-    if (clubId) {
-      // Mode édition
-      await updateClub.mutateAsync({ id: clubId, payload }); // Mettre à jour le club
-      navigate(`/Club/list/${user?.id}`);
-    } else {
-      // Mode création
-      await createClub.mutateAsync(payload); // Créer le club
-      setCreatedNameClub(data.name); // Stocker le nom du club créé
-      setIsModalOpen(true);
-      setTimeout(() => {
-        setIsModalOpen(false);
-        navigate(`/Club/list/${user?.id}`);
-      }, 3000);
+    setSubmitError("");
+    setVerificationRequired(false);
+    const payload: CreateClubForm = data;
+    try {
+      if (clubId) {
+        await updateClub.mutateAsync({ id: clubId, payload });
+        navigate(LIST_PATH);
+      } else {
+        // Une seule étape pour l'utilisateur : création, puis envoi des images choisies (routes de
+        // l'équipe, droits et antivirus inchangés). Un échec d'image n'annule pas la création.
+        const created = await createClub.mutateAsync(payload);
+        const failures: FinalizeFailure[] = [];
+        for (const [kind, image, label] of [
+          ["logo", logo, "Envoi du logo…"],
+          ["cover", cover, "Envoi de la couverture…"],
+        ] as const) {
+          if (!image) continue;
+          setFinalizing(label);
+          try {
+            await ImagesApi.uploadClubImage(created.id, kind, image.file);
+          } catch (e) {
+            failures.push({
+              name: kind === "logo" ? "Logo" : "Couverture",
+              message: uploadErrorMessage(getApiErrorCode(e), getApiErrorMessage(e, "envoi impossible")),
+            });
+          }
+        }
+        setFinalizing("");
+        queryClient.invalidateQueries({ queryKey: ["club"] });
+        queryClient.invalidateQueries({ queryKey: ["club-images", created.id] });
+        if (failures.length)
+          navigate(`/club/${created.id}/edit#images`, {
+            replace: true,
+            state: { created: true, imageError: failureSummary(failures) },
+          });
+        else navigate(`/club/${created.id}`, { replace: true, state: { created: true } });
+      }
+    } catch (error) {
+      if (!isEdit && isEmailNotVerifiedError(error)) {
+        setVerificationRequired(true);
+        setEmailVerified(false); // session éventuellement périmée : affiche aussi le bandeau
+        return;
+      }
+      setSubmitError(
+        getApiErrorMessage(
+          error,
+          isEdit ? "La modification de l'association a échoué." : "La création de l'association a échoué.",
+        ),
+      );
     }
   };
 
+  const title = isEdit ? "Modifier l'association" : "Créer une association";
+
+  // Mode édition : seuls le propriétaire et les gestionnaires peuvent modifier (contrôlé par l'API)
+  let blocker: string | null = null;
+  if (isEdit && club) {
+    if (!club.myRole) blocker = "Vous ne faites pas partie de l'équipe de cette association : modification impossible.";
+    else if (club.status === "suspended") blocker = "Cette association est suspendue : sa fiche ne peut pas être modifiée.";
+  }
+
   return (
     <>
-    <PageHeader
-        title="Création d'une association"
-        subtitle="Créez une nouvelle association pour gérer vos bénévoles"
-        maxWidth="max-w-7xl"
-        backButton={{
-          fallbackTo: "/Club/list/:id",
-          label: "Retour à la liste des associations",
-        }}
+      <PageHeader
+        title={title}
+        subtitle={
+          isEdit && club
+            ? club.name
+            : "Présentez votre association pour publier des événements et accueillir des bénévoles"
+        }
+        maxWidth="max-w-6xl"
+        backButton={{ fallbackTo: LIST_PATH, label: "Mes associations" }}
       />
-    <div className="bg-gray-50 px-4 py-8">
-      <div className="max-w-6xl mx-auto">
 
+      <div className="px-4 py-6 sm:py-8">
+        <div className="max-w-6xl mx-auto">
+          {isEdit && isLoadingClub ? (
+            <LoadingState label="Chargement de l'association…" />
+          ) : isEdit && (isClubError || !club) ? (
+            <Alert>Impossible de charger cette association. Réessayez plus tard.</Alert>
+          ) : blocker ? (
+            <Alert>{blocker}</Alert>
+          ) : (
+            <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-8">
+              {isEdit && justCreated && imageError && <Alert tone="warning">Association créée. {imageError}</Alert>}
+              {isEdit && justCreated && !imageError && (
+                <Alert tone="success">Association créée — ajoutez maintenant son logo et sa couverture.</Alert>
+              )}
 
-        <h1 className="text-3xl md:text-4xl font-bold text-black mb-8">
-          {club ? "Modifier l'association" : "Créer une association"}
-        </h1>
+              {/* Création seulement : la modification d'une association existante n'est pas concernée */}
+              {!isEdit && emailNotVerified && !verificationRequired && (
+                <EmailNotVerifiedAlert action="créer une association" />
+              )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-8">
-          {/* Section principale : Informations générales et Image */}
-          <div className="flex flex-col lg:flex-row gap-8">
-            {/* Colonne gauche : Informations générales */}
-            <div className="flex-1 flex flex-col gap-6 bg-white p-6 rounded-lg shadow">
-              <h2 className="text-xl font-semibold text-black border-b pb-2">
-                Informations générales
-              </h2>
+              <div className="flex flex-col lg:flex-row gap-8">
+                {/* Informations générales */}
+                <section
+                  aria-labelledby="club-general"
+                  className="flex-1 flex flex-col gap-6 bg-surface border border-line rounded-2xl shadow-card p-4 sm:p-6"
+                >
+                  <h2 id="club-general" className="text-lg font-semibold text-ink border-b border-line pb-2">
+                    Informations générales
+                  </h2>
 
-              {/* Nom */}
-              <div>
-                <label className="text-sm font-medium text-black block mb-1">
-                  Nom de l'association <span className="text-red-500">*</span>
-                </label>
-                <input
-                  className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 placeholder:text-gray-300"
-                  placeholder="Ex: Les Bénévoles du Cœur"
-                  {...register("name", { required: "Le nom est requis" })}
-                />
-                {errors.name && (
-                  <span className="text-red-500 text-xs mt-1 block">
-                    {errors.name.message}
-                  </span>
-                )}
+                  <div>
+                    <label htmlFor="club-name" className="text-sm font-medium text-ink block mb-1">
+                      Nom de l'association <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="club-name"
+                      className={fieldClasses}
+                      placeholder="Ex : Les Bénévoles du Cœur"
+                      aria-invalid={!!errors.name}
+                      aria-describedby={errors.name ? "club-name-error" : undefined}
+                      {...register("name", { required: "Le nom est requis" })}
+                    />
+                    {errors.name && (
+                      <span id="club-name-error" className="text-red-700 text-xs mt-1 block">
+                        {errors.name.message}
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <label htmlFor="club-description" className="text-sm font-medium text-ink block mb-1">
+                      Description <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
+                    <textarea
+                      id="club-description"
+                      className={`${fieldClasses} min-h-32 resize-y`}
+                      placeholder="Décrivez votre association, ses missions, ses valeurs…"
+                      aria-invalid={!!errors.description}
+                      aria-describedby={errors.description ? "club-description-error" : undefined}
+                      {...register("description", {
+                        required: "La description est requise",
+                        minLength: {
+                          value: 50,
+                          message: "La description doit contenir au moins 50 caractères",
+                        },
+                      })}
+                    />
+                    {errors.description && (
+                      <span id="club-description-error" className="text-red-700 text-xs mt-1 block">
+                        {errors.description.message}
+                      </span>
+                    )}
+                  </div>
+
+                  <DomainSelector watch={watch} setValue={setValue} error={errors.domains?.message} />
+                </section>
+
+                {/* Logo et couverture */}
+                <section
+                  id="images"
+                  tabIndex={-1}
+                  aria-labelledby="club-images"
+                  className="lg:w-96 flex flex-col gap-4 bg-surface border border-line rounded-2xl shadow-card p-4 sm:p-6 focus-visible:outline-none"
+                >
+                  <h2 id="club-images" className="text-lg font-semibold text-ink border-b border-line pb-2">
+                    Logo et couverture
+                  </h2>
+                  {isEdit && clubId !== null ? (
+                    <ClubImagesSection clubId={clubId} legacy={club?.medias} />
+                  ) : (
+                    <div className="flex flex-col gap-6" data-cy="club-images-pending">
+                      <PendingImageField
+                        dataCy="club-logo-pending"
+                        title="Logo"
+                        description="Image carrée conseillée, affichée sur la fiche et les listes."
+                        shape="square"
+                        maxBytes={LOGO_MAX_BYTES}
+                        value={logo}
+                        onChange={setLogo}
+                        disabled={isSubmitting}
+                        placeholder={<Building2 className="h-10 w-10 text-brand-600" aria-hidden="true" />}
+                      />
+                      <PendingImageField
+                        dataCy="club-cover-pending"
+                        title="Couverture"
+                        description="Image large affichée en haut de la fiche de l'association."
+                        shape="wide"
+                        maxBytes={COVER_MAX_BYTES}
+                        value={cover}
+                        onChange={setCover}
+                        disabled={isSubmitting}
+                        placeholder={<Building2 className="h-10 w-10 text-brand-600" aria-hidden="true" />}
+                      />
+                    </div>
+                  )}
+                </section>
               </div>
 
-              {/* Description */}
-              <div>
-                <label className="text-sm font-medium text-black block mb-1">
-                  Description <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  className="w-full border border-gray-300 rounded-md p-2 text-black focus:outline-none focus:ring-2 focus:ring-green-500 min-h-32 resize-y placeholder:text-gray-300"
-                  placeholder="Décrivez votre association, ses missions, ses valeurs..."
-                  {...register("description", {
-                    required: "La description est requise",
-                    minLength: {
-                      value: 50,
-                      message:
-                        "La description doit contenir au moins 50 caractères",
-                    },
-                  })}
-                />
-                {errors.description && (
-                  <span className="text-red-500 text-xs mt-1 block">
-                    {errors.description.message}
-                  </span>
-                )}
+              <AddressForm register={register} errors={errors} requireAddress={Address_Rules.clubOrEvent} />
+
+              {submitError && <Alert>{submitError}</Alert>}
+              {finalizing && (
+                <p role="status" className="text-sm text-ink-muted">
+                  Association créée. {finalizing}
+                </p>
+              )}
+              {verificationRequired && <EmailNotVerifiedAlert action="créer une association" />}
+
+              <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">
+                <Button variant="secondary" size="lg" onClick={() => navigate(LIST_PATH)} disabled={isSubmitting}>
+                  Annuler
+                </Button>
+                <Button
+                  type="submit"
+                  size="lg"
+                  loading={isSubmitting}
+                  icon={isEdit ? <Save className="w-4 h-4" aria-hidden="true" /> : <Check className="w-4 h-4" aria-hidden="true" />}
+                >
+                  {isEdit ? "Enregistrer les modifications" : "Créer l'association"}
+                </Button>
               </div>
-
-              {/* Domaines */}
-              <DomainSelector
-                watch={watch}
-                setValue={setValue}
-                error={errors.domains?.message}
-              />
-            </div>
-
-            {/* Colonne droite : Image */}
-            <ImageUpload
-              setValue={setValue}
-              initialPreview={club?.medias[0]?.url}
-            />
-          </div>
-
-          {/* Section Adresse */}
-          <AddressForm
-            register={register}
-            errors={errors}
-            requireAddress={Address_Rules.clubOrEvent}
-          />
-
-          {/* Boutons d'action */}
-          <div className="flex flex-col sm:flex-row gap-4 justify-end">
-            <button
-              type="button"
-              onClick={() => navigate(`/Club/list/${organisatorId}`)}
-              className="px-6 py-3 border border-gray-300 rounded-md text-black hover:bg-gray-50 transition"
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-3 bg-green-600 text-white rounded-md hover:bg-green-700 transition font-medium"
-            >
-              {club ? "Mettre à jour" : "Créer"}
-            </button>
-          </div>
-        </form>
+            </form>
+          )}
+        </div>
       </div>
-      {isModalOpen && (
-        <dialog className="modal modal-open">
-          <div className="modal-box bg-green-600 text-white text-center">
-            <h3 className="text-lg font-bold">Inscription réussie</h3>
-            <p className="py-4">
-              Il n’y a pas de petits ou grands événements, seulement ceux que{" "}
-              <span className="text-xl font-bold text-black">
-                {createdNameClub}
-              </span>{" "}
-              aide à faire rayonner.
-            </p>
-          </div>
-        </dialog>
-      )}
-    </div>
     </>
   );
 };

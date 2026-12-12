@@ -8,6 +8,7 @@ import SearchField from "../../../../components/ui/SearchField";
 import FilterChips from "../../../../components/ui/FilterChips";
 import Button from "../../../../components/ui/Button";
 import Badge from "../../../../components/ui/Badge";
+import Avatar from "../../../../components/ui/Avatar";
 import LoadingState from "../../../../components/ui/LoadingState";
 import UiEmptyState from "../../../../components/ui/EmptyState";
 import { ROLE_LABELS, ROLE_TONES, ROLES, type UserRole } from "../../../../config/roles";
@@ -100,13 +101,7 @@ const UsersPage = () => {
                       : "bg-surface border-line hover:border-line-strong hover:shadow-card"
                   }`}
                 >
-                  {profilData?.profil_picture ? (
-                    <img src={profilData.profil_picture} alt="" className="w-10 h-10 rounded-full object-cover shrink-0" />
-                  ) : (
-                    <span className="w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center shrink-0" aria-hidden="true">
-                      <UserRound className="w-5 h-5" />
-                    </span>
-                  )}
+                  <Avatar src={profilData?.profil_picture} first={profilData?.first_name} last={profilData?.last_name} size="md" />
 
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-ink truncate">{name}</span>

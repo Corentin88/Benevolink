@@ -1,134 +1,268 @@
-import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Settings, UserRound } from "lucide-react";
+import { useForm, useWatch } from "react-hook-form";
+import Alert from "../../components/ui/Alert";
+import Avatar from "../../components/ui/Avatar";
+import AvatarField from "../../components/images/AvatarField";
+import Button from "../../components/ui/Button";
+import Card from "../../components/ui/Card";
+import EmptyState from "../../components/ui/EmptyState";
+import LoadingState from "../../components/ui/LoadingState";
+import SectionHeader from "../../components/ui/SectionHeader";
+import { buttonClasses } from "../../components/ui/button.styles";
 import { ProfileApi } from "../../services/api/Profile.api";
+import { useProfil } from "../../services/hooks/use-profil.service";
+import { getApiErrorMessage } from "../../services/utils/api-error";
 import type { Profil } from "../../interfaces/Profil";
 
-const ProfileMain = () => {
+interface ProfileForm {
+  first_name: string;
+  last_name: string;
+  description: string;
+  phone_number: string;
+  num: string;
+  street: string;
+  city: string;
+  postal_code: string;
+  country: string;
+}
 
-  const [profile, setProfile] = useState<Profil | null>(null);
-  const [loading, setLoading] = useState(true);
+const inputClass = "input input-bordered w-full bg-surface text-ink";
 
-  const [notifications] = useState([
-    { id: 1, message: "Nouvelle candidature" },
-    { id: 2, message: "Événement validé" }
-  ]);
+const toForm = (p: Profil): ProfileForm => ({
+  first_name: p.first_name ?? "",
+  last_name: p.last_name ?? "",
+  description: p.description ?? "",
+  phone_number: p.phone_number ?? "",
+  num: p.address?.num ?? "",
+  street: p.address?.street ?? "",
+  city: p.address?.city ?? "",
+  postal_code: p.address?.postal_code ?? "",
+  country: p.address?.country ?? "",
+});
 
-  const loadProfile = async () => {
-    try {
-      const data = await ProfileApi.getMyProfile();
-      setProfile(data);
-    } catch {
-      setProfile(null);
-    } finally {
-      setLoading(false);
-    }
-  };
+const Field = ({ label, error, children }: { label: string; error?: string; children: ReactNode }) => (
+  <label className="block">
+    <span className="block text-sm font-medium text-ink mb-1">{label}</span>
+    {children}
+    {error && (
+      <span role="alert" className="block text-xs text-red-700 mt-1">
+        {error}
+      </span>
+    )}
+  </label>
+);
 
-  useEffect(() => {
-    loadProfile();
-  }, []);
+const Info = ({ label, value }: { label: string; value?: string }) => (
+  <div>
+    <dt className="text-xs text-ink-subtle">{label}</dt>
+    <dd className="text-sm text-ink break-words">{value || "Non renseigné"}</dd>
+  </div>
+);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center mt-10">
-        <span className="loading loading-spinner loading-lg"></span>
-      </div>
-    );
-  }
+const ProfileEditor = ({ profile, onDone }: { profile: Profil; onDone: () => void }) => {
+  const queryClient = useQueryClient();
+  const {
+    register,
+    handleSubmit,
+    control,
+    formState: { errors },
+  } = useForm<ProfileForm>({ defaultValues: toForm(profile) });
 
-  if (!profile) {
-    return (
-      <div className="flex justify-center mt-10">
-        <Link to="/Profile-benevole/create" className="btn btn-neutral">
-          CREER MON PROFIL
-        </Link>
-      </div>
-    );
-  }
+  const save = useMutation({
+    mutationFn: (v: ProfileForm) => {
+      const hasAddress = [v.num, v.street, v.city, v.postal_code, v.country].some((x) => x.trim());
+      return ProfileApi.updateProfile({
+        first_name: v.first_name.trim(),
+        last_name: v.last_name.trim(),
+        description: v.description.trim(),
+        phone_number: v.phone_number.trim() || undefined,
+        ...(hasAddress
+          ? {
+              address: {
+                num: v.num.trim() || undefined,
+                street: v.street.trim() || undefined,
+                city: v.city.trim(),
+                postal_code: v.postal_code.trim(),
+                country: v.country.trim(),
+              },
+            }
+          : {}),
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["profil", "me"] });
+      onDone();
+    },
+  });
+
+  const [firstName, lastName] = useWatch({ control, name: ["first_name", "last_name"] });
+  const required = { required: "Champ obligatoire." };
+  const addressRequired = (value: string, all: ProfileForm) =>
+    ![all.num, all.street, all.city, all.postal_code, all.country].some((x) => x.trim()) ||
+    !!value.trim() ||
+    "Requis pour enregistrer une adresse.";
 
   return (
-    <div>
-      <div className="indicator">
+    <Card elevated>
+      <form onSubmit={handleSubmit((v) => save.mutate(v))} noValidate className="space-y-4">
+        <AvatarField legacyPicture={profile.profil_picture} first={firstName} last={lastName} />
+        <p className="text-xs text-ink-subtle">La photo est enregistrée dès son envoi, indépendamment du bouton « Enregistrer ».</p>
 
-        {notifications.length > 0 && (
-          <span className="indicator-item badge badge-secondary">
-            {notifications.length}
-          </span>
-        )}
-
-        <button className="btn rounded-xl btn-neutral">
-          <Bell color="#fff" />
-        </button>
-
-      </div>
-
-      <div className="w-full max-w-md mx-auto space-y-4 mt-8">
-        <div className="card-body bg-stone-200 rounded-xl
-    overflow-y-auto">
-
-          <div className="flex justify-between items-start">
-
-            <img className="flex gap-2 w-20 h-20 rounded-full"
-              src={profile.profil_picture}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Prénom" error={errors.first_name?.message}>
+            <input className={inputClass} maxLength={50} autoComplete="given-name" {...register("first_name", required)} />
+          </Field>
+          <Field label="Nom" error={errors.last_name?.message}>
+            <input className={inputClass} maxLength={50} autoComplete="family-name" {...register("last_name", required)} />
+          </Field>
+          <Field label="Téléphone" error={errors.phone_number?.message}>
+            <input
+              className={inputClass}
+              type="tel"
+              maxLength={20}
+              autoComplete="tel"
+              {...register("phone_number", {
+                pattern: { value: /^[0-9 +().-]*$/, message: "Chiffres, espaces et + ( ) . - uniquement." },
+              })}
             />
-
-            <Link
-              to={`/Profile-benevole/create`}
-              className="btn btn-neutral mt-5 mr-2"
-            >
-              MODIFIER
-            </Link>
-
-          </div>
-
-          <ul>
-            <div className="mt-4 space-y-2 text-sm text-black">
-              <div className="flex gap-2">
-                <span className="font-bold">NOM:</span>
-                <span>{profile.last_name}</span>
-              </div>
-
-              <div className="flex gap-2">
-                <span className="font-bold">PRENOM:</span>
-                <span>{profile.first_name}</span>
-              </div>
-
-              <div className="flex gap-2">
-                <span className="font-bold">TELEPHONE:</span>
-                <span>{profile.phone_number}</span>
-              </div>
-
-              <div className="flex gap-2">
-                <span className="font-bold">VILLE:</span>
-                <span>{profile.address?.city}</span>
-              </div>
-
-              <h2 className="card-title pt-4 text-black font-bold">
-                A PROPOS DE VOUS
-              </h2>
-            </div>
-
-          </ul>
-          <div className="bg-stone-200 rounded-xl shadow-md w-[400px] mx-auto p-4 space-y-4 mt-8">
-
-            <p className="card-body text-center text-black break-all whitespace-pre-line min-h-[120px]
-    flex items-center justify-center w-full sm:w-[400px] mx-auto">
-              {profile.description}
-            </p>
-
-          </div>
-
+          </Field>
         </div>
 
-        <button className="btn btn-neutral flex items-center justify-center font-semibold">
-          VOIR LES COMMENTAIRES
-        </button>
+        <Field label="À propos de vous" error={errors.description?.message}>
+          <textarea
+            className="textarea textarea-bordered w-full bg-surface text-ink min-h-28"
+            maxLength={2000}
+            {...register("description")}
+          />
+        </Field>
 
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-semibold text-ink mb-1">Adresse</legend>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="N°">
+              <input className={inputClass} autoComplete="off" {...register("num")} />
+            </Field>
+            <div className="sm:col-span-3">
+              <Field label="Rue">
+                <input className={inputClass} autoComplete="street-address" {...register("street")} />
+              </Field>
+            </div>
+            <Field label="Code postal" error={errors.postal_code?.message}>
+              <input className={inputClass} autoComplete="postal-code" {...register("postal_code", { validate: addressRequired })} />
+            </Field>
+            <div className="sm:col-span-3">
+              <Field label="Ville" error={errors.city?.message}>
+                <input className={inputClass} autoComplete="address-level2" {...register("city", { validate: addressRequired })} />
+              </Field>
+            </div>
+            <div className="sm:col-span-4">
+              <Field label="Pays" error={errors.country?.message}>
+                <input className={inputClass} autoComplete="country-name" {...register("country", { validate: addressRequired })} />
+              </Field>
+            </div>
+          </div>
+        </fieldset>
+
+        {save.isError && <Alert>{getApiErrorMessage(save.error, "Impossible d'enregistrer le profil.")}</Alert>}
+
+        <div className="flex flex-wrap gap-2 justify-end">
+          <Button variant="secondary" onClick={onDone} disabled={save.isPending}>
+            Annuler
+          </Button>
+          <Button type="submit" loading={save.isPending}>
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+};
+
+/** Onglet « Profil » : informations personnelles (lecture / édition). */
+const ProfileMain = () => {
+  const { data: profile, isLoading, isError, refetch } = useProfil();
+  // `?modifier=1` (lien « Modifier mon profil » du tableau de bord) : formulaire ouvert d'emblée
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [editing, setEditingState] = useState(() => searchParams.get("modifier") === "1");
+  const setEditing = (value: boolean) => {
+    setEditingState(value);
+    if (!value && searchParams.has("modifier")) setSearchParams({}, { replace: true });
+  };
+
+  if (isLoading) return <LoadingState label="Chargement du profil…" />;
+
+  if (isError || !profile) {
+    return (
+      <div className="w-full max-w-2xl">
+        <EmptyState
+          title="Profil introuvable"
+          description="Votre profil n'a pas pu être chargé, ou n'est pas encore créé."
+          icon={<UserRound className="w-8 h-8" />}
+          action={{ label: "Créer mon profil", to: "/profile-benevole/create" }}
+        />
+        <div className="text-center mt-3">
+          <Button variant="ghost" onClick={() => refetch()}>
+            Réessayer
+          </Button>
+        </div>
       </div>
-    </div>
-  )
+    );
+  }
 
-}
+  const address = profile.address;
+  const addressLine = [
+    [address?.num, address?.street].filter(Boolean).join(" "),
+    [address?.postal_code, address?.city].filter(Boolean).join(" "),
+    address?.country,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <div className="w-full max-w-2xl">
+      <SectionHeader
+        as="h2"
+        title="Informations personnelles"
+        actions={
+          <>
+            <Link to="/parametres" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+              <Settings className="w-4 h-4" aria-hidden="true" />
+              Paramètres du compte
+            </Link>
+            {!editing && (
+              <Button size="sm" icon={<Pencil className="w-4 h-4" aria-hidden="true" />} onClick={() => setEditing(true)}>
+                Modifier
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {editing ? (
+        <ProfileEditor profile={profile} onDone={() => setEditing(false)} />
+      ) : (
+        <Card elevated>
+          <div className="flex items-center gap-4 mb-5">
+            <Avatar src={profile.profil_picture} first={profile.first_name} last={profile.last_name} size="xl" label={`Photo de ${profile.first_name} ${profile.last_name}`.trim()} />
+            <p className="text-lg font-semibold text-ink break-words min-w-0">
+              {profile.first_name} {profile.last_name}
+            </p>
+          </div>
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <Info label="Téléphone" value={profile.phone_number} />
+            <Info label="Adresse" value={addressLine} />
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-ink-subtle">À propos de vous</dt>
+              <dd className="text-sm text-ink whitespace-pre-line break-words">{profile.description || "Non renseigné"}</dd>
+            </div>
+          </dl>
+        </Card>
+      )}
+    </div>
+  );
+};
 
 export default ProfileMain;

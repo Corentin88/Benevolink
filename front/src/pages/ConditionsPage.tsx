@@ -2,7 +2,7 @@ import PageHeader from "../components/Header";
 
 const ConditionsPage = () => {
   return (
-    <div className="min-h-screen bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
+    <div className="min-h-[calc(100dvh-4rem)] bg-linear-to-b from-green-600/30 via-white/10 to-green-600/40">
       <PageHeader
         title="Conditions d'utilisation"
         subtitle="Dernière mise à jour : avril 2026"

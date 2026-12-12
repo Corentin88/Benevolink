@@ -1,70 +1,72 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
-  IsBoolean,
   IsDate,
+  IsInt,
   IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
+  IsTimeZone,
+  MaxLength,
   ValidateNested,
+  IsObject,
 } from 'class-validator';
 import { CreateAddressDto } from 'src/address/dto/create-address.dto';
-import { CreateMediaAssociationDto } from 'src/media_association/dto/create-media_association.dto';
-import { CreateTaskDto } from 'src/task/dto/create-task.dto';
 
+/**
+ * Création d'un événement : toujours en brouillon (BL-EVT-02). La publication est une action
+ * explicite (`POST /event/:id/publish`) qui vérifie les champs obligatoires. Les tâches et
+ * créneaux se gèrent par leurs routes dédiées (`POST /event/:eventId/tasks`…).
+ */
 export class CreateEventDto {
+  @IsOptional()
   @IsString()
-  @IsOptional()
-  name: string;
+  @MaxLength(100)
+  name?: string;
 
-  @IsOptional()
-  @ValidateNested({ each: true })
+  // Le lieu est obligatoire dès le brouillon : un événement est toujours rattaché à une adresse
+  @IsNotEmpty()
+  @ValidateNested()
   @Type(() => CreateAddressDto)
   address: CreateAddressDto;
 
   @IsOptional()
   @IsString()
-  description: string;
+  @MaxLength(20000)
+  description?: string;
 
   @IsOptional()
-  @IsString()
-  organization: string;
+  @IsInt()
+  organization_id?: number;
 
-  @IsNumber()
   @IsOptional()
-  organization_id: number;
-
   @IsDate()
-  @IsOptional()
   @Type(() => Date)
-  StartDate: Date;
+  StartDate?: Date;
 
+  @IsOptional()
   @IsDate()
-  @IsOptional()
   @Type(() => Date)
-  EndDate: Date;
+  EndDate?: Date;
 
+  /** Fuseau IANA de l'événement (BL-EVT-07), Europe/Paris par défaut */
+  @IsOptional()
+  @IsTimeZone()
+  timezone?: string;
+
+  @IsOptional()
   @IsArray()
-  @IsOptional()
+  @ArrayMaxSize(10)
   @IsString({ each: true })
-  Domain: string[];
+  Domain?: string[];
 
+  // Lot 8 : plus d'images par URL externe (champ `Images` retiré : refusé par la validation,
+  // 400). Les photos passent par la galerie analysée (`POST /event/:id/media`) ; les anciennes
+  // images déjà enregistrées sont conservées telles quelles et ne sont plus modifiables ici.
+
+  /** Lot 8 : informations pratiques facultatives (validées par `sanitizePractical`) ; null efface */
   @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => CreateMediaAssociationDto)
-  Images: CreateMediaAssociationDto[];
-
-  // Validation imbriquée obligatoire : sans elle, les objets bruts étaient transmis tels quels
-  // à Prisma (écritures imbriquées arbitraires, ex. task_assign).
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => CreateTaskDto)
-  Tasks: CreateTaskDto[];
-
-  @IsBoolean()
-  @IsNotEmpty()
-  isPublish: boolean;
+  @IsObject()
+  practicalInfo?: Record<string, unknown> | null;
 }

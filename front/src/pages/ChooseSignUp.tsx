@@ -20,7 +20,7 @@ const ChooseSignup = () => {
 
           <Link
             to="/auth/signup"
-            state={{role: "organisator"}}
+            state={{ intent: "organizer" }}
             className="
               mt-20 md:mt-16
               px-8 py-4 rounded-lg bg-black text-white
@@ -48,7 +48,7 @@ const ChooseSignup = () => {
 
           <Link
             to="/auth/signup"
-            state={{role: "volunteer"}}
+            state={{ intent: "volunteer" }}
             className="
               mt-20 md:mt-16
               px-8 py-4 rounded-lg bg-green-600 text-white
@@ -63,6 +63,9 @@ const ChooseSignup = () => {
 
       {/* Footer */}
       <div className="py-4 text-center">
+        <p className="text-sm text-gray-600 mb-2">
+          Un seul compte suffit : vous pourrez être bénévole et organiser des événements.
+        </p>
         <p className="text-sm text-gray-600">
           Vous avez déjà un compte ?{" "}
           <Link to="/login" className="font-medium hover:underline">

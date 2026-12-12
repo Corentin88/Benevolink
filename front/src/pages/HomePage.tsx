@@ -1,170 +1,290 @@
-import EventCard from "../components/EventCard";
-import type { IEvent } from "../interfaces/Event";
-import Logo from "../assets/22ee7569-5c84-4a6d-b163-e2aaf9d2b417-Photoroom.png";
-import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import {
+  CalendarCheck,
+  ClipboardList,
+  HandHeart,
+  Compass,
+  ListChecks,
+  Map as MapIcon,
+  MapPin,
+  Plus,
+  RefreshCw,
+  Settings2,
+  SlidersHorizontal,
+  Star,
+  UserCheck,
+} from "lucide-react";
+import HomeTabs from "../components/discovery/HomeTabs";
+import PlaceField, { type PlaceValue } from "../components/discovery/PlaceField";
+import SearchBox from "../components/discovery/SearchBox";
+import Alert from "../components/ui/Alert";
+import Card from "../components/ui/Card";
+import UiEmptyState from "../components/ui/EmptyState";
+import LoadingState from "../components/ui/LoadingState";
+import { buttonClasses } from "../components/ui/button.styles";
 import { useAuthStore } from "../store/auth.store";
-import { useHomePage, usePage } from "../services/hooks/use-event.service";
+import { useHome, useHomeSections } from "../services/hooks/use-discovery.service";
+import type { HomeSection, HomeShortcuts } from "../interfaces/Discovery";
+import { formatMissionWhen } from "../utils/discovery-format";
+import { searchUrl, serializeCriteria } from "../utils/search-criteria";
+import { homeGroup, homeLayout } from "../utils/home-sections";
 
-const HomePage = () => {
-
-    const [activeIndex, setActiveIndex] = useState<number>(0)
-    const [page, setPage] = useState<number>(1)
-    const [textWelcome, setTextWelcome] = useState<string>("Événement à venir")
-
-    const { data: homeData, refetch } = useHomePage()
-    const { data: pageData } = usePage(page)
-
-    const user = useAuthStore((state) => state.user);
-    let isOrga: boolean = false;
-    let isAuth: boolean = false;
-    switch (user?.role) {
-        case "organisator":
-            isAuth = true
-            isOrga = true
-            break;
-
-        case "volunteer":
-            isAuth = true
-            isOrga = false
-            break;
-
-        default:
-            break;
-    }
-
-    const Eventstable: IEvent[] = pageData?.Event ?? [];
-    const EventUpcoming: IEvent[] = homeData?.EventUpcoming ?? [];
-    const EventNeed: IEvent[] = homeData?.EventNeed ?? [];
-    const YourEvent: IEvent[] = homeData?.YourEvent ?? [];
-    const [CarrouselEventCard, setCarrouselCard] = useState<IEvent[]>([])
-    // À chaque nouvelle réponse, le carrousel revient sur les événements à venir
-    const [prevHomeData, setPrevHomeData] = useState<typeof homeData>(undefined)
-    if (homeData !== prevHomeData) {
-        setPrevHomeData(homeData)
-        if (homeData) {
-            setCarrouselCard(EventUpcoming)
-        }
-    }
-
-    useEffect(() => {
-        window.scrollTo({ top: 0, behavior: "smooth" })
-    }, [page])
-
-    useEffect(() => {
-        if (user?.role) {
-            refetch();
-        }
-    }, [user?.role, refetch]);
-
-    return (
-        <div className="HomePage">
-            <div className=" flex items-center justify-center">
-                <div className="presentation flex flex-col items-center text-center gap-2">
-                    <h1 className="text text-black text-3xl"> Donnez votre temps</h1>
-                    <h2 className="text text-green-400 text-3xl"> Changez des vies</h2>
-                    <img
-                        className="img
-                                max-w-full
-                                max-h-50 sm:max-h-70 md:max-h-100 lg:max-h-120
-                                w-auto h-auto
-                                rounded-sm
-                                object-contain"
-                        src={Logo} />
-                    <h3 className="text text-black text-2xl"> L’endroit où l’envie d’aider prend vie, pour faire vivre ensemble chaque événement.</h3>
-                </div>
-            </div>
-
-            <div className=" flex items-center justify-center p-4 gap-8">
-                <div className=" sm:flex-col w-3xl">
-                    <h2 className="text text-black"> Rerchercher un événement : </h2>
-                    <label className="input bg-gray-100 rounded-4xl w-full">
-                        <input type="search" className="text text-gray-500" required placeholder="Ville/Département..." />
-                        <Search color="#000000" />
-                    </label>
-                </div>
-                <button className="btn btn-neutral self-end">Rechercher</button>
-            </div>
-
-            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 gap-4 ${isAuth ? "hidden" : ""}`}>
-                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventUpcoming); setTextWelcome("Événement à venir") }}>Événement à venir</button>
-                <button className="btn btn-neutral" onClick={() => { setCarrouselCard(EventNeed); setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
-            </div>
-
-            <div className={`BoutonAcceuil flex flex-wrap items-center justify-center p-4 join ${isAuth ? "" : "hidden"}`}>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(YourEvent); setTextWelcome(`Vos Événements ${isOrga ? "créés" : ""}`) }}>Vos Événements</button>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventUpcoming); setTextWelcome("Événement à venir") }}>Événement à venir</button>
-                <button className="btn join-item btn-neutral p-6" onClick={() => { setCarrouselCard(EventNeed); setTextWelcome("Événement dans le besoin") }}>Événement dans le besoin</button>
-            </div>
-
-            <div className=" flex flex-col justify-center items-center">
-                <label className=" text-black text-4xl mb-4">
-                    {textWelcome}
-                </label>
-                <div className="carouselItem flex flex-col w-11/12 justify-center">
-                    <div className="carousel rounded-box w-full gap-10">
-                        {
-                            CarrouselEventCard.length === 0 ?
-                                <div className=" flex flex-col items-center w-full">
-                                    <span className="text text-black text-2xl rounded-box border-solid border-2 border-black p-4">
-                                        Aucun évenement à venir
-                                    </span>
-                                </div>
-                                :
-                                CarrouselEventCard.map((Event, index) => (
-                                    <div
-                                        key={index}
-                                        className={"carousel-item"}>
-                                        <EventCard Events={Event} />
-                                    </div>
-                                ))
-
-                        }
-                    </div>
-
-                    {/* à voir pour faire fonctionner les boutons rond */}
-                    <div className="flex justify-center gap-3 py-4">
-                        {
-                            CarrouselEventCard.map((_, index) => (
-                                <button
-                                    key={index}
-                                    onClick={() => setActiveIndex(index)}
-                                    className={`h-3 w-3 rounded-full transition
-                                    ${activeIndex === index
-                                            ? "bg-green-600 scale-110"
-                                            : "bg-gray-300 hover:bg-green-400"
-                                        }`}
-                                />
-                            ))
-                        }
-                    </div>
-                </div>
-
-            </div>
-
-            <div className="flex flex-wrap justify-center items-center gap-30 m-2.5">
-                {
-                    Eventstable.length > 0 && Eventstable.map((item, index) => {
-                        return <EventCard key={index} Events={item} />
-                    })
-                }
-            </div>
-
-            <div className="join flex items-center justify-center py-4">
-                {Array.from({ length: pageData?.totalPages ?? 1 }, (_, i) => i + 1).map(p => (
-                    <button
-                        key={p}
-                        onClick={() => setPage(p)}
-                        className={`join-item btn ${page === p ? "btn-active" : ""}`}
-                    >
-                        {p}
-                    </button>
-                ))}
-            </div>
-
-        </div>
-
-    )
+interface Shortcut {
+  key: string;
+  label: string;
+  count: number;
+  to: string;
+  icon: ReactNode;
 }
+
+function shortcutList(s: HomeShortcuts): Shortcut[] {
+  const icon = "h-4 w-4";
+  return [
+    { key: "managed", label: "Mes événements à venir", count: s.managedEvents, to: "/mes-evenements", icon: <CalendarCheck className={icon} aria-hidden="true" /> },
+    { key: "decide", label: "Candidatures à traiter", count: s.managedToDecide, to: s.decideEventId ? `/event/${s.decideEventId}/candidatures` : "/mes-evenements", icon: <ClipboardList className={icon} aria-hidden="true" /> },
+    { key: "attendance", label: "Présences à enregistrer", count: s.attendanceToRecord, to: s.attendanceEventId ? `/event/${s.attendanceEventId}/presences` : "/mes-evenements", icon: <UserCheck className={icon} aria-hidden="true" /> },
+    { key: "apps", label: "Mes candidatures", count: s.myApplications, to: "/mes-candidatures", icon: <ListChecks className={icon} aria-hidden="true" /> },
+    { key: "offers", label: "Propositions de place", count: s.offers, to: "/mes-candidatures", icon: <HandHeart className={icon} aria-hidden="true" /> },
+    { key: "reconf", label: "Reconfirmations à faire", count: s.reconfirmations, to: "/mes-reconfirmations", icon: <RefreshCw className={icon} aria-hidden="true" /> },
+    { key: "reviews", label: "Évaluations à faire", count: s.reviewsToDo, to: "/mon-engagement/evaluations", icon: <Star className={icon} aria-hidden="true" /> },
+  ].filter((item) => item.count > 0);
+}
+
+const SLOGAN = "L’endroit où l’envie d’aider prend vie, pour faire vivre ensemble chaque événement.";
+/** Mise en valeur typographique seulement : le texte affiché reste exactement le slogan. */
+const HIGHLIGHT = "prend vie";
+const SLOGAN_PARTS = SLOGAN.split(HIGHLIGHT) as [string, string];
+
+/**
+ * Présentation Bénévolink : logo animé (entrée + reflet, joués une fois, index.css) et slogan.
+ * Mobile : empilés et centrés ; à partir de sm : logo à gauche, slogan à droite.
+ */
+const HomeHero = () => (
+  <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:gap-8 sm:text-left">
+    <h1 className="bl-hero-logo shrink-0">
+      <span className="bl-hero-shine relative block aspect-[3/2] w-44 overflow-hidden sm:w-56 lg:w-64">
+        {/* Logo carré à marges transparentes : cadrage 3:2 centré sur le dessin */}
+        <img src="/logo.png" alt="Bénévolink" width={1024} height={1024} className="h-full w-full object-cover" />
+      </span>
+    </h1>
+    <div className="bl-hero-slogan flex min-w-0 flex-col items-center gap-3 sm:items-start">
+      <span aria-hidden="true" className="h-1 w-12 rounded-full bg-brand-600" />
+      <p className="max-w-xl text-balance text-[1.35rem] font-semibold leading-snug tracking-tight text-ink sm:text-2xl lg:text-[1.75rem]">
+        {SLOGAN_PARTS[0]}
+        <span className="text-brand-700">{HIGHLIGHT}</span>
+        {SLOGAN_PARTS[1]}
+      </p>
+    </div>
+  </div>
+);
+
+/** Accueil de découverte : recherche, raccourcis du compte, « À découvrir » en onglets, suivi, thèmes. */
+const HomePage = () => {
+  const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const [query, setQuery] = useState("");
+  const [place, setPlace] = useState<PlaceValue | null>(null);
+  const home = useHome({ lat: place?.lat, lng: place?.lng });
+  const data = home.data;
+
+  // Sections annoncées par l'API : seules celles affichées en cartes sont chargées (les thèmes
+  // ne sont que des liens vers la recherche complète)
+  const allKeys = useMemo(() => [...(data?.sections ?? []).map((s) => s.key), ...(data?.pending ?? [])], [data]);
+  const pendingCards = (data?.pending ?? []).filter((k) => homeGroup(k) !== "themes");
+  const more = useHomeSections(pendingCards, { lat: place?.lat, lng: place?.lng }, home.isSuccess);
+
+  const byKey = useMemo(() => {
+    const map = new Map<string, HomeSection>();
+    for (const s of [...(data?.sections ?? []), ...(more.data?.sections ?? [])]) map.set(s.key, s);
+    return map;
+  }, [data, more.data]);
+  const layout = useMemo(() => {
+    const titles = new Map<string, string>((data?.availableSections ?? []).map((a) => [a.key, a.title]));
+    for (const [key, s] of byKey) titles.set(key, s.title);
+    return homeLayout(allKeys, titles);
+  }, [allKeys, byKey, data?.availableSections]);
+
+  const goSearch = (text: string) => {
+    const params = serializeCriteria({
+      q: text,
+      ...(place ? { lat: place.lat, lng: place.lng, place: place.label, radius: 20 } : {}),
+    });
+    navigate(`/recherche${params.toString() ? `?${params}` : ""}`);
+  };
+
+  const loadingMore = pendingCards.length > 0 && more.isLoading;
+  const shortcuts = data?.shortcuts ? shortcutList(data.shortcuts) : [];
+  const next = data?.nextMission;
+  const nothing = !!data && allKeys.length === 0;
+  const linkClass =
+    "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500";
+
+  return (
+    <div className="px-4 py-6 sm:py-8">
+      <div className="mx-auto flex max-w-6xl flex-col gap-10">
+        <section
+          aria-label="Rechercher une mission"
+          className="relative overflow-hidden rounded-3xl border border-line bg-surface px-4 py-7 shadow-card sm:px-10 sm:py-10"
+        >
+          {/* Halo très léger derrière le logo (aucun grand dégradé) */}
+          <span aria-hidden="true" className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-brand-100/60 blur-3xl" />
+          <div className="relative flex flex-col gap-7">
+            <HomeHero />
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-gray-50/70 p-3 sm:p-4">
+              <SearchBox value={query} onChange={setQuery} onSubmit={goSearch} />
+              <PlaceField value={place} onChange={setPlace} />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Link to="/recherche" className={linkClass} data-cy="home-search-link">
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  Recherche avec filtres
+                </Link>
+                <Link to="/geo-localisation" className={linkClass} data-cy="home-map-link">
+                  <MapIcon className="h-4 w-4" aria-hidden="true" />
+                  Voir la carte
+                </Link>
+                {data?.location?.label && (
+                  <span className="flex items-center gap-1.5 text-xs text-ink-muted sm:ml-auto" data-cy="home-location">
+                    <MapPin className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
+                    Suggestions autour de {data.location.label}
+                    {data.location.source === "place" && " (votre lieu principal)"}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {home.isLoading && <LoadingState label="Chargement des suggestions…" className="py-10" />}
+        {home.isError && (
+          <Alert>
+            Les suggestions n'ont pas pu être chargées.{" "}
+            <button type="button" onClick={() => home.refetch()} className="font-medium underline">
+              Réessayer
+            </button>
+          </Alert>
+        )}
+
+        {data && user && (shortcuts.length > 0 || data.shortcuts?.canCreateEvent || next) && (
+          <section aria-labelledby="home-shortcuts" className="flex flex-col gap-3">
+            <h2 id="home-shortcuts" className="sr-only">
+              Vos raccourcis
+            </h2>
+            {next && (
+              <Card as="div" className="flex flex-wrap items-center justify-between gap-3 border-brand-200 bg-brand-50/50" data-cy="next-mission">
+                <div className="flex min-w-0 items-center gap-3">
+                  <CalendarCheck className="h-6 w-6 shrink-0 text-brand-600" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium uppercase tracking-wide text-brand-700">Votre prochaine mission</p>
+                    <p className="truncate text-sm font-semibold text-ink">
+                      {next.taskName} · {next.eventName}
+                    </p>
+                    <p className="text-xs text-ink-muted">{formatMissionWhen(next.start, next.end, next.timezone)}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/mes-engagements" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+                    Mes engagements
+                  </Link>
+                  <Link to={`/event/${next.eventId}`} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                    Voir l'événement
+                  </Link>
+                </div>
+              </Card>
+            )}
+            <ul className="flex flex-wrap gap-2">
+              {shortcuts.map((s) => (
+                <li key={s.key}>
+                  <Link
+                    to={s.to}
+                    className="ds-motion inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-medium text-ink shadow-card hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  >
+                    <span className="text-brand-600">{s.icon}</span>
+                    {s.label}
+                    <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-700">{s.count}</span>
+                  </Link>
+                </li>
+              ))}
+              {data.shortcuts?.canCreateEvent && (
+                <li>
+                  <Link to="/event/create" className={buttonClasses({ variant: "primary", size: "md" })}>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Créer un événement
+                  </Link>
+                </li>
+              )}
+            </ul>
+          </section>
+        )}
+
+        {data && (
+          <div className="flex flex-col gap-10" data-cy="home-sections">
+            <HomeTabs
+              dataCy="home-discover"
+              title="À découvrir"
+              description={
+                data.personalized
+                  ? "Une sélection selon votre profil, votre zone et les besoins du moment."
+                  : "Les événements et missions qui ont besoin de bénévoles."
+              }
+              tabs={layout.discover}
+              sections={byKey}
+              loading={loadingMore}
+              failed={more.isError}
+            />
+            {user && (
+              <HomeTabs
+                dataCy="home-personal"
+                title="Votre suivi"
+                description="Vos favoris, les associations que vous suivez et vos recherches enregistrées."
+                tabs={layout.personal}
+                sections={byKey}
+                loading={loadingMore}
+                failed={more.isError}
+              />
+            )}
+            {layout.themes.length > 0 && (
+              <section aria-labelledby="home-themes" className="flex flex-col gap-3" data-cy="home-themes">
+                <h2 id="home-themes" className="text-lg font-semibold tracking-tight text-ink">
+                  Explorer par thème
+                </h2>
+                <ul className="flex flex-wrap gap-2">
+                  {layout.themes.map((t) => (
+                    <li key={t.key}>
+                      <Link
+                        to={searchUrl(t.criteria)}
+                        className="ds-motion inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm text-ink hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                      >
+                        <Compass className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
+                        {t.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        )}
+
+        {nothing && (
+          <UiEmptyState
+            title="Rien à proposer pour le moment"
+            description="Aucun événement ni mission ne correspond à votre zone pour l'instant. Élargissez la recherche pour découvrir d'autres opportunités."
+            action={{ label: "Parcourir tous les événements", to: "/recherche" }}
+          />
+        )}
+
+        {user && (
+          <div className="flex justify-end border-t border-line pt-4">
+            <Link to="/parametres#accueil" className={linkClass}>
+              <Settings2 className="h-4 w-4" aria-hidden="true" />
+              Personnaliser l'accueil
+            </Link>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export default HomePage;

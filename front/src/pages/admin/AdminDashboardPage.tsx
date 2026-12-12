@@ -1,9 +1,13 @@
 import { Link } from "react-router";
-import { ArrowRight, Building2, Tags, Users } from "lucide-react";
+import { ArrowRight, Building2, Flag, ShieldAlert, Tags, Users } from "lucide-react";
+import { useChatReportSummary } from "../../services/hooks/use-chat-admin.service";
+import { useOpenReportCount } from "../../services/hooks/use-admin-reputation.service";
 import SectionHeader from "../../components/ui/SectionHeader";
 import StatCard from "../../components/ui/StatCard";
 import Card from "../../components/ui/Card";
 import Badge from "../../components/ui/Badge";
+import StorageCard from "./StorageCard";
+import { ClubStatusBadge } from "../../components/ClubBadges";
 import LoadingState from "../../components/ui/LoadingState";
 import { useGetUsers } from "../../services/hooks/use-user.service";
 import { useAdminClubs } from "../../services/hooks/use-club.service";
@@ -21,11 +25,16 @@ const AdminDashboardPage = () => {
   const users = useGetUsers();
   const clubs = useAdminClubs();
   const domains = useGetDomain();
+  // Lot 6d.4 : dossiers de modération en attente (aucun e-mail aux admins)
+  const reports = useOpenReportCount();
+  const chatReports = useChatReportSummary();
 
   const userList = users.data ?? [];
   const clubList = clubs.data ?? [];
   const countByRole = (role: (typeof ROLES)[number]) => userList.filter((u) => u.role === role).length;
-  const publicClubs = clubList.filter((club) => club.is_public).length;
+  const countByStatus = (status: "active" | "archived" | "suspended") =>
+    clubList.filter((club) => club.status === status).length;
+  const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
 
   const recentUsers = [...userList]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
@@ -53,14 +62,34 @@ const AdminDashboardPage = () => {
           label="Associations"
           icon={Building2}
           value={clubs.data ? clubList.length : undefined}
-          detail={clubs.data && `${publicClubs} active${publicClubs > 1 ? "s" : ""} · ${clubList.length - publicClubs} désactivée${clubList.length - publicClubs > 1 ? "s" : ""}`}
+          detail={
+            clubs.data &&
+            [
+              plural(countByStatus("active"), "active"),
+              plural(countByStatus("archived"), "archivée"),
+              plural(countByStatus("suspended"), "suspendue"),
+            ].join(" · ")
+          }
         />
         <StatCard
           label="Domaines d'activité"
           icon={Tags}
           value={domains.data ? domains.data.length : undefined}
         />
+        <Link to="/admin/moderation" className="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <StatCard
+            label="Signalements en attente"
+            icon={Flag}
+            value={reports.data?.open}
+            detail={reports.data && `${reports.data.reviews} contestation(s) · ${reports.data.responses} réponse(s) signalée(s)`}
+          />
+        </Link>
+        <Link to="/admin/signalements-chat" className="rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+          <StatCard label="Signalements du chat" icon={ShieldAlert} value={chatReports.data?.open} detail="En attente d'examen par l'administration" />
+        </Link>
       </section>
+
+      <StorageCard />
 
       {(users.isError || clubs.isError || domains.isError) && (
         <p role="alert" className="mb-6 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
@@ -130,9 +159,7 @@ const AdminDashboardPage = () => {
                       {club.address.city} · créée le {formatDate(club.created_at)}
                     </p>
                   </div>
-                  <Badge tone={club.is_public ? "brand" : "neutral"} dot>
-                    {club.is_public ? "Active" : "Désactivée"}
-                  </Badge>
+                  <ClubStatusBadge status={club.status} />
                 </li>
               ))}
             </ul>

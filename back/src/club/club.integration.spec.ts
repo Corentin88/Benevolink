@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ClubService } from './club.service';
+import { ClubNotificationService } from './club-notification.service';
+import { MailService } from 'src/mail/mail.service';
 import { UserService } from '../user/user.service'; // ← import de la CLASSE
 import { PrismaService } from 'prisma/prisma.service';
 import { AddressService } from '../address/address.service';
@@ -7,6 +9,7 @@ import { DomainService } from '../domain/domain.service';
 import { GeocodingService } from 'src/utils/serviceGeoLoc/geocoding.service';
 import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { user_role } from 'prisma/generated/prisma/client';
+import { ResourceAccessService } from 'src/auth/access/resource-access.service';
 
 // ============================================================
 // MOCKS
@@ -52,12 +55,19 @@ describe('ClubService (intégration)', () => {
         PrismaService, // VRAI Prisma → vraie base de données de test
         AddressService, // VRAI AddressService
         DomainService, // VRAI DomainService
+        ResourceAccessService, // VRAI contrôle des droits
 
         // On utilise la CLASSE comme token (et non une string)
         // C'est comme ça que NestJS identifie ses providers
         {
           provide: UserService, // ← la classe, pas 'UserService'
           useValue: mockUserService, // ← le faux objet
+        },
+        // E-mails simulés : aucun envoi (jalon 2b)
+        ClubNotificationService,
+        {
+          provide: MailService,
+          useValue: { send: jest.fn(), appLink: jest.fn() },
         },
         {
           provide: GeocodingService,
@@ -75,7 +85,9 @@ describe('ClubService (intégration)', () => {
       data: {
         mail: 'test.integration.club@test.fr',
         password: 'hashedpassword123',
-        role: user_role.organisator,
+        role: user_role.volunteer,
+        // Adresse vérifiée : requise pour créer une association (jalon 2b)
+        email_verified_at: new Date(),
       },
     });
     testUserId = testUser.id;
@@ -87,12 +99,7 @@ describe('ClubService (intégration)', () => {
       update: {},
       create: { name: 'Sport' },
     });
-
-    await prisma.domain.upsert({
-      where: { name: 'Autre' },
-      update: {},
-      create: { name: 'Autre' },
-    });
+    // Domaine par défaut « Autre » : garanti par la migration 20261116170000_default_domain
   });
 
   // ──────────────────────────────────────────────────────────
@@ -138,7 +145,6 @@ describe('ClubService (intégration)', () => {
         {
           name: 'Club Intégration Test',
           description: 'Description du club pour le test intégration',
-          is_public: true,
           domains: ['Sport'],
           address: {
             street: 'Rue du Test',
@@ -146,7 +152,6 @@ describe('ClubService (intégration)', () => {
             postal_code: '75001',
             country: 'France',
           },
-          media: [], // vide → image par défaut appliquée par le service
         },
         testUserId,
       );
@@ -157,7 +162,8 @@ describe('ClubService (intégration)', () => {
 
       // Le club a bien été créé
       expect(result.name).toBe('Club Intégration Test');
-      expect(result.is_public).toBe(true);
+      expect(result.status).toBe('active');
+      expect(result.verification).toBe('unverified');
 
       // L'adresse a bien été créée et liée au club
       expect(result.address).toBeDefined();
@@ -167,8 +173,8 @@ describe('ClubService (intégration)', () => {
       expect(result.domain_organization).toHaveLength(1);
       expect(result.domain_organization[0].domain_name).toBe('Sport');
 
-      // L'image par défaut a bien été créée (media était vide)
-      expect(result.media_association).toHaveLength(1);
+      // Plus aucune image externe par défaut : images = téléversement uniquement
+      expect(result.media_association).toHaveLength(0);
 
       // L'utilisateur est bien lié au club
       expect(result.user.id).toBe(testUserId);
@@ -204,7 +210,7 @@ describe('ClubService (intégration)', () => {
       const result = await clubService.findOneByOwner(
         testClubId,
         testUserId, // c'est bien le propriétaire
-        user_role.organisator,
+        user_role.volunteer,
       );
       expect(result).toBeDefined();
     });
@@ -231,11 +237,14 @@ describe('ClubService (intégration)', () => {
 
   // ============================================================
   // TEST 4 — Archiver un club (soft delete)
-  // remove() met is_public à false au lieu de supprimer
+  // remove() archive (status = archived) au lieu de supprimer
   // ============================================================
   describe('remove()', () => {
-    it('devrait archiver le club (is_public = false) sans le supprimer', async () => {
-      await clubService.remove(testClubId, testUserId, user_role.organisator);
+    it('devrait archiver le club (status = archived) sans le supprimer', async () => {
+      await clubService.remove(testClubId, {
+        userId: testUserId,
+        role: user_role.volunteer,
+      });
 
       // On vérifie directement en base que le club existe encore
       const clubEnBase = await prisma.organization.findUnique({
@@ -244,11 +253,12 @@ describe('ClubService (intégration)', () => {
 
       // ── Correction du rouge TypeScript ────────────────────
       // clubEnBase peut être null si le club n'existe pas
-      // On vérifie d'abord qu'il existe, puis on accède à is_public
+      // On vérifie d'abord qu'il existe, puis on accède à status
       expect(clubEnBase).not.toBeNull(); // le club existe toujours ✅
 
       if (clubEnBase) {
-        expect(clubEnBase.is_public).toBe(false); // mais il est archivé ✅
+        expect(clubEnBase.status).toBe('archived'); // mais il est archivé ✅
+        expect(clubEnBase.archived_at).not.toBeNull();
       }
     });
   });

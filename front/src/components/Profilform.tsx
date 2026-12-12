@@ -3,7 +3,6 @@ import type {
   FieldErrors,
   FieldValues,
   Path,
-  PathValue,
   RegisterOptions,
   UseFormRegister,
   UseFormSetValue,
@@ -11,8 +10,6 @@ import type {
 import AddressForm, { Address_Rules } from "./AddressForm";
 import type { Profil } from "../interfaces/Profil";
 import type { Address } from "../interfaces/Address";
-import AddImageModal from "./AddImageModal";
-import { useEffect, useState } from "react";
 
 // Type pour les valeurs du formulaire de profil, sans l'adresse (id est définis côté serveur, latitude et longitude sont calculées)
 export type ProfilFormValues = Omit<Profil, "address"> & {
@@ -25,19 +22,15 @@ interface ProfilFormProps<T extends FieldValues> {
   errors: FieldErrors<T>; // erreurs du formulaire parent
   requireIdentity?: boolean; // si true, le prénom et le nom sont requis
   showAddress?: boolean; // si false, l'adresse n'est pas affichée
-  setValue: UseFormSetValue<T>;
-
+  /** Conservé pour compatibilité des appelants : la photo se gère dans la page de profil */
+  setValue?: UseFormSetValue<T>;
 }
-
-const DEFAULT_IMAGE = "https://static.vecteezy.com/ti/vecteur-libre/p1/2583163-don-charity-volunteer-help-social-avatar-heart-in-thest-silhouette-style-icon-gratuit-vectoriel.jpg";
 
 const ProfilForm = <T extends FieldValues>({
   register,
-  setValue,
   errors,
   requireIdentity = false,
   showAddress = true,
-  profil,
 }: ProfilFormProps<T> & { profil?: Profil }) => {
   // errors.profil ou objet vide pour éviter les crashs
   const profilErrors = ((errors as FieldErrors).profil ?? {}) as Partial<
@@ -51,32 +44,10 @@ const ProfilForm = <T extends FieldValues>({
   const reg = (name: keyof ProfilFormValues, rules: RegisterOptions<T, Path<T>> = {}) =>
     register(`profil.${name}` as Path<T>, rules);
 
-  // valeur du champ photo de profil, typée pour le formulaire parent
-  const setPicture = (url: string, options: Parameters<UseFormSetValue<T>>[2]) =>
-    setValue("profil.profil_picture" as Path<T>, url as PathValue<T, Path<T>>, options);
-
   //prend un label et retourne un objet avec la règle required
   const required = (label: string) => ({
     required: `${label} requis(e)`,
   });
-
-  const [preview, setPreview] = useState<string>(DEFAULT_IMAGE);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-
-  // L'aperçu suit le profil chargé (ajustement pendant le rendu) ; le formulaire est synchronisé dans l'effet
-  const [prevProfil, setPrevProfil] = useState<Profil | undefined>(undefined);
-  if (profil !== prevProfil) {
-    setPrevProfil(profil);
-    setPreview(profil?.profil_picture || DEFAULT_IMAGE);
-  }
-
-  useEffect(() => {
-    const image = profil?.profil_picture || DEFAULT_IMAGE;
-
-    setValue("profil.profil_picture" as Path<T>, image as PathValue<T, Path<T>>, {
-      shouldDirty: false,
-    });
-  }, [profil, setValue]);
 
   return (
 
@@ -85,52 +56,6 @@ const ProfilForm = <T extends FieldValues>({
       <div className="w-full max-w-2xl bg-white text-neutral shadow-xl rounded-2xl p-10 space-y-8">
 
         <div className="space-y-4">
-
-          <label className="text-sm font-semibold text-gray-700">
-            Photo de profil
-          </label>
-
-          <input
-            type="hidden"
-            {...reg("profil_picture")}
-          />
-
-          {/* PREVIEW */}
-          <div className="flex justify-center">
-            <img
-              src={preview}
-              className="w-24 h-24 rounded-full object-cover border"
-            />
-          </div>
-
-
-          {/* bouton ouvrir modal */}
-          <button
-            type="button"
-            className="btn btn-outline w-full"
-            onClick={() => setIsModalOpen(true)}
-          >
-            Ajouter une image
-          </button>
-
-          {/* modal */}
-          <AddImageModal
-            showTitle={false}
-            isOpen={isModalOpen}
-            onClose={() => setIsModalOpen(false)}
-            onAddImage={(image) => {
-              const url = image.url || DEFAULT_IMAGE;
-
-              setPreview(url);
-
-              setPicture(url, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-
-              setIsModalOpen(false);
-            }}
-          />
 
           {/* Prénom */}
           {/* <div className="space-y-2">

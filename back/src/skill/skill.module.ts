@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common';
 import { SkillService } from './skill.service';
-import { SkillController } from './skill.controller';
+import { AdminSkillController, SkillController } from './skill.controller';
 
 @Module({
-  controllers: [SkillController],
+  controllers: [SkillController, AdminSkillController],
   providers: [SkillService],
+  exports: [SkillService],
 })
 export class SkillModule {}

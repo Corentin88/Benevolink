@@ -1,11 +1,15 @@
 import {
-  Controller,
-  Get,
   Body,
-  Param,
-  Req,
-  ParseIntPipe,
+  Controller,
+  Delete,
+  Get,
   NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
 } from '@nestjs/common';
 import { ResourceAccessService } from 'src/auth/access/resource-access.service';
 import { TaskService } from './task.service';
@@ -16,6 +20,11 @@ import type {
 import { Roles } from 'src/utils/decorators/roles.decorators';
 import { user_role } from 'prisma/generated/prisma/enums';
 import { Public } from 'src/utils/decorators/public-decorators';
+import { CreateTaskDto } from './dto/create-task.dto';
+import { UpdateTaskDto } from './dto/update-task.dto';
+import { AddSlotDto } from './dto/add-slot.dto';
+import { UpdateSlotDto } from './dto/update-slot.dto';
+import { VersionQueryDto } from './dto/version-query.dto';
 
 @Controller()
 export class TaskController {
@@ -24,18 +33,8 @@ export class TaskController {
     private readonly resourceAccess: ResourceAccessService,
   ) {}
 
-  // @Post()
-  // create(@Body() createTaskDto: CreateTaskDto) {
-  //   return this.taskService.create(createTaskDto);
-  // }
-
   @Public({
-    allowRoles: [
-      'guest',
-      user_role.admin,
-      user_role.organisator,
-      user_role.volunteer,
-    ],
+    allowRoles: ['guest', user_role.admin, user_role.volunteer],
   })
   @Get('/Task/Event/:eventId/user/')
   findAllTaskOneEventOneUser(
@@ -79,13 +78,66 @@ export class TaskController {
     return this.taskService.findAllTaskOneEvent(eventId);
   }
 
-  // @Patch(':id')
-  // update(@Param('id') id: string, @Body() updateTaskDto: UpdateTaskDto) {
-  //   return this.taskService.update(+id, updateTaskDto);
-  // }
+  // ------------------------------ Gestion (équipe de l'association) ------------------------------
 
-  // @Delete(':id')
-  // remove(@Param('id') id: string) {
-  //   return this.taskService.remove(+id);
-  // }
+  /** Nouvelle tâche avec ses créneaux. */
+  @Roles(user_role.admin, user_role.volunteer)
+  @Post('event/:eventId/tasks')
+  createTask(
+    @Req() req: AuthenticatedRequest,
+    @Param('eventId', ParseIntPipe) eventId: number,
+    @Body() dto: CreateTaskDto,
+  ) {
+    return this.taskService.createTask(eventId, dto, req.user);
+  }
+
+  @Roles(user_role.admin, user_role.volunteer)
+  @Patch('task/:id')
+  updateTask(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTaskDto,
+  ) {
+    return this.taskService.updateTask(id, dto, req.user);
+  }
+
+  @Roles(user_role.admin, user_role.volunteer)
+  @Delete('task/:id')
+  deleteTask(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: VersionQueryDto,
+  ) {
+    return this.taskService.deleteTask(id, query.version, req.user);
+  }
+
+  @Roles(user_role.admin, user_role.volunteer)
+  @Post('task/:id/slots')
+  addSlot(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AddSlotDto,
+  ) {
+    return this.taskService.addSlot(id, dto, req.user);
+  }
+
+  @Roles(user_role.admin, user_role.volunteer)
+  @Patch('task-slot/:id')
+  updateSlot(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSlotDto,
+  ) {
+    return this.taskService.updateSlot(id, dto, req.user);
+  }
+
+  @Roles(user_role.admin, user_role.volunteer)
+  @Delete('task-slot/:id')
+  deleteSlot(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: VersionQueryDto,
+  ) {
+    return this.taskService.deleteSlot(id, query.version, req.user);
+  }
 }

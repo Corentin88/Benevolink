@@ -19,17 +19,28 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-strict}
-      MS_NAME: ${MS_NAME:-app}
-      NATS_LOGS_ENABLED: ${NATS_LOGS_ENABLED:-false}
-      NATS_URL: ${NATS_URL:-nats://host.docker.internal:4222}
-    ports:
-      - "${BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-3000}:3000"
+      # Seul proxy dont X-Forwarded-For est cru (limitation de fréquence par visiteur) : le nginx du
+      # frontend, désigné par son nom de conteneur (unique sur l'hôte ; un nom de service pourrait
+      # être repris par un autre projet du réseau partagé sgbd_default)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-benevolink-frontend-1}
+      # Lot 7g : fichiers privés (volume persistant) et antivirus du réseau interne
+      FILE_STORAGE_DIR: /data/files
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      CLAMAV_CONCURRENCY: ${CLAMAV_CONCURRENCY:-2}
+      # Alerte d'occupation du disque du stockage (journal + GET /admin/storage)
+      STORAGE_ALERT_PERCENT: ${STORAGE_ALERT_PERCENT:-80}
+    volumes:
+      - files:/data/files
+    # AUCUN port publié : l'API est jointe par le navigateur via le proxy nginx du frontend
+    # (/api/ → backend:3000), sur le réseau interne. Évite aussi tout conflit sur le port 3000
+    # de l'hôte avec un autre projet.
     networks:
       - default
       - sgbd
     healthcheck:
-      # Vivacité HTTP : toute réponse < 500 (y compris 401 sur une route protégée)
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      # Vivacité HTTP : GET /health public, 200 attendu (aucun accès à la base)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -40,7 +51,9 @@ services:
       context: ./front
       dockerfile: dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+        # URL relative : même origine que la page (http://127.0.0.1 ou http://localhost),
+        # relayée par nginx vers le backend (voir front/nginx.conf)
+        VITE_API_URL: ${VITE_API_URL:-/api}
     restart: unless-stopped
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-80}:80"
@@ -54,6 +67,44 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # Lot 7g : antivirus ClamAV auto-hébergé (gratuit). Réseau interne seulement : AUCUN port publié.
+  # Signatures mises à jour automatiquement (freshclam intégré à l'image), conservées sur volume.
+  # Indisponible = fichiers maintenus en quarantaine ; le chat textuel reste disponible.
+  clamav:
+    image: clamav/clamav:1.4.3
+    restart: unless-stopped
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      # Premier démarrage : téléchargement des signatures
+      start_period: 300s
+
+  # Serveur SMTP de développement (facultatif) : docker compose --profile mail up -d mailpit
+  # Interface web : http://127.0.0.1:8026 ; backend Docker : SMTP_HOST=mailpit SMTP_PORT=1025
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    profiles: ["mail"]
+    restart: "no"
+    ports:
+      - "127.0.0.1:1026:1025"
+      - "127.0.0.1:8026:8025"
+    networks:
+      - default
+
+volumes:
+  # Pièces jointes privées (jamais servies directement) : quarantaine, fichiers, preuves
+  files:
+  # Signatures antivirus
+  clamav-db:
 
 networks:
   sgbd:

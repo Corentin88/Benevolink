@@ -52,11 +52,15 @@ export class AuthGuard implements CanActivate {
 
     // Jeton bien signé mais révoqué (compte supprimé, rôle modifié, déconnexion) :
     // traité comme absent sur une route publique, refusé ailleurs.
-    if (!(await this.sessionService.isActive(payload))) {
+    const session = await this.sessionService.isActive(payload);
+    if (!session) {
       if (isPublic) return true;
       throw new UnauthorizedException('Session révoquée');
     }
-    request.user = payload;
+    request.user = {
+      ...payload,
+      emailVerified: session.emailVerified === true,
+    };
 
     // Si route publique avec rôles autorisés
     if (isPublic && allowedRoles?.length) {

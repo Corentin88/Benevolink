@@ -27,7 +27,7 @@ export function useUpdateUserRole() {
     const queryClient = useQueryClient();
 
     return useMutation({
-        mutationFn:({id, role}: {id: number, role: "volunteer" | "organisator" | "admin"}) => UserApi.updateRole(id, role),
+        mutationFn:({id, role}: {id: number, role: "volunteer" | "admin"}) => UserApi.updateRole(id, role),
         onSuccess: (_, variables) => {
             queryClient.invalidateQueries({ queryKey: ["users"] });
             queryClient.invalidateQueries({ queryKey: ["user", variables.id] });
