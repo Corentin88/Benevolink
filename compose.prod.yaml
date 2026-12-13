@@ -1,21 +1,101 @@
-# Bénévolink — surcharge PRODUCTION (VPS Linux). Non utilisée en développement Windows.
-#
-#   docker compose -f compose.yaml -f compose.prod.yaml up -d
-#
-# Stockage des fichiers : bind mount vers un dossier de l'hôte (ext4) au lieu du volume nommé
-# `files`. Le chemin interne reste /data/files (FILE_STORAGE_DIR) : aucun changement applicatif.
-# Préparer le dossier AVANT le premier démarrage (utilisateur `node` de l'image = uid/gid 1000) :
-#
-#   sudo install -d -o 1000 -g 1000 -m 700 /srv/benevolink/storage
-#
-# Les fichiers ne sont jamais servis par nginx : seule l'API y accède, droits vérifiés.
-# Sauvegardes : ops/backup/backup.sh (voir ops/README.md).
+# Stack VPS autonome : docker compose -f compose.prod.yaml up -d
+name: benevolink
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
   backend:
+    <<: *service
+    image: ${BACKEND_IMAGE:?Renseigner BACKEND_IMAGE}
+    env_file:
+      - ${BACKEND_ENV_FILE:-./back/.env.docker}
+    environment:
+      PORT: "3000"
+      FRONTEND_URL: https://${BENEVOLINK_HOST:?Renseigner BENEVOLINK_HOST}
+      APP_URL: https://${BENEVOLINK_HOST:?Renseigner BENEVOLINK_HOST}
+      COOKIE_SECURE: "true"
+      COOKIE_SAME_SITE: strict
+      TRUSTED_PROXIES: benevolink-web
+      MAIL_TRANSPORT: disabled
+      FILE_STORAGE_DIR: /data/files
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      CLAMAV_CONCURRENCY: ${CLAMAV_CONCURRENCY:-2}
+      STORAGE_ALERT_PERCENT: ${STORAGE_ALERT_PERCENT:-80}
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     volumes:
       - type: bind
         source: ${BENEVOLINK_STORAGE_PATH:-/srv/benevolink/storage}
         target: /data/files
         bind:
           create_host_path: false
+    networks: [application, database]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  frontend:
+    <<: *service
+    image: ${FRONTEND_IMAGE:?Renseigner FRONTEND_IMAGE}
+    environment:
+      BENEVO_TRUSTED_PROXY: ${BENEVOLINK_CADDY_TRUSTED_PROXY:?Indiquer l'adresse privée de Caddy}
+      BENEVO_PUBLIC_SCHEME: https
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks:
+      application:
+        aliases: [benevolink-web]
+      edge:
+        aliases: [benevolink-web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  clamav:
+    <<: *service
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.4.7}
+    environment:
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    networks: [application]
+    healthcheck:
+      # FreshClam peut finir avant la création du socket de clamd. Vérifier la révision
+      # chargée et demander le rechargement si la notification initiale a été manquée.
+      test:
+        - CMD-SHELL
+        - >-
+          clamdcheck.sh &&
+          loaded=$$(clamdscan --version) &&
+          stored=$$(freshclam --version) &&
+          { [ "$$loaded" = "$$stored" ] || { clamdscan --reload; exit 1; }; }
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+
+volumes:
+  clamav-db:
+
+networks:
+  # Bridge privé avec sortie Internet pour FreshClam. Aucun port n'est publié.
+  application:
+  database:
+    external: true
+    name: ${BENEVOLINK_DB_NETWORK:-sgbd_default}
+  edge:
+    external: true
+    name: ${BENEVOLINK_EDGE_NETWORK:?Renseigner BENEVOLINK_EDGE_NETWORK}

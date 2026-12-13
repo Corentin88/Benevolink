@@ -66,21 +66,56 @@ Restauration réelle (manuelle, jamais automatique, après accord) :
    temporaire monté sur le volume, `chown -R node:node`.
 5. `docker compose start backend`, contrôle `verify-backup.ps1` sur une nouvelle sauvegarde.
 
-## 4. VPS Linux (préparé, non déployé)
+## 4. VPS Linux
 
-```sh
+Créer la base Bénévolink et son utilisateur dédié sur la MariaDB mutualisée. Restreindre les droits SQL
+à cette base. Placer l’URL SQL et des clés JWT distinctes dans back/.env.docker (chmod 600).
+Configurer les variables de production dans le .env racine, en particulier les images GHCR par digest,
+le domaine public et les réseaux existants. Connecter Caddy au réseau privé de Bénévolink, avec une
+adresse privée stable déclarée dans BENEVOLINK_CADDY_TRUSTED_PROXY. Seuls Caddy et le frontend
+doivent rejoindre ce réseau.
+
+~~~caddyfile
+benevolink.corentin-lanaud-portfolio.fr {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy benevolink-web:8080
+}
+~~~
+
+Le journal d’accès Caddy reste désactivé pour ce site afin de ne pas conserver les paramètres des URL.
+Le nginx de l’application journalise les chemins sans ces paramètres. Caddy relaie les WebSockets.
+
+Avant une mise à jour, sauvegarder la version en cours. Arrêter le backend avant une migration,
+puis exécuter les migrations dans un conteneur ponctuel avec l’image de la version cible.
+
+~~~sh
 sudo install -d -o 1000 -g 1000 -m 700 /srv/benevolink/storage /srv/benevolink/backups
-docker compose -f compose.yaml -f compose.prod.yaml up -d
-BACKUP_DIR=/srv/benevolink/backups sh ops/backup/backup.sh   # cron quotidien conseillé
-```
+docker compose -f compose.prod.yaml config --quiet
+docker compose -f compose.prod.yaml pull
+docker compose -f compose.prod.yaml stop backend
+docker compose -f compose.prod.yaml run --rm --no-deps backend ./node_modules/.bin/prisma migrate deploy
+docker compose -f compose.prod.yaml up -d --wait
+~~~
 
-Restauration sur VPS vierge : installer Docker, le conteneur MariaDB, créer les dossiers ci-dessus,
-restaurer `benevolink.sql` puis `files.tar.gz` dans `/srv/benevolink/storage` (`chown -R 1000:1000`),
-démarrer avec la surcharge de production.
+Conserver les digests de chaque déploiement. Pour revenir à des images précédentes, rétablir leurs
+digests et relancer Compose après vérification de leur compatibilité avec le schéma. Si le schéma
+a changé de manière incompatible, restaurer ensemble la base et les fichiers de la sauvegarde
+correspondant à ces images.
 
-Copie hors serveur : À CONFIGURER (aucune destination définie). Outil libre conseillé : `restic`
-(chiffrement, déduplication, rétention) vers un support que vous possédez (disque externe, NAS,
-autre machine) ; non installé, aucun service payant.
+~~~sh
+BACKUP_DIR=/srv/benevolink/backups sh ops/backup/backup.sh
+~~~
+
+Le script produit un dump SQL, une archive des fichiers hors écritures temporaires et SHA256SUMS.
+Les sauvegardes restent locales. Pour vérifier une restauration, valider SHA256SUMS puis importer
+le dump dans une base vide dédiée. Extraire l’archive avec les droits d’administration du dossier
+de stockage isolé, puis rendre les fichiers accessibles à l’utilisateur du backend (UID/GID 1000).
+Vérifier les références SQL et le téléchargement de fichiers restaurés avant une restauration réelle.
+
+Le Compose de production désactive l’envoi SMTP. Les notifications internes restent disponibles.
+Les parcours nécessitant un e-mail se qualifient avec Mailpit en environnement privé. La recette
+utilise une seed strictement réservée à benevolink_e2e. Le choix du mode d’accès public et des
+comptes de démonstration relève de la politique d’ouverture du site.
 
 ## 5. Environnements de test et recette de bout en bout
 

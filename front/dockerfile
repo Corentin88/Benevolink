@@ -12,17 +12,18 @@ RUN npm ci
 COPY . .
 
 # URL publique de l'API, intégrée au bundle (ne jamais y mettre de secret)
-ARG VITE_API_URL
+ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
 
 RUN npm run build
 
 # Production
-FROM nginx:alpine AS production
+FROM ghcr.io/nginx/nginx-unprivileged:1.31.11-alpine AS production
 
 COPY --from=builder /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 
-EXPOSE 80
+ENV BENEVO_TRUSTED_PROXY=unix: BENEVO_PUBLIC_SCHEME=http NGINX_ENVSUBST_FILTER=^BENEVO_
+EXPOSE 8080
 
 CMD ["nginx", "-g", "daemon off;"]
