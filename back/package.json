@@ -103,5 +103,11 @@
     "transformIgnorePatterns": [
       "node_modules/(?!(@prisma)/)"
     ]
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
   }
 }
