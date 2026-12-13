@@ -1,8 +1,8 @@
 # Intégration continue Bénévolink (monorepo : back, front).
 #
 # - Aucun accès à l'infrastructure locale (MariaDB `db`, volume `sgbd_dpdata`).
-# - La seule base utilisée est une MariaDB éphémère, conteneur de service propre au job
-#   `back-integration`, détruite automatiquement par GitHub Actions en fin de job ; idem pour
+# - La seule base utilisée est une MariaDB éphémère, démarrée dans le job
+#   `back-integration`, supprimée en fin de job ; idem pour
 #   le serveur SMTP de test Mailpit (aucun e-mail ne quitte le runner).
 # - Tous les secrets ci-dessous sont fictifs et réservés à la CI.
 # - Actions officielles épinglées par SHA de commit (tag indiqué en commentaire).
@@ -13,6 +13,11 @@ on:
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publier les images sur GHCR depuis main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +55,10 @@ jobs:
       - run: npm ci
       - name: Génération du client Prisma
         run: npx prisma generate
+      - name: Audit npm
+        run: |
+          npm audit --omit=dev
+          npm audit --audit-level=high
       - name: TypeScript
         run: npm run typecheck
       - name: ESLint
@@ -72,20 +81,6 @@ jobs:
       run:
         working-directory: back
     services:
-      mariadb:
-        image: mariadb:12.1   # Même branche que la MariaDB locale (12.1.x)
-        env:
-          MARIADB_ROOT_PASSWORD: ci-root-password-not-secret
-          MARIADB_DATABASE: benevolink_test
-          MARIADB_USER: benevolink_ci
-          MARIADB_PASSWORD: ci-password-not-secret
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
       # SMTP de test éphémère (lot 5b/5c) : e-mails réellement envoyés puis lus par l'API HTTP.
       # Même version que le service `mailpit` de compose.yaml ; aucun e-mail ne sort du runner.
       mailpit:
@@ -99,9 +94,7 @@ jobs:
           --health-timeout=3s
           --health-retries=30
     env:
-      DATABASE_URL: mysql://benevolink_ci:ci-password-not-secret@127.0.0.1:3306/benevolink_test
-      SECRET_KEY: ci-access-secret-not-a-real-secret
-      REFRESH_SECRET_KEY: ci-refresh-secret-not-a-real-secret
+      DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/prisma_generate
       TIME_ACCESS_TOKEN: 30m
       TIME_REFRESH_TOKEN: 1w
       # Mailpit de test (aucun identifiant SMTP : serveur local sans authentification)
@@ -119,6 +112,31 @@ jobs:
       - run: npm ci
       - name: Génération du client Prisma
         run: npx prisma generate
+      - name: MariaDB isolée et identifiants éphémères
+        run: |
+          root_password=$(openssl rand -hex 32)
+          db_password=$(openssl rand -hex 32)
+          access_secret=$(openssl rand -hex 32)
+          refresh_secret=$(openssl rand -hex 32)
+          for value in "$root_password" "$db_password" "$access_secret" "$refresh_secret"; do
+            echo "::add-mask::$value"
+          done
+          export MARIADB_ROOT_PASSWORD="$root_password" MARIADB_PASSWORD="$db_password"
+          docker run -d --name benevolink-ci-db -p 127.0.0.1:3306:3306 \
+            -e MARIADB_ROOT_PASSWORD -e MARIADB_PASSWORD \
+            -e MARIADB_USER=benevolink_ci -e MARIADB_DATABASE=benevolink_test mariadb:12.1
+          {
+            echo "DATABASE_URL=mysql://benevolink_ci:$db_password@127.0.0.1:3306/benevolink_test"
+            echo "SECRET_KEY=$access_secret"
+            echo "REFRESH_SECRET_KEY=$refresh_secret"
+          } >> "$GITHUB_ENV"
+          for _ in {1..60}; do
+            if docker exec benevolink-ci-db healthcheck.sh --connect --innodb_initialized; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
       - name: Application des migrations versionnées
         run: npx prisma migrate deploy
       - name: Cohérence migrations / schema.prisma
@@ -127,8 +145,8 @@ jobs:
       - name: Disponibilité de Mailpit (60 s max)
         timeout-minutes: 2
         run: |
-          for i in $(seq 1 30); do
-            if curl -fsS "$MAILPIT_API/api/v1/info" > /dev/null               && (exec 3<>/dev/tcp/127.0.0.1/$MAILPIT_SMTP_PORT) 2> /dev/null; then
+          for _ in {1..30}; do
+            if curl -fsS "$MAILPIT_API/api/v1/info" > /dev/null               && (exec 3<>"/dev/tcp/127.0.0.1/$MAILPIT_SMTP_PORT") 2> /dev/null; then
               echo "Mailpit prêt (HTTP et SMTP)"; exit 0
             fi
             sleep 2
@@ -138,6 +156,12 @@ jobs:
       - name: Tests d'intégration
         # Appel direct de Jest : le script npm charge back/.env.test, absent du dépôt
         run: npx jest --ci --config jest.integration.json --runInBand
+      - name: Supprimer la MariaDB de test
+        if: always()
+        run: |
+          if docker container inspect benevolink-ci-db >/dev/null 2>&1; then
+            docker rm -fv benevolink-ci-db
+          fi
 
   # ---------------------------------------------------------------------------
   # Frontend React : qualité, build, Cypress sur API simulées (sans backend)
@@ -165,6 +189,10 @@ jobs:
           key: cypress-${{ runner.os }}-${{ hashFiles('front/package-lock.json') }}
 
       - run: npm ci
+      - name: Audit npm
+        run: |
+          npm audit --omit=dev
+          npm audit --audit-level=high
       - name: TypeScript
         run: npm run typecheck
       - name: ESLint
@@ -198,3 +226,72 @@ jobs:
             ${{ runner.temp }}/vite-preview.log
           if-no-files-found: ignore
           retention-days: 7
+
+  secrets:
+    name: Gitleaks — changements
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Détection avec masquage intégral
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          base="${BASE_SHA:-$(git rev-parse HEAD^)}"
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            git --log-opts="$base..HEAD" --redact=100 --no-banner .
+
+  production:
+    name: Qualifier les images de production
+    needs: [back, back-integration, front, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BACKEND_IMAGE: benevolink-ci-backend
+      FRONTEND_IMAGE: benevolink-ci-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Construire les images
+        run: |
+          docker build --pull -t "$BACKEND_IMAGE" -f back/dockerfile back
+          docker build --pull -t "$FRONTEND_IMAGE" -f front/dockerfile front
+      - name: Qualifier les images
+        run: bash ops/smoke-production.sh
+
+  publication:
+    name: Publier sur GHCR depuis main
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish && github.repository == 'Corentin88/Benevolink'
+    needs: [back, back-integration, front, secrets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BACKEND_IMAGE: benevolink-ci-backend
+      FRONTEND_IMAGE: benevolink-ci-frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Construire et qualifier les images à publier
+        run: |
+          docker build --pull -t "$BACKEND_IMAGE" -f back/dockerfile back
+          docker build --pull -t "$FRONTEND_IMAGE" -f front/dockerfile front
+          bash ops/smoke-production.sh
+      - name: Publier les images et consigner les digests
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for component in backend frontend; do
+            repository="ghcr.io/${GITHUB_REPOSITORY,,}-$component"
+            image="$repository:$GITHUB_SHA"
+            docker tag "benevolink-ci-$component" "$image"
+            docker push "$image"
+            digest=$(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}')
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf -- '- %s (%s@%s)\n' "$image" "$repository" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
