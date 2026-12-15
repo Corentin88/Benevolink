@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { isDemoAddress } from 'src/public-demo/demo-address';
 import { hashSecret } from '../password';
 import { PrismaService } from 'prisma/prisma.service';
 import type { Prisma } from 'prisma/generated/prisma/client';
@@ -129,6 +130,7 @@ export class AccountSecurityService {
         type,
         used_at: null,
         expires_at: { gt: now },
+        user: { demo_key: null },
       },
       data: { used_at: now },
     });
@@ -171,9 +173,9 @@ export class AccountSecurityService {
       const result = await this.prisma.$transaction(async (tx) => {
         const user = await tx.user.findUnique({
           where: { id: userId },
-          select: { mail: true, email_verified_at: true },
+          select: { mail: true, email_verified_at: true, demo_key: true },
         });
-        if (!user || user.email_verified_at) return null;
+        if (!user || user.demo_key || user.email_verified_at) return null;
         await this.invalidateTokens(
           tx,
           userId,
@@ -204,9 +206,10 @@ export class AccountSecurityService {
       await this.lockUser(tx, userId);
       const user = await tx.user.findUnique({
         where: { id: userId },
-        select: { mail: true, email_verified_at: true },
+        select: { mail: true, email_verified_at: true, demo_key: true },
       });
-      if (!user) throw new NotFoundException('Utilisateur introuvable');
+      if (!user || user.demo_key)
+        throw new NotFoundException('Utilisateur introuvable');
       if (user.email_verified_at) {
         throw new ConflictException({
           statusCode: HttpStatus.CONFLICT,
@@ -275,11 +278,12 @@ export class AccountSecurityService {
   async requestPasswordReset(rawMail: string): Promise<void> {
     try {
       const mail = rawMail.trim();
+      if (isDemoAddress(mail)) return;
       const user = await this.prisma.user.findUnique({
         where: { mail },
-        select: { id: true, mail: true },
+        select: { id: true, mail: true, demo_key: true },
       });
-      if (!user) return;
+      if (!user || user.demo_key) return;
       const token = await this.prisma.$transaction(async (tx) => {
         await this.lockUser(tx, user.id);
         const recent = await tx.user_token.count({
@@ -328,6 +332,7 @@ export class AccountSecurityService {
         type: user_token_type.password_reset,
         used_at: null,
         expires_at: { gt: new Date() },
+        user: { demo_key: null },
       },
       select: { id: true },
     });
@@ -393,13 +398,16 @@ export class AccountSecurityService {
     rawMail: string,
   ): Promise<{ pendingMail: string }> {
     const newMail = rawMail.trim();
+    if (isDemoAddress(newMail))
+      throw new BadRequestException('Cette adresse e-mail est réservée.');
     const result = await this.prisma.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
       const user = await tx.user.findUnique({
         where: { id: userId },
-        select: { mail: true },
+        select: { mail: true, demo_key: true },
       });
-      if (!user) throw new NotFoundException('Utilisateur introuvable');
+      if (!user || user.demo_key)
+        throw new NotFoundException('Utilisateur introuvable');
       if (user.mail.toLowerCase() === newMail.toLowerCase()) {
         throw new BadRequestException(
           'La nouvelle adresse est identique à l’adresse actuelle.',
@@ -461,7 +469,11 @@ export class AccountSecurityService {
       where: { token_hash: tokenHash },
       select: { type: true, new_mail: true },
     });
-    if (pending?.type !== user_token_type.email_change || !pending.new_mail) {
+    if (
+      pending?.type !== user_token_type.email_change ||
+      !pending.new_mail ||
+      isDemoAddress(pending.new_mail)
+    ) {
       throw new BadRequestException(INVALID_LINK_MESSAGE);
     }
     const newMail = pending.new_mail;

@@ -253,7 +253,9 @@ export class SavedSearchService {
       where: { id: searchId },
     });
     if (!search) return;
-    const candidates = await this.loader.load({}, now);
+    const candidates = (await this.loader.load({}, now)).filter(
+      (event) => !event.demo,
+    );
     const keys = await this.matches(search.criteria, candidates, now);
     if (keys.size)
       await this.prisma.saved_search_hit.createMany({
@@ -287,7 +289,9 @@ export class SavedSearchService {
     });
     let evaluated = 0;
     if (due.length) {
-      const candidates = await this.loader.load({}, now);
+      const candidates = (await this.loader.load({}, now)).filter(
+        (event) => !event.demo,
+      );
       for (const search of due) {
         try {
           await this.refresh(search, candidates, now);

@@ -112,18 +112,88 @@ le dump dans une base vide dédiée. Extraire l’archive avec les droits d’ad
 de stockage isolé, puis rendre les fichiers accessibles à l’utilisateur du backend (UID/GID 1000).
 Vérifier les références SQL et le téléchargement de fichiers restaurés avant une restauration réelle.
 
-Le Compose de production désactive l’envoi SMTP. Les notifications internes restent disponibles.
-Les parcours nécessitant un e-mail se qualifient avec Mailpit en environnement privé. La recette
-utilise une seed strictement réservée à benevolink_e2e. Le choix du mode d’accès public et des
-comptes de démonstration relève de la politique d’ouverture du site.
+Le Compose de production désactive l’envoi d’e-mails par défaut. Pour utiliser Resend, renseigner
+`MAIL_TRANSPORT=smtp` dans le `.env` racine, puis configurer `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
+`SMTP_USER`, `SMTP_PASSWORD` et `MAIL_FROM` dans le fichier privé `BACKEND_ENV_FILE`. Recréer le
+backend pour appliquer ses variables, puis vérifier les liens de compte et une notification sur
+une boîte de contrôle. Les notifications internes sont disponibles dès le mode `disabled`.
+
+### Démonstration publique
+
+Après la sauvegarde et l’application des migrations de la version cible, exécuter depuis le VPS,
+avec les droits d’exploitation Docker et le backend démarré.
+
+~~~sh
+docker compose -f compose.prod.yaml exec -T backend node dist/src/public-demo/demo-catalog.cli.js initialize
+docker compose -f compose.prod.yaml exec -T backend node dist/src/public-demo/demo-catalog.cli.js initialize --apply
+~~~
+
+Sans `--apply`, la commande affiche le nombre d’événements existants et la liste des dates
+prévues. L’initialisation ajoute les profils fictifs, les associations, les exemples historiques,
+les illustrations et le calendrier. Les identifiants fictifs sont réservés et les comptes de
+démonstration sont bloqués pour les sessions, la récupération et les e-mails. Le badge « Démo »
+identifie les associations et événements fictifs. Les visiteurs peuvent consulter, suivre et mettre
+en favoris. Ils peuvent aussi essayer une candidature depuis un créneau disponible ou complet.
+Le navigateur affiche la réponse simulée sans transmettre de candidature, sans enregistrer
+d’information et sans engagement de bénévolat. Les salons fictifs sont privés.
+
+Commande à exécuter quotidiennement depuis le répertoire du Compose de production, par le futur timer.
+
+~~~sh
+docker compose -f compose.prod.yaml exec -T backend node dist/src/public-demo/demo-catalog.cli.js renew --apply
+~~~
+
+La fenêtre vise 24 événements dans les 30 jours calendaires à Paris. Chaque date renouvelée
+a une clé stable. Une transaction sérialise les commandes et les échecs peuvent être relancés.
+Le renouvellement ajoute au plus 24 événements par exécution, avec deux missions et créneaux
+par événement. En régime quotidien, il ajoute en moyenne environ 24 événements par mois. Les
+nouveaux événements à venir ont des candidatures en attente ou en liste d’attente, des affectations
+fictives et un échange dans leur salon privé. Les créneaux partiellement remplis et les événements
+complets se côtoient. Le même groupe de bénévoles fictifs est réutilisé. Les alertes automatiques
+de recherches et de favoris excluent ces événements. Chaque couverture WebP est plafonnée à
+64 Kio, variantes comprises, soit environ 18 Mio par an au plafond pour les nouveaux événements.
+Les événements expirent selon le cycle de vie normal et leur historique est conservé.
+Le renouvellement enrichit aussi les créneaux futurs encore vides issus de la première version du
+catalogue fictif. Leurs dates et leurs favoris sont conservés.
+
+### Premier compte administrateur et récupération privée
+
+Choisir `action=create` pour créer le premier administrateur. Fournir l’adresse personnelle et un
+mot de passe unique d’au moins 16 caractères. La saisie se fait au terminal, le mot de passe est
+masqué et le JSON est transmis par un tube au conteneur. Exécuter depuis un terminal privé.
+
+~~~sh
+action=create
+python3 -c '
+import getpass, json, sys
+with open("/dev/tty") as tty:
+    def ask(label):
+        print(label, file=sys.stderr, end="", flush=True)
+        return tty.readline().strip()
+    data = {"mail": ask("Adresse e-mail : ")}
+    if sys.argv[1] == "create":
+        data.update(firstName=ask("Prénom : "), lastName=ask("Nom : "))
+    data["password"] = getpass.getpass("Mot de passe : ")
+    if data["password"] != getpass.getpass("Confirmer : "):
+        sys.exit("Les mots de passe diffèrent.")
+    json.dump(data, sys.stdout)
+' "$action" | docker compose -f compose.prod.yaml exec -T backend \
+  node dist/src/public-demo/admin-account.cli.js "$action"
+~~~
+
+À la première connexion, demander la vérification d’adresse depuis le compte. Pour une
+récupération privée, utiliser la même commande avec `action=recover` et l’adresse du compte
+administrateur actif. Cette opération remplace son empreinte Argon2 et révoque ses sessions,
+liens de récupération et jetons d’e-mail en attente. L’adresse et le statut du compte sont conservés.
 
 ## 5. Environnements de test et recette de bout en bout
 
 | Base | Usage | Stockage | Lancement |
 |---|---|---|---|
-| `benevolink` | application (Docker) | volume `benevolink_files` | jamais ciblée par un test, un reset ou une seed |
+| `benevolink` | application (Docker) | volume `benevolink_files` | initialisation publique dédiée en production. Tests, resets et seed de recette exclus |
 | `benevolink_test` | tests d'intégration du back SEULEMENT | aucun | `npm run test:integration` (`back/.env.test`) |
 | `benevolink_e2e` | seed de recette + Cypress de bout en bout | `back/storage/e2e` | `ops/e2e/start-e2e.ps1` |
+| `benevolink_public_demo_test` | validation locale des commandes privées | dossier dédié `public-demo-test` | commandes de démonstration et d’administration avec `--local-test` et un compte SQL dédié |
 
 Le volume `benevolink_files_recette` (ancienne recette sur `benevolink_test`) n'est plus utilisé :
 il est conservé tel quel, sans aucun script qui l'écrive.

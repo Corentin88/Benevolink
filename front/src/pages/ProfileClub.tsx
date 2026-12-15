@@ -173,8 +173,9 @@ const ProfileClub = () => {
   return (
     <div className="min-h-full">
       <PageHeader title={club.name} subtitle="Présentation de l'association" maxWidth="max-w-5xl" backButton={{ label: "Retour" }}>
-        {(club.myRole || showStatus) && (
+        {(club.demo || club.myRole || showStatus) && (
           <div className="flex flex-wrap items-center gap-2">
+            {club.demo && <Badge>Démo</Badge>}
             {club.myRole && <ClubRoleBadge role={club.myRole} />}
             {showStatus && <ClubStatusBadge status={club.status} />}
             {club.myRole && (

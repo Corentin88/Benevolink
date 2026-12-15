@@ -76,6 +76,7 @@ const OrganizationFavoriteCard = ({ organization }: { organization: FollowedOrga
         <p className="text-sm text-ink-muted mt-0.5">{organization.city ?? "Ville non renseignée"}</p>
       </div>
       <div className="flex flex-wrap gap-2">
+        {organization.demo && <Badge>Démo</Badge>}
         {organization.verified && (
           <Badge tone="brand">
             <ShieldCheck className="w-3 h-3" aria-hidden="true" />

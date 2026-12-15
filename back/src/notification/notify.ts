@@ -1,6 +1,7 @@
 import type { Prisma } from 'prisma/generated/prisma/client';
 import type { notification_kind } from 'prisma/generated/prisma/enums';
 import { formatPeriod } from 'src/mail/templates';
+import { isDemoAddress } from 'src/public-demo/demo-address';
 import { loadPreferences, wantsEmail, wantsInApp } from './preferences';
 
 type Tx = Prisma.TransactionClient;
@@ -105,19 +106,27 @@ export async function notify(
     const created = await tx.notification.findMany({
       where: {
         OR: keys.filter((k) => fresh.has(keyOf(k.user_id, k.dedupe_key))),
+        user: { demo_key: null },
       },
-      select: { id: true, user_id: true, dedupe_key: true },
+      select: {
+        id: true,
+        user_id: true,
+        dedupe_key: true,
+        user: { select: { mail: true } },
+      },
     });
-    const outbox = created.map((n) => {
-      const details = fresh
-        .get(keyOf(n.user_id, n.dedupe_key))
-        ?.map((line) => line.slice(0, 300))
-        .slice(0, 4);
-      return {
-        notification_id: n.id,
-        ...(details?.length ? { details } : {}),
-      };
-    });
+    const outbox = created
+      .filter((n) => !isDemoAddress(n.user.mail))
+      .map((n) => {
+        const details = fresh
+          .get(keyOf(n.user_id, n.dedupe_key))
+          ?.map((line) => line.slice(0, 300))
+          .slice(0, 4);
+        return {
+          notification_id: n.id,
+          ...(details?.length ? { details } : {}),
+        };
+      });
     // Unique par notification : une transaction concurrente ne double jamais l'e-mail
     if (outbox.length)
       await tx.email_outbox.createMany({ data: outbox, skipDuplicates: true });

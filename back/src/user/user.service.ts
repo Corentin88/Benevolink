@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -9,6 +10,7 @@ import { AdminUpdateCredentialsDto } from './dto/update-user.dto';
 import { PrismaService } from 'prisma/prisma.service';
 import { user, user_role } from 'prisma/generated/prisma/client';
 import { hashSecret } from 'src/auth/password';
+import { isDemoAddress } from 'src/public-demo/demo-address';
 import { AddressService } from 'src/address/address.service';
 import { AccountSecurityService } from 'src/auth/account-security/account-security.service';
 import {
@@ -39,6 +41,8 @@ export class UserService {
    * vérification est envoyé sans bloquer la réponse.
    */
   async create(body: CreateUserDto): Promise<SafeUser> {
+    if (isDemoAddress(body.mail))
+      throw new BadRequestException('Cette adresse e-mail est réservée.');
     // Destructure pour séparer les champs qui nécessitent un traitement particulier (password et profil) du reste des champs
     const { password, profil, ...rest } = body;
 
@@ -137,6 +141,9 @@ export class UserService {
     dto: AdminUpdateCredentialsDto,
   ): Promise<SafeUser> {
     const current = await this.findOne(id);
+    if (current.demo_key) throw new ForbiddenException('Ce compte est fictif.');
+    if (dto.mail && isDemoAddress(dto.mail))
+      throw new BadRequestException('Cette adresse e-mail est réservée.');
     const data: {
       mail?: string;
       password?: string;
@@ -197,7 +204,8 @@ export class UserService {
   } // Les jetons d'accès émis avec l'ancien rôle sont refusés par l'AuthGuard (SessionService) :
   // le client doit rafraîchir sa session et reçoit alors un jeton portant le nouveau rôle.
   async updateRole(id: number, role: user_role): Promise<SafeUser> {
-    await this.findOne(id);
+    if ((await this.findOne(id)).demo_key)
+      throw new ForbiddenException('Ce compte est fictif.');
     return this.prismaService.user.update({
       where: { id },
       data: { role },

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
+import { isDemoAddress } from 'src/public-demo/demo-address';
 import type { MailConfig } from './mail.config';
 import type { RenderedMail } from './templates/layout';
 
@@ -93,6 +94,7 @@ export class MailService {
    * `messageId` stable : un serveur qui reçoit deux fois le même message peut le dédoublonner.
    */
   async deliver(to: string, mail: RenderedMail, messageId: string) {
+    if (isDemoAddress(to)) throw new MailDeliveryError('DEMO_RECIPIENT');
     if (!this.transporter) throw new MailDeliveryError('MAIL_DISABLED');
     try {
       await this.transporter.sendMail({
@@ -112,7 +114,7 @@ export class MailService {
 
   /** Envoie un e-mail ; renvoie false si l'envoi a échoué ou est désactivé. Ne lève jamais. */
   async send(to: string, mail: RenderedMail): Promise<boolean> {
-    if (!this.transporter) return false;
+    if (!this.transporter || isDemoAddress(to)) return false;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await this.transporter.sendMail({

@@ -47,6 +47,7 @@ export const SLOT_CONTEXT = {
           id: true,
           name: true,
           status: true,
+          demo_key: true,
           timezone: true,
           organization: { select: { status: true } },
         },
@@ -76,6 +77,7 @@ export async function loadSlot(slotId: number, db: Db) {
 export function assertSlotActive(slot: SlotContext) {
   const { event } = slot.task;
   if (
+    event.demo_key ||
     !LISTED_EVENT_STATUSES.includes(event.status) ||
     (event.organization &&
       event.organization.status !== organization_status.active)

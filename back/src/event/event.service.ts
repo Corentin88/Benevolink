@@ -66,6 +66,7 @@ const ORGANIZATION_PUBLIC_OMIT = {
   suspension_reason: true,
   suspended_at: true,
   archived_at: true,
+  demo_key: true,
 } as const;
 
 /**
@@ -124,7 +125,11 @@ const emptyApplicationCounts = (): ApplicationCounts => ({
 });
 
 function withVolunteerCounts<
-  E extends { task: EventTask[]; organization?: { name: string } | null },
+  E extends {
+    task: EventTask[];
+    demo_key?: string | null;
+    organization?: { name: string } | null;
+  },
 >(event: E) {
   let numberOfVolunteer = 0;
   let maxVolunteer = 0;
@@ -133,9 +138,10 @@ function withVolunteerCounts<
     numberOfVolunteer += task._count.task_assign;
   }
   const now = new Date();
-  const { task: rawTasks, ...rest } = event;
+  const { task: rawTasks, demo_key, ...rest } = event;
   return {
     ...rest,
+    demo: !!demo_key,
     task: (rawTasks as E['task'][number][]).map((task) =>
       presentTask(task, now),
     ),
@@ -1055,12 +1061,18 @@ export class EventService {
       },
     });
     const { practical_info: practicalRaw, ...eventFields } = eventData;
+    const demoApplications = event.demo_key
+      ? await this.prismaService.user_apply_task.count({
+          where: { task: { event_id: id }, user: { demo_key: { not: null } } },
+        })
+      : undefined;
     return {
       ...withVolunteerCounts({
         ...eventFields,
         organization,
       }),
       practicalInfo: readPractical(practicalRaw),
+      demoApplications,
       media,
       canManage,
       // Lot 7f : capacités événementielles du compte (navigation ; l'API revérifie chaque action)

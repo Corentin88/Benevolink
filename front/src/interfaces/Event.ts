@@ -20,6 +20,8 @@ export interface IEvent{
     id : number;
     media_association: Image[];
     name : string;
+    demo?: boolean;
+    demoApplications?: number;
     description : string;
     start : Date;
     end : Date;

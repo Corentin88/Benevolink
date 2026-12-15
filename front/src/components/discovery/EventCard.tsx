@@ -79,6 +79,7 @@ const EventCard = ({ event, variant = "standard", className = "", onHover }: Eve
             {event.name}
           </Link>
         </h3>
+        {event.demo && <Badge className="self-start">Démo</Badge>}
         {event.organization && (
           <Link
             to={`/club/${event.organization.id}`}

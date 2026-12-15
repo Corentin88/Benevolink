@@ -156,6 +156,36 @@ describe("Fiche événement (rendu, API simulées)", () => {
     cy.contains("button", "Copier").should("be.visible");
   });
 
+  it("simule les candidatures d’un visiteur sur les créneaux libres et complets sans envoi", () => {
+    const start = "2030-12-05T09:00:00.000Z";
+    const end = "2030-12-05T13:00:00.000Z";
+    cy.intercept({ method: "GET", url: "**/[Ee]vent/9", resourceType: "xhr" }, {
+      body: {
+        ...event, start, end, demo: true, demoApplications: 5,
+        task: [{
+          id: 32, name: "Accueil", description: "Orienter le public", type: "during", status: "in_progress", start, end, skills: [],
+          slots: [{ id: 61, start, end: "2030-12-05T11:00:00.000Z", status: "open", capacity: 4, assigned: 2, remaining: 2, waitlist: 0, availability: "open" },
+            { id: 62, start: "2030-12-05T11:00:00.000Z", end, status: "open", capacity: 4, assigned: 4, remaining: 0, waitlist: 1, availability: "full" }],
+        }],
+      },
+    });
+    cy.intercept("POST", "**/task-slot/**", () => {
+      throw new Error("Une candidature simulée a envoyé une requête.");
+    });
+    cy.visit("/event/9");
+    cy.contains("h1", "Festival du livre").should("be.visible");
+    cy.contains("Démo").should("be.visible");
+    cy.contains("5 candidatures fictives").should("be.visible");
+    cy.get("[data-cy=demo-apply]").first().click();
+    cy.contains("button", "Lancer la simulation").click();
+    cy.get("[data-cy=demo-apply-result]").should("contain", "votre candidature serait acceptée");
+    cy.focused().should("have.text", "Fermer");
+    cy.get("[role=dialog]").contains("button", "Fermer").click();
+    cy.get("[data-cy=demo-apply]").last().click();
+    cy.contains("button", "Lancer la simulation").click();
+    cy.get("[data-cy=demo-apply-result]").should("contain", "liste d’attente");
+  });
+
   it("agrandit la galerie et navigue au clavier", () => {
     cy.visit("/event/9");
     cy.get("[data-cy=event-gallery]").find("button[aria-label='Agrandir la photo']").click();

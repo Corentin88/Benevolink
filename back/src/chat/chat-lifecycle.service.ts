@@ -213,6 +213,7 @@ export class ChatLifecycleService implements OnModuleInit, OnModuleDestroy {
       where: {
         id: { in: [...perUser.keys()] },
         deleted_at: null,
+        demo_key: null,
         email_verified_at: { not: null },
       },
       select: { id: true },

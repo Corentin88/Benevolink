@@ -87,6 +87,23 @@ describe('MailService', () => {
   });
 
   describe('envoi', () => {
+    it('écarte les destinataires fictifs avant toute tentative SMTP', async () => {
+      const sendMail = jest.fn();
+      const mail = new MailService(config(), {
+        sendMail,
+      } as unknown as Transporter);
+      const message = emailVerificationMail({ url: LINK });
+      const recipient = 'participant@DEMO.BENEVOLINK.INVALID';
+      await expect(mail.send(recipient, message)).resolves.toBe(false);
+      await expect(
+        mail.deliver(recipient, message, 'test'),
+      ).rejects.toMatchObject({
+        code: 'DEMO_RECIPIENT',
+      });
+      expect(sendMail).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
     it('jsonTransport : expéditeur, destinataire, sujet, HTML et texte', async () => {
       const transporter = createTransport({ jsonTransport: true });
       const sendMail = jest.spyOn(transporter, 'sendMail');
