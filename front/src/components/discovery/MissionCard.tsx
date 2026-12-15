@@ -47,6 +47,7 @@ const MissionCard = ({ mission, className = "" }: { mission: MissionCardData; cl
           {mission.name}
         </Link>
       </h3>
+      {mission.event.demo && <Badge className="self-start">Démo</Badge>}
       <p className="truncate text-xs text-ink-muted">
         {mission.event.name}
         {mission.event.organization && (

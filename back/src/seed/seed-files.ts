@@ -68,10 +68,13 @@ function svg(
     return `<circle cx="${rng.int(0, width)}" cy="${rng.int(0, height)}" r="${r}" fill="${accent}" opacity="${(0.15 + rng.next() * 0.3).toFixed(2)}"/>`;
   }).join('');
   const size = Math.round(Math.min(width, height) / (label.length > 4 ? 9 : 3));
+  const text = label
+    ? `<text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="${size}" fill="${dark}">${escapeXml(label)}</text>`
+    : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light}"/><stop offset="1" stop-color="#FFFFFF"/></linearGradient></defs>
 <rect width="100%" height="100%" fill="url(#g)" ${round ? `rx="${width / 2}"` : ''}/>${shapes}
-<text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="${size}" fill="${dark}">${escapeXml(label)}</text>
+${text}
 </svg>`;
 }
 

@@ -58,6 +58,7 @@ export interface OrganizationRef {
 export interface EventCardData {
   id: number;
   name: string;
+  demo?: boolean;
   status: "published" | "in_progress" | "end" | "cancelled";
   start: string | null;
   end: string | null;
@@ -106,6 +107,7 @@ export interface MissionCardData {
   event: {
     id: number;
     name: string;
+    demo?: boolean;
     timezone: string;
     types: string[];
     organization: OrganizationRef | null;
@@ -157,6 +159,7 @@ export interface MapPoint {
   lat: number;
   lng: number;
   name: string;
+  demo?: boolean;
   urgency: Urgency;
   freeSeats: number;
   specificAddress: boolean;
@@ -238,6 +241,7 @@ export interface FavoriteIds {
 export type FavoriteTab = "events" | "missions" | "organizations";
 
 export interface FollowedOrganization {
+  demo?: boolean;
   id: number;
   name: string;
   city: string | null;

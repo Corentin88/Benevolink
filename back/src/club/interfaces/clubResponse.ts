@@ -8,6 +8,7 @@ import type { OrganizationMemberRole } from 'src/auth/access/resource-access.ser
 export interface ClubResponse {
   id: number;
   name: string;
+  demo?: boolean;
   description: string | null;
   status: organization_status;
   verification: organization_verification;

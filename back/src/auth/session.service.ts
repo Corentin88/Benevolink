@@ -69,11 +69,13 @@ export class SessionService {
         refreshToken: true,
         email_verified_at: true,
         suspended_at: true,
+        demo_key: true,
       },
     });
 
     if (
       !account ||
+      account.demo_key ||
       account.role !== payload.role ||
       !account.refreshToken ||
       typeof payload.sv !== 'string' ||

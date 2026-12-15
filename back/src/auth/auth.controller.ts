@@ -118,10 +118,10 @@ export class AuthController {
       );
       // Compte inconnu : même vérification Argon2 (empreinte factice), même délai, même erreur
       const valid = await this.authService.verifyLoginPassword(
-        user?.password,
+        user?.demo_key ? undefined : user?.password,
         body.password,
       );
-      if (!user || !valid) throw new Error();
+      if (!user || user.demo_key || !valid) throw new Error();
       // Lot 7i : suspension individuelle — révélée seulement après un mot de passe correct
       if (user.suspended_at) throw accountSuspended();
 
@@ -170,6 +170,7 @@ export class AuthController {
       // get user info from if in the token payload
       const user = await this.userService.findOne(payloadRefresh.userId);
       if (!user) throw new NotFoundException('User not found');
+      if (user.demo_key) throw new Error('Demo account');
       if (!user.refreshToken) throw new Error('No refresh token in user'); // gérer le null
       if (user.suspended_at) throw new Error('Account suspended');
       // compare the token with the hashed refreshToken in DB for this user.id

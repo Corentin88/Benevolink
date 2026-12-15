@@ -3,6 +3,7 @@
  * Vrais AuthGuard/RolesGuard/ThrottlerGuard/ValidationPipe et AuthController ;
  * services simulés (aucun accès base, aucun envoi d'e-mail).
  */
+import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -105,6 +106,29 @@ describe('Sécurité du compte (HTTP)', () => {
   });
 
   afterEach(() => app.close());
+
+  it('refuse la connexion au compte fictif avec la même réponse qu’à une adresse inconnue', async () => {
+    userService.findByEmailOrThrow.mockResolvedValueOnce({
+      id: 8,
+      role: user_role.volunteer,
+      password: 'empreinte-simulée',
+      demo_key: 'benevole-fictif',
+    });
+    const body = {
+      mail: 'benevole@demo.benevolink.invalid',
+      password: randomBytes(16).toString('base64url'),
+    };
+    const demo = await http().post('/auth/login').send(body).expect(400);
+    userService.findByEmailOrThrow.mockResolvedValueOnce(null);
+    const unknown = await http().post('/auth/login').send(body).expect(400);
+    expect(demo.body).toEqual(unknown.body);
+    expect(authService.verifyLoginPassword).toHaveBeenNthCalledWith(
+      1,
+      undefined,
+      body.password,
+    );
+    expect(authService._createUserTokens).not.toHaveBeenCalled();
+  });
 
   describe('POST /auth/verify-email/send (connecté)', () => {
     it('401 sans jeton', async () => {

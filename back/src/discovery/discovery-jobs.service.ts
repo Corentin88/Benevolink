@@ -83,7 +83,7 @@ export class DiscoveryJobsService implements OnModuleInit, OnModuleDestroy {
         slot: {
           status: task_slot_status.open,
           start: { gt: now },
-          task: { event: DISCOVERABLE },
+          task: { event: { ...DISCOVERABLE, demo_key: null } },
         },
       },
       select: {
@@ -180,6 +180,7 @@ export class DiscoveryJobsService implements OnModuleInit, OnModuleDestroy {
       where: {
         event: {
           ...DISCOVERABLE,
+          demo_key: null,
           start: {
             gt: new Date(now.getTime() + REMINDER_MIN_MS),
             lte: new Date(now.getTime() + REMINDER_LEAD_MS),

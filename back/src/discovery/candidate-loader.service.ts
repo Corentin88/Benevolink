@@ -234,6 +234,7 @@ export class CandidateLoader {
       select: {
         id: true,
         name: true,
+        demo_key: true,
         description: withText,
         status: true,
         start: true,
@@ -342,6 +343,7 @@ export class CandidateLoader {
       return {
         id: e.id,
         name: e.name ?? '',
+        demo: !!e.demo_key,
         status: e.status,
         start: e.start,
         end: e.end,

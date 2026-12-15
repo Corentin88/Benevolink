@@ -22,6 +22,7 @@ import {
 import BackButton from "../../components/BackButton";
 import TaskPublicCard from "../../components/tasks/TaskPublicCard";
 import SlotApplyAction from "../../components/applications/SlotApplyAction";
+import DemoApplyAction from "../../components/applications/DemoApplyAction";
 import { useMyApplications } from "../../services/hooks/use-application.service";
 import EventStatusBadge from "../../components/events/EventStatusBadge";
 import { EVENT_STATUS_META } from "../../config/eventStatus";
@@ -385,8 +386,8 @@ const EventDetailPage = () => {
   // Tâches dans l'ordre du déroulé : avant, pendant, après, puis par horaire
   const phaseOrder = { before: 0, during: 1, after: 2 } as const;
   // Candidature : bénévole connecté (hors équipe de l'association), événement ouvert
-  const canApply =
-    !!user && !event.canManage && (event.status === "published" || event.status === "in_progress");
+  const acceptingApplications = event.status === "published" || event.status === "in_progress";
+  const canApply = !event.demo && !!user && !event.canManage && acceptingApplications;
   const tasks = [...(event.task ?? [])].sort(
     (a, b) => phaseOrder[a.type] - phaseOrder[b.type] || new Date(a.start).getTime() - new Date(b.start).getTime(),
   );
@@ -439,6 +440,7 @@ const EventDetailPage = () => {
           )}
           <div className="p-4 sm:p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
+              {event.demo && <Badge>Démo</Badge>}
               {!event.canManage && event.status !== "published" && <EventStatusBadge status={event.status} />}
               {event.event_domain.map((domain) => (
                 <Badge key={domain} tone="brand">
@@ -511,6 +513,11 @@ const EventDetailPage = () => {
           <h2 id="evt-needs" className="text-lg font-semibold text-ink">
             Besoins en bénévoles
           </h2>
+          {event.demo && (event.demoApplications ?? 0) > 0 && (
+            <p className="text-sm text-ink-muted">
+              {event.demoApplications} candidature{event.demoApplications === 1 ? " fictive" : "s fictives"}
+            </p>
+          )}
           {tasks.length === 0 ? (
             <p className="text-sm text-ink-muted">Aucune tâche définie pour le moment.</p>
           ) : (
@@ -534,6 +541,7 @@ const EventDetailPage = () => {
                                 <div className="flex items-center gap-2">
                                   <FavoriteButton kind="slot" id={slot.id} name={task.name} className="bg-gray-50" />
                                   {canApply && <SlotApplyAction slot={slot} taskName={task.name} timezone={tz} mine={mine} />}
+                                  {event.demo && acceptingApplications && <DemoApplyAction slot={slot} taskName={task.name} timezone={tz} />}
                                 </div>
                               )
                         }

@@ -301,6 +301,7 @@ export class DiscoveryService {
     return {
       id: c.id,
       name: c.name,
+      demo: c.demo ?? false,
       status: c.status,
       start: c.start,
       end: c.end,
@@ -340,6 +341,7 @@ export class DiscoveryService {
       event: {
         id: c.id,
         name: c.name,
+        demo: c.demo ?? false,
         timezone: c.timezone,
         types: c.types,
         organization: c.organization,
@@ -437,6 +439,7 @@ export class DiscoveryService {
       lat: number;
       lng: number;
       name: string;
+      demo?: boolean;
       urgency: Hit['urgency'];
       freeSeats: number;
       specificAddress: boolean;
@@ -466,6 +469,7 @@ export class DiscoveryService {
           lat: c.place.lat,
           lng: c.place.lng,
           name: c.name,
+          demo: c.demo || undefined,
           urgency: h.urgency,
           freeSeats: h.kind === 'event' ? h.freeSeats : h.freeSeats,
           specificAddress: false,
@@ -481,6 +485,7 @@ export class DiscoveryService {
             lat: v.task.place.lat,
             lng: v.task.place.lng,
             name: `${v.task.name} — ${c.name}`,
+            demo: c.demo || undefined,
             urgency: v.urgency,
             freeSeats: v.availability === 'open' ? v.slot.free : 0,
             specificAddress: true,

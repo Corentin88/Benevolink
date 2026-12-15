@@ -37,6 +37,7 @@ import { organizationNotice, organizationTeam } from './organization-notice';
 const CLUB_SELECT = {
   id: true,
   name: true,
+  demo_key: true,
   description: true,
   status: true,
   verification: true,
@@ -75,13 +76,15 @@ const CLUB_SELECT = {
 type ClubRow = Prisma.organizationGetPayload<{ select: typeof CLUB_SELECT }>;
 
 const toClubResponse = (club: ClubRow): ClubResponse => {
-  const { domain_organization, media_association, images, ...rest } = club;
+  const { domain_organization, media_association, images, demo_key, ...rest } =
+    club;
   const image = (purpose: image_asset_purpose) => {
     const row = images.find((i) => i.purpose === purpose);
     return row ? imageView(row) : null;
   };
   return {
     ...rest,
+    demo: !!demo_key,
     domains: domain_organization.map((domain) => domain.domain_name),
     // Anciennes images par URL : affichées seulement à défaut d'image téléversée
     medias: media_association,
