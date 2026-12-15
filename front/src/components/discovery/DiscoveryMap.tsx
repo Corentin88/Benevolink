@@ -5,6 +5,7 @@ import { Map, Layer, NavigationControl, FullscreenControl, Popup, Source, type M
 import type { MapLayerMouseEvent } from "@vis.gl/react-maplibre";
 import { CalendarDays, LocateFixed, MapPinOff, Navigation, Search } from "lucide-react";
 import EventCard from "./EventCard";
+import Badge from "../ui/Badge";
 import Button from "../ui/Button";
 import { buttonClasses } from "../ui/button.styles";
 import { useDiscoveryMap, useEventPreview } from "../../services/hooks/use-discovery.service";
@@ -464,6 +465,7 @@ function StackList({ points, onPreview }: { points: MapPoint[]; onPreview: (p: M
           <li key={`${p.kind}:${p.eventId}:${p.name}`} className="rounded-lg border border-line p-2" data-cy="map-stack-item">
             <Link to={`/event/${p.eventId}`} className="block text-sm font-medium text-ink underline-offset-2 hover:underline">
               {p.name}
+              {p.demo && <Badge className="ml-2">Démo</Badge>}
             </Link>
             <p className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
               <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

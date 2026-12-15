@@ -50,6 +50,7 @@ model domain_organization {
 
 model event {
   id                     Int                        @id @default(autoincrement())
+  demo_key               String?                    @unique @db.VarChar(100)
   name                   String?                    @db.VarChar(100)
   description            String?                    @db.MediumText
   /// Instants stockés en UTC ; affichage dans le fuseau IANA `timezone` (BL-EVT-07)
@@ -163,6 +164,7 @@ model media_association {
 
 model organization {
   id                              Int                               @id @default(autoincrement())
+  demo_key                        String?                           @unique @db.VarChar(100)
   name                            String                            @db.VarChar(255)
   address_id                      Int
   description                     String                            @db.MediumText
@@ -844,6 +846,7 @@ model taskpreset_skill_category {
 
 model user {
   id                              Int                               @id @default(autoincrement())
+  demo_key                        String?                           @unique @db.VarChar(100)
   mail                            String                            @unique(map: "mail") @db.VarChar(100)
   password                        String                            @db.VarChar(255)
   role                            user_role                         @default(volunteer)
@@ -889,6 +892,11 @@ model user {
   images                          image_asset[]
 
   @@index([mail], map: "USER_index_0")
+}
+
+/// Ligne de verrouillage transactionnel réservée aux commandes privées.
+model public_demo_lock {
+  id Int @id
 }
 
 /// Jetons à usage unique envoyés par e-mail (vérification d'adresse, réinitialisation du mot de passe).

@@ -222,6 +222,7 @@ export class FavoritesService {
         select: {
           id: true,
           name: true,
+          demo_key: true,
           status: true,
           start: true,
           end: true,
@@ -246,6 +247,7 @@ export class FavoritesService {
         return {
           id: d.id,
           name: d.name ?? '',
+          demo: !!d.demo_key,
           status: d.status,
           start: d.start,
           end: d.end,
@@ -304,6 +306,7 @@ export class FavoritesService {
                     select: {
                       id: true,
                       name: true,
+                      demo_key: true,
                       status: true,
                       timezone: true,
                       organization: {
@@ -369,6 +372,7 @@ export class FavoritesService {
           event: {
             id: e.id,
             name: e.name ?? '',
+            demo: !!e.demo_key,
             timezone: e.timezone,
             types: e.event_domain.map((d) => d.domain_name),
             organization: e.organization
@@ -408,6 +412,7 @@ export class FavoritesService {
             select: {
               id: true,
               name: true,
+              demo_key: true,
               status: true,
               verification: true,
               address: { select: { city: true } },
@@ -446,6 +451,7 @@ export class FavoritesService {
         ? {
             id: o.id,
             name: o.name,
+            demo: !!o.demo_key,
             city: o.address?.city ?? null,
             verified: o.verification === organization_verification.verified,
             upcomingEvents: up.get(o.id) ?? 0,

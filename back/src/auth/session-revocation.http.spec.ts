@@ -121,7 +121,20 @@ describe('SessionService', () => {
       refreshToken: true,
       email_verified_at: true,
       suspended_at: true,
+      demo_key: true,
     });
+  });
+
+  it('un compte fictif reste inaccessible avec un jeton et une empreinte valides', async () => {
+    findUnique.mockResolvedValue({
+      role: user_role.volunteer,
+      refreshToken: STORED_REFRESH,
+      password: PASSWORD_HASH,
+      demo_key: 'volontaire-fictif',
+    });
+    await expect(
+      service.isActive({ userId: 1, role: user_role.volunteer, sv: SV }),
+    ).resolves.toBeNull();
   });
 
   it('compte suspendu par l’administration (lot 7i) → révoquée', async () => {

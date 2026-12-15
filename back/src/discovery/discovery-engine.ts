@@ -66,6 +66,7 @@ export interface CandidateTask {
 export interface Candidate {
   id: number;
   name: string;
+  demo?: boolean;
   status: string;
   start: Date | null;
   end: Date | null;

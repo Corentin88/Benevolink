@@ -12,6 +12,7 @@ import {
 } from 'prisma/generated/prisma/enums';
 import { MailDeliveryError, MailService } from 'src/mail/mail.service';
 import { notificationMail } from 'src/mail/templates';
+import { isDemoAddress } from 'src/public-demo/demo-address';
 import {
   CHAT_KINDS,
   REMINDER_KINDS,
@@ -290,6 +291,7 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
             user: {
               select: {
                 mail: true,
+                demo_key: true,
                 deleted_at: true,
                 email_verified_at: true,
                 notification_preference: true,
@@ -309,30 +311,36 @@ export class EmailOutboxService implements OnModuleInit, OnModuleDestroy {
       });
       if (stillMine === 0) continue;
       const { notification: n } = row;
-      const skip = n.user.deleted_at
-        ? 'ACCOUNT_DELETED'
-        : !n.user.email_verified_at
-          ? 'EMAIL_UNVERIFIED'
-          : !SAFE_ADDRESS.test(n.user.mail)
-            ? 'INVALID_ADDRESS'
-            : // Lot 5c : préférence relue à l'envoi (désactivée entre-temps → pas d'envoi)
-              !wantsEmail(n.kind, toPreferences(n.user.notification_preference))
-              ? 'PREFERENCE_OFF'
-              : // Rappel obsolète (annulation, report, offre traitée, créneau commencé)
-                REMINDER_KINDS.has(n.kind) &&
-                  !(await reminderStillValid(this.prisma, n, now))
-                ? 'OBSOLETE'
-                : // Lot 5d : action déjà traitée ou expirée (proposition, report, examen…)
-                  ACTION_KINDS.has(n.kind) &&
-                    !(await openActionIds(this.prisma, [n], now)).has(n.id)
-                  ? 'OBSOLETE'
-                  : // Lot 7f : droits, contenu et préférences de chat revérifiés
-                    CHAT_KINDS.has(n.kind)
-                    ? await chatEmailSkip(this.prisma, n, now)
-                    : // Lot 8 : favoris, suivis, alertes de recherche revérifiés à l'envoi
-                      DISCOVERY_OUTBOX_KINDS.has(n.kind)
-                      ? await discoveryEmailSkip(this.prisma, n, now)
-                      : null;
+      const skip =
+        n.user.demo_key || isDemoAddress(n.user.mail)
+          ? 'DEMO_RECIPIENT'
+          : n.user.deleted_at
+            ? 'ACCOUNT_DELETED'
+            : !n.user.email_verified_at
+              ? 'EMAIL_UNVERIFIED'
+              : !SAFE_ADDRESS.test(n.user.mail)
+                ? 'INVALID_ADDRESS'
+                : // Lot 5c : préférence relue à l'envoi (désactivée entre-temps → pas d'envoi)
+                  !wantsEmail(
+                      n.kind,
+                      toPreferences(n.user.notification_preference),
+                    )
+                  ? 'PREFERENCE_OFF'
+                  : // Rappel obsolète (annulation, report, offre traitée, créneau commencé)
+                    REMINDER_KINDS.has(n.kind) &&
+                      !(await reminderStillValid(this.prisma, n, now))
+                    ? 'OBSOLETE'
+                    : // Lot 5d : action déjà traitée ou expirée (proposition, report, examen…)
+                      ACTION_KINDS.has(n.kind) &&
+                        !(await openActionIds(this.prisma, [n], now)).has(n.id)
+                      ? 'OBSOLETE'
+                      : // Lot 7f : droits, contenu et préférences de chat revérifiés
+                        CHAT_KINDS.has(n.kind)
+                        ? await chatEmailSkip(this.prisma, n, now)
+                        : // Lot 8 : favoris, suivis, alertes de recherche revérifiés à l'envoi
+                          DISCOVERY_OUTBOX_KINDS.has(n.kind)
+                          ? await discoveryEmailSkip(this.prisma, n, now)
+                          : null;
       if (skip) {
         await this.finish(row.id, token, {
           status: email_outbox_status.skipped,

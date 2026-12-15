@@ -13,6 +13,7 @@ export type ClubRole = "owner" | "manager";
 export interface Club {
     id: number;
     name: string;
+    demo?: boolean;
     address: Address;
     user_id: number;
     description: string;

@@ -36,6 +36,7 @@ const ClubCard = ({ club }: ClubCardProps) => {
         <div className="flex flex-wrap gap-1.5">
           <ClubRoleBadge role={club.myRole} />
           <ClubStatusBadge status={club.status} />
+          {club.demo && <Badge>Démo</Badge>}
           {club.verification === "verified" && <ClubVerifiedBadge />}
         </div>
 

@@ -22,7 +22,7 @@ services:
       COOKIE_SECURE: "true"
       COOKIE_SAME_SITE: strict
       TRUSTED_PROXIES: benevolink-web
-      MAIL_TRANSPORT: disabled
+      MAIL_TRANSPORT: ${MAIL_TRANSPORT:-disabled}
       FILE_STORAGE_DIR: /data/files
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
